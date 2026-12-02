@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
     "isomorphic-git",
     "axe-core",
     "html-validate",
+    // typescript-estree >=8.74 requires the optional `@typescript/native` at
+    // load time; keep the parser out of the Turbopack graph.
+    "@typescript-eslint/parser",
+    "@typescript-eslint/typescript-estree",
   ],
   // `playwright-core` reads its `browsers.json` registry at load time, but
   // file tracing only follows JS imports — on Vercel the JSON never made it
