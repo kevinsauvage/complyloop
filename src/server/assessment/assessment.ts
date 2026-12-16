@@ -43,38 +43,21 @@ import { applyRequirementStatusRefresh } from "./assessment-status";
 import { type CompareCommits, summarizeChanges } from "./monitor";
 
 export interface RunAssessmentOptions {
-  /** Absolute path of the current ephemeral (or test) checkout to scan. */
   rootPath: string;
-  /** Injected Playwright/axe scanner for tests. */
+  /** Test injections. */
   runtimeScanner?: RuntimePageScanner;
-  /** Injected DNS lookup for runtime SSRF checks in tests. */
   runtimeLookup?: DnsLookup;
-  /**
-   * Injected commit comparison for change detection (tests). Production asks
-   * the GitHub API through the connector; `null` means "scan the whole tree".
-   */
+  /** Test injection; `null` from production means "scan the whole tree". */
   compareCommits?: CompareCommits;
-  /**
-   * Deployment to audit, with the commit it serves (`deployment_status` jobs).
-   * Absent → the project's static `runtimeBaseUrl`, which is not tied to any
-   * commit.
-   */
+  /** Deployment to audit and the commit it serves (`deployment_status` jobs). */
   runtimeTarget?: { url: string; sha: string };
   /**
-   * When false this is a preview scan (e.g. a pull-request head) and must not
-   * derive persistent compliance decisions: finding resolution stays
-   * in-memory for the check summary but remediation auto-verification is
-   * skipped, and the worker does not persist the diff. Defaults to true.
+   * False for a preview scan: findings still resolve in memory but remediation
+   * auto-verification is skipped and nothing is persisted. Defaults to true.
    */
   authoritative?: boolean;
-  /** Test override; production uses the shipped catalog. */
   controls?: readonly Control[];
-  /**
-   * Stage hook for worker progress reporting. Called synchronously at each
-   * pipeline stage boundary with the stage the run is entering — the worker
-   * passes a fire-and-forget job-payload writer. Must never throw: a progress
-   * callback failure must not fail the assessment (guarded at the call site).
-   */
+  /** Best-effort progress hook; must never fail the run. */
   onStage?: (stage: AssessmentJobStage) => void;
 }
 
@@ -84,19 +67,13 @@ export interface AssessmentRunResult {
   findings: Finding[];
   remediations: Remediation[];
   requirements: Requirement[];
-  /** Wall-clock ms per pipeline stage (changedetection/ast/runtime/reconcile). */
   stageMs: Record<string, number>;
 }
 
-/** Re-scan scope proof for auto-verification on resolve. */
-
 /**
- * Reconcile phase: fold a scan into project rows — match / create / resolve
- * findings, refresh requirement statuses, and build the assessment record plus
- * its evidence. Mutates an assessment-owned scratch cloned from `input`, which
- * the caller must have loaded under the project write lock; the returned rows
- * are what `applyAssessmentPayload` persists, so state and evidence always
- * agree.
+ * Reconcile phase: match/create/resolve findings, refresh statuses, build the
+ * record and its evidence. Mutates a scratch cloned from `input`; the caller
+ * must hold the project write lock.
  */
 export async function reconcileAssessment(
   input: AssessmentPipelineInput,
@@ -123,13 +100,9 @@ export async function reconcileAssessment(
     stageMs,
   } = scan;
 
-  // — Reconcile stage 1: scratch rows (clone + clear expired exceptions). —
   const rows = createAssessmentScratch(input);
   const timed = createStageTimer(stageMs, options.onStage, projectId);
   const scoped = assertAssessableCatalog(project, options.controls);
-  // Authority requires both a tied deployment and full route coverage: a
-  // partial audit must not pass runtime-only requirements or confirm
-  // applicability for pages it never rendered.
   const runtimeAuthoritative = runtime.tied && runtime.complete;
 
   if (changes.length > 0) {
@@ -145,17 +118,10 @@ export async function reconcileAssessment(
     });
   }
 
-  // — Stage 6: reconcile per-control findings (match / create / resolve). —
-  // — Stage 7: refresh requirement statuses + summarize. —
-  // Timed together: all three are in-memory row work with no I/O boundary.
   const summary = await timed("reconcile", () => {
-    // Shared for the whole run: many new findings share a source file, so the
-    // suggestion builder should read each file once (see buildSuggestion).
     const fileTextCache = new Map<string, string>();
-    // Indexed once per run (O(findings + controls)): the per-control loop
-    // below used to re-filter all findings twice per control plus raw hits
-    // once per control — O(C×F)×3 on a hot loop that also writes evidence.
-    // Rows created mid-pass are control-scoped, so upfront slices stay exact.
+    // Indexed once per run; rows created mid-pass are control-scoped, so the
+    // upfront slices stay exact.
     const openByControl = new Map<string, Finding[]>();
     const dismissedByControl = new Map<string, Finding[]>();
     const resolvedByControl = new Map<string, Finding[]>();
@@ -196,9 +162,6 @@ export async function reconcileAssessment(
         runtimeFailedRoutes: new Set(runtime.failedRoutes),
         untiedRuntimeOrigin: runtime.tied ? undefined : runtime.auditedOrigin,
         fileTextCache,
-        // A preview scan (PR head / feature branch) must not derive the
-        // persistent compliance decision: never auto-verify an approved
-        // remediation off a branch the project's state does not reflect.
         onFindingResolved:
           options.authoritative === false
             ? () => {}
@@ -207,8 +170,6 @@ export async function reconcileAssessment(
                   scopedFileSet,
                   sourcesUnchanged,
                   rootPath,
-                  // Merge authority: when a runtime audit ran, AST findings for
-                  // these ids are dropped without any proof of a fix.
                   runtimeOwnsCheck:
                     runtime.tied &&
                     (isCompositionSensitiveCheck(checkId) ||
@@ -217,13 +178,9 @@ export async function reconcileAssessment(
                 }),
       });
     }
-    // Orphan reconcile: a preset/scope change can drop controls the previous
-    // run assessed, and a check can be retired from the engine entirely. In
-    // both cases the per-control loop (which skips manual controls) can never
-    // resolve their open findings, so they would sit open forever. Resolve
-    // with provenance; remediations are left untouched (no confirmed fix, so
-    // no auto-verify). Preview runs build rows discarded on apply, so this is
-    // safe to do unconditionally in-memory.
+    // Orphan reconcile: a scope change or a retired check leaves findings the
+    // per-control loop can never resolve. Close them with provenance (no
+    // auto-verify — no confirmed fix).
     const scopedControlIds = new Set(scoped.map((control) => control.id));
     for (const finding of rows.findings) {
       if (finding.projectId !== project.id || finding.status !== "open") {
@@ -255,8 +212,6 @@ export async function reconcileAssessment(
     applyRequirementStatusRefresh(rows, project, {
       assessmentId,
       changeContext,
-      // Untied runtime results are advisory: they must not pass runtime-only
-      // requirements or confirm applicability for a commit they never saw.
       runtimeRan: runtimeAuthoritative,
       siteLevelChecksRan: runtimeAuthoritative
         ? runtime.siteLevelChecksRan
@@ -274,7 +229,6 @@ export async function reconcileAssessment(
     return countByStatus(scopedRequirements, REQUIREMENT_STATUSES);
   });
 
-  // — Stage 8: build the assessment record + completion evidence. —
   const assessment: Assessment = {
     id: assessmentId,
     projectId,
@@ -327,12 +281,7 @@ export async function reconcileAssessment(
   };
 }
 
-/**
- * Full run = scan then reconcile. Kept as the single entry point for callers
- * that already hold the rows (tests, offline verification). The worker scans
- * once and lets `applyAuthoritativeAssessment` reconcile on rows it loads
- * fresh under the write lock, so a slow scan can never reconcile a stale slice.
- */
+/** Scan then reconcile, for callers that already hold the rows (tests). */
 export async function runAssessment(
   input: AssessmentPipelineInput,
   options: RunAssessmentOptions,

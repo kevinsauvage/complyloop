@@ -41,21 +41,11 @@ import {
 } from "./remediation-evidence";
 
 /**
- * Worker-side runtime remediation verify.
- *
- * Runtime (`dom`/`site`) findings are proven clean-or-still-failing by a
- * Playwright re-audit. That re-audit used to run inside the finding-page
- * server action, which traced `playwright-core` (~80 MB) into the Vercel
- * function bundle on every deploy. It now runs on
- * the GitHub Actions executor like every other runtime scan: the action only
- * enqueues a `verify_remediation` job; the worker resolves the finding
- * (no viewer session) and applies the verdict under the project write lock.
- *
- * Source findings never reach here — they verify through PR merge +
- * re-assessment (`verifyRemediationOnResolve`).
+ * Worker-side re-audit for runtime findings. It must not run in the server
+ * action: that traced `playwright-core` (~80 MB) into the Vercel function.
+ * Source findings verify through PR merge + re-assessment instead.
  */
 
-/** Shown when the automated re-check still finds the violation. */
 const STILL_FAILING_VERIFY_MESSAGE =
   "Still failing — the finding is still detected at this location.";
 const PREVIEW_UNREACHABLE_MESSAGE = "Preview unreachable — check preview URL.";
@@ -72,13 +62,9 @@ class SiteVerifyTimeoutError extends Error {
 }
 
 /**
- * Re-audits only the finding's own pages rather than the project's full route
- * set: the verdict only reads this finding's instance, so a full multi-route
- * scan (browser + link crawl) is unnecessary work. Finding pages are absolute
- * snapshot URLs, which the runtime joins unchanged; route-style fixtures join
- * against the base URL. Bounded by `SITE_VERIFY_TIMEOUT_MS` — on expiry the
- * shared browser keeps settling in the background while the caller fails
- * closed with a timeout verdict instead of hanging the job.
+ * Only the finding's own pages: the verdict reads one instance. Finding pages
+ * are absolute snapshot URLs, fixtures join against the base. On timeout the
+ * caller fails closed instead of hanging the job.
  */
 async function scanSiteFindingForVerify(input: {
   runtimeBaseUrl?: string;
@@ -120,21 +106,11 @@ async function scanSiteFindingForVerify(input: {
 
 interface VerifyVerdict {
   present: boolean;
-  /**
-   * False when the re-audit could not observe the page (timeout, preview down,
-   * zero pages, engine skipped). `present` is then a fail-closed default, not a
-   * proven regression: the finding must not be re-opened and the requirement
-   * must not be flipped to failed.
-   */
+  /** False = page never observed; the verdict is a fail-closed default. */
   conclusive: boolean;
   engine: "runtime" | "site";
-  /** Positive-fix note (verified case), or undefined when still failing. */
   note: string;
-  /**
-   * User-facing reason shown when still failing (timeout vs preview-down vs
-   * 0-pages vs engine-skipped vs still-present). Surfaced on the finding page
-   * so the engineer knows whether to retry, fix the preview, or fix the code.
-   */
+  /** Shown on the finding page: retry, fix the preview, or fix the code. */
   stillFailingMessage?: string;
   audit: CheckAuditInput;
 }

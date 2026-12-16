@@ -90,11 +90,9 @@ function pathnameOfUrl(url: string): string | null {
 }
 
 /**
- * Raw artifact of the scan phase: the checkout is read and analyzed, but no
- * project row is touched and nothing is persisted. The worker scans once (in
- * the ephemeral checkout), then hands this to `reconcileAssessment` — which
- * runs on freshly loaded rows inside the apply transaction, so a scan that
- * takes minutes cannot reconcile against rows that went stale.
+ * Output of the scan phase: read from the checkout, nothing persisted. The
+ * worker scans once and reconciles inside the apply transaction, on rows
+ * reloaded there, so a slow scan cannot reconcile stale rows.
  */
 export interface AssessmentScanResult {
   assessmentId: string;
@@ -102,11 +100,9 @@ export interface AssessmentScanResult {
   sources: AssessmentSources;
   changes: FileChange[];
   changeContext: string | undefined;
-  /** Git head of the previous assessment (for the change evidence detail). */
   previousGitHead: string | undefined;
-  /** True when sources were reused without any scan (same commit + scope). */
   sourcesUnchanged: boolean;
-  /** Files this run re-scanned (`null` = full-tree scan). */
+  /** `null` = full-tree scan. */
   scopedFileSet: Set<string> | null;
   rawFindings: RawFinding[];
   filesScanned: number;
@@ -115,39 +111,25 @@ export interface AssessmentScanResult {
   runtime: {
     configured: boolean;
     ran: boolean;
-    /**
-     * The audit ran against a deployment serving the scanned commit. Only a
-     * tied run may supersede AST findings, resolve runtime findings or pass
-     * runtime-only requirements; an untied run just reports what it saw.
-     */
+    /** The audit served exactly the scanned commit; only then is it authority. */
     tied: boolean;
-    /**
-     * Every configured route rendered. A partial run (one page timed out, axe
-     * crashed on one page) may still report findings from the pages it did
-     * render, but it cannot pass runtime-only requirements or site-level
-     * checks — never let an unrendered page read as clean.
-     */
+    /** Every configured route rendered; a partial run cannot pass site-level checks. */
     complete: boolean;
-    /** Origin that was audited (set whenever runtime ran), for untied resolution. */
     auditedOrigin?: string;
     pagesScanned: number;
-    /** Route pathnames that rendered cleanly this run. */
     scannedRoutes: readonly string[];
-    /** Route pathnames that failed this run — never resolved by this run. */
     failedRoutes: readonly string[];
     siteLevelChecksRan?: boolean;
     htmlValidateRan?: boolean;
     applicabilityFacts?: ReadonlyMap<string, string>;
     error?: string;
   };
-  /** Wall-clock ms per scan stage; reconcile appends its own entry. */
   stageMs: Record<string, number>;
 }
 
 /**
- * Wall-clock stage timer: emits a start marker (so a killed function names the
- * stall in logs) and records the stage duration. The job-payload stage hook is
- * best-effort — a progress failure must never fail the assessment.
+ * Stage timer. Emits a start marker so a killed process still names the stage
+ * it died in; the progress hook is best-effort and never fails the run.
  */
 export function createStageTimer(
   stageMs: Record<string, number>,
@@ -156,10 +138,6 @@ export function createStageTimer(
 ): <T>(label: AssessmentJobStage, fn: () => Promise<T> | T) => Promise<T> {
   return async (label, fn) => {
     const start = Date.now();
-    // Start-of-stage marker: completion timings are reported at the end, so a
-    // killed function (Vercel timeout) leaves nothing in evidence — the last
-    // progress line names the stall instead. The job payload stage (best
-    // effort, never failing) is what survives a crash for the UI.
     console.info(`[progress] assessment stage ${label} started`);
     try {
       onStage?.(label);
@@ -180,10 +158,8 @@ export function createStageTimer(
 }
 
 /**
- * Scan phase: read the checkout and produce raw findings + the assessment
- * sources, reusing prior findings when the commit, scope, and engine set are
- * unchanged. Pure with respect to project rows — it reads `input` (project +
- * prior assessment) but never mutates it, and never writes evidence.
+ * Scan phase: checkout → raw findings + source state. Reads `input`, mutates
+ * nothing, writes no evidence.
  */
 export async function scanAssessment(
   input: AssessmentPipelineInput,
@@ -195,18 +171,11 @@ export async function scanAssessment(
 
   const startedAt = new Date().toISOString();
 
-  // Wall-clock ms per stage, persisted on the completion evidence (detail
-  // `stageMs`) so production slowness is attributable without guessing.
   const stageMs: Record<string, number> = {};
   const timed = createStageTimer(stageMs, options.onStage, projectId);
 
-  // — Stage 2: change detection (quota + changed files). —
   const previous = latestAssessmentFor(input.assessments, projectId);
   const scoped = assertAssessableCatalog(project, options.controls);
-  // Reuse prior AST findings only when the commit, control scope, and engine
-  // behavior version/check set are all unchanged. Any difference forces a real
-  // scan so new/changed checks (or a bumped ANALYSIS_ENGINE_VERSION) are not
-  // silently missed.
   const scopeKey = `${checkRegistrySignature()}#${scoped
     .map((control) => control.id)
     .sort()
@@ -220,8 +189,6 @@ export async function scanAssessment(
 
   const changeSet = await timed("changedetection", async () => {
     if (sourcesUnchanged) {
-      // Nothing is read from the tree this run (findings are reused), so the
-      // quota walk would only re-enumerate it for nothing.
       return { changes: [] as FileChange[], removed: [], comparable: true };
     }
     await assertCheckoutQuota(rootPath);
@@ -239,8 +206,6 @@ export async function scanAssessment(
       previous.sources.gitHead !== head &&
       !resolved.comparable
     ) {
-      // Every scan is a full scan until this clears: name the cause instead of
-      // leaving a "why is this slow / why did it miss a change" question.
       reportWarning("Change comparison unavailable; scanning the whole tree", {
         code: "assessment_change_compare_unavailable",
         projectId,
@@ -261,19 +226,14 @@ export async function scanAssessment(
   const changedJsx = changes
     .map((change) => change.filePath)
     .filter((filePath) => /\.(tsx|jsx)$/i.test(filePath));
-  // Files the previous commit had but this one does not. `changes` does not
-  // list them, but the resolve scope must name them explicitly: a deleted file
-  // is never scanned, so its findings only clear when the file is in the
+  // A deleted file is never scanned, so its findings only clear through the
   // invalidation set.
   const deletedJsx = deletedFiles.filter((filePath) =>
     /\.(tsx|jsx)$/i.test(filePath),
   );
   const hasDeletion = deletedFiles.length > 0;
-  // Cross-file verdicts can shift with any cross-file change and deletions
-  // invalidate per-file assumptions outright — both force a full-tree scan
-  // with an unbounded resolve scope instead of a scoped re-scan. An
-  // incomparable range (no previous commit, force-push, API failure) is the
-  // same kind of unknown.
+  // Cross-file checks and deletions invalidate per-file assumptions, as does an
+  // incomparable range: all force a full-tree scan.
   const hasCrossFileChecks = scoped.some(
     (control) =>
       control.checkId !== null && requiresFullTreeScan(control.checkId),
@@ -286,14 +246,10 @@ export async function scanAssessment(
     changedJsx.length > 0 &&
     !forceFullScan;
 
-  // — Stage 3: AST scan (full / scoped / reuse when sources unchanged). —
   const { astFindings, filesScanned, scanMode } = await timed("ast", () => {
     if (sourcesUnchanged) {
-      // Sources, scope, and engine set are identical to the last run: keep the
-      // existing AST findings and skip the full-tree scan. Runtime checks still
-      // run and reconcile their own findings below. `filesScanned` carries the
-      // previous count (not 0): standard-authority status derivation requires
-      // a real scan behind the reused findings.
+      // `filesScanned` keeps the previous count (not 0): standard-authority
+      // derivation requires a real scan behind reused findings.
       return {
         astFindings: [] as RawFinding[],
         filesScanned: previous?.filesScanned ?? 0,
@@ -321,11 +277,8 @@ export async function scanAssessment(
       ? new Set([...changedJsx, ...deletedJsx])
       : null;
 
-  // — Stage 4: runtime scan (only when a preview URL is configured). —
-  // An explicit target (a deployment_status job) always wins. Otherwise reuse
-  // the project's newest known deployment when it serves exactly the commit
-  // checked out — a manual re-run of an unchanged commit stays tied instead
-  // of falling back to a URL that may serve an older build.
+  // An explicit target wins. Otherwise reuse the newest known deployment when
+  // it serves the checked-out commit, so a re-run stays tied.
   const known = project.lastDeployment;
   const runtimeTarget =
     options.runtimeTarget ??
@@ -355,13 +308,9 @@ export async function scanAssessment(
     runtimeConfigured &&
     runtimeResult.error === undefined &&
     runtimeResult.pagesScanned > 0;
-  // Rendered everything it was asked to render. A partial run still reports
-  // the pages it saw, but it is not authority over the pages that failed.
   const runtimeComplete = runtimeRan && runtimePageFailures.length === 0;
   if (runtimeConfigured && !runtimeRan) {
-    // A failed runtime sub-scan does not fail the job, so without this the
-    // classified cause only lands in evidence — invisible in Vercel logs and
-    // Sentry. Origin only, never the full URL (preview tokens).
+    // Origin only, never the full URL (preview tokens).
     let previewOrigin: string | undefined;
     try {
       previewOrigin = new URL(runtimeBaseUrl as string).origin;
@@ -377,9 +326,6 @@ export async function scanAssessment(
     });
   }
   if (runtimeRan && runtimePageFailures.length > 0) {
-    // Partial coverage is a degraded authority, not a failure: surface the
-    // count so a "why is this requirement unable_to_verify" question has an
-    // answer in logs and Sentry.
     reportWarning("runtime scan covered only some routes", {
       code: "assessment_runtime_partial",
       projectId,
@@ -388,9 +334,8 @@ export async function scanAssessment(
     });
   }
 
-  // Tied = the audited deployment serves exactly the commit this scan read.
-  // A static URL (no target) or a mismatched SHA is untied: a regression that
-  // is not deployed yet must not disappear behind the previous deploy's DOM.
+  // Untied (static URL, or a SHA mismatch) is advisory: a regression that is
+  // not deployed yet must not hide behind the previous deploy's DOM.
   const runtimeTied =
     runtimeRan &&
     runtimeTarget !== undefined &&
@@ -405,17 +350,13 @@ export async function scanAssessment(
     runtimeTarget?.sha,
   );
 
-  // Runtime authority is scoped to the routes the audit actually rendered.
-  // Without a route↔file map (`null`) the merge keeps AST findings rather than
-  // assuming the whole repo was covered — a false `passed` is worse than a
-  // duplicate finding. A partial run (some route failed) is treated the same
-  // way: it cannot vouch for the pages it never rendered.
+  // `null` (no route↔file map, or a partial run) keeps AST findings: a false
+  // `passed` is worse than a duplicate finding.
   const runtimeCoverage =
     runtimeTied && runtimeComplete
       ? buildRuntimeCoverage(rootPath, runtimeResult.scannedRoutes ?? [])
       : null;
 
-  // — Stage 5: merge AST + runtime findings (dedupe, authority). —
   const assessmentId = crypto.randomUUID();
 
   return {

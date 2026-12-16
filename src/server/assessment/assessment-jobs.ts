@@ -31,11 +31,7 @@ import { redactSecrets } from "../redact";
 
 export type { AssessmentJob };
 
-/**
- * Thrown when an apply-time re-check finds the job is no longer `running`
- * (the user cancelled mid-run). The surrounding transaction rolls back, so
- * the worker must report cancellation — never failure.
- */
+/** The job left `running` mid-apply: the transaction rolls back, report cancel. */
 export class AssessmentJobCancelledError extends Error {
   readonly jobId: string;
   constructor(jobId: string) {
@@ -60,11 +56,8 @@ function parseJobPayload(value: unknown): AssessmentJobPayload {
 }
 
 /**
- * Fail-closed payload gate: scan authority is derived from the payload, so a
- * corrupt row must never degrade to `{}` (which scans as authoritative).
- * NULL/undefined (legacy rows) and schema-valid objects pass; anything else
- * (arrays, scalars, wrong-typed fields) is malformed and the claim
- * terminal-fails the job instead of handing it to a worker.
+ * Fail closed: authority comes from the payload, so a corrupt row must not
+ * degrade to `{}` (which scans as authoritative). Malformed → terminal failure.
  */
 export function isJobPayloadWellFormed(value: unknown): boolean {
   if (value === null || value === undefined) return true;
@@ -97,10 +90,7 @@ export function jobFromRow(row: AssessmentJobRow): AssessmentJob {
   };
 }
 
-/**
- * pg-boss ids are uuids: a delivery's idempotency key maps to a fixed one, so
- * a redelivered webhook or retried request finds the job it already created.
- */
+/** The idempotency key fixes the job id, so a redelivery finds its job. */
 function jobIdForKey(key: string): string {
   const hex = createHash("sha256").update(`assessment:${key}`).digest("hex");
   return [
@@ -126,10 +116,7 @@ export interface EnqueueAssessmentJobInput {
   payload?: AssessmentJobPayload;
 }
 
-/**
- * Enqueues a new assessment. An idempotency key returns the original job when
- * a webhook is delivered more than once or a request is retried.
- */
+/** Enqueue; an idempotency key returns the original job on a redelivery. */
 export async function enqueueAssessmentJob(
   input: EnqueueAssessmentJobInput,
   db?: DrizzleDb,
@@ -144,10 +131,8 @@ export async function enqueueAssessmentJob(
     if (existing) return jobFromRow(existing);
   }
 
-  // Webhook coalescing: rapid pushes for the same project would otherwise
-  // stack full scans of superseded SHAs behind the serial-per-project claim.
-  // A still-queued webhook job is refreshed in place (newest ref wins);
-  // running jobs and non-webhook triggers are untouched.
+  // Coalesce rapid pushes: refresh a still-queued webhook job in place
+  // (newest ref wins); running jobs and manual triggers are untouched.
   if (input.trigger === "webhook") {
     const pending = await findOldestQueuedAssessmentJob(
       drizzle,
@@ -168,8 +153,6 @@ export async function enqueueAssessmentJob(
         ...(input.payload ?? {}),
       };
       if (seen.size > 0) mergedPayload.supersededRefs = [...seen];
-      // A deployment target belongs to the commit it serves: a newer ref must
-      // not keep auditing the older deploy (it would only be untied anyway).
       if (
         mergedPayload.runtimeTarget &&
         mergedPayload.runtimeTarget.sha !== mergedPayload.ref
@@ -183,8 +166,6 @@ export async function enqueueAssessmentJob(
         idempotencyKey: pending.idempotencyKey,
         payload: mergedPayload,
       };
-      // Zero when a worker claimed the job meanwhile: fall through and send a
-      // new one so the delivery is not silently dropped.
       const { updated } = await queue.update(ASSESSMENT_QUEUE, data, {
         id: pending.id,
       });
@@ -192,9 +173,6 @@ export async function enqueueAssessmentJob(
     }
   }
   if (input.trigger === "manual") {
-    // Double-submit coalescing: two concurrent clicks can both pass the
-    // active-job check in the dashboard action; return the pending manual job
-    // instead of stacking a redundant full scan behind it.
     const pendingManual = await findOldestQueuedAssessmentJob(
       drizzle,
       input.projectId,
@@ -210,21 +188,14 @@ export async function enqueueAssessmentJob(
     idempotencyKey: input.idempotencyKey ?? null,
     payload: { ...(input.payload ?? {}) },
   };
-  // One assessment per project at a time: the worker fetches with
-  // `groupConcurrency: 1` on the project group.
   const id = await queue.send(ASSESSMENT_QUEUE, data, {
     ...(keyedId ? { id: keyedId } : {}),
     group: { id: input.projectId },
   });
-  // Null only when a concurrent request sent the same keyed id first.
   return readJob(drizzle, id ?? keyedId ?? "");
 }
 
-/**
- * Housekeeping pg-boss would run on a timer: retries jobs whose worker died
- * (missed heartbeat) and deletes old jobs. Rate-limited by pg-boss, so calling
- * it on every drain or Run click is cheap.
- */
+/** Retries dead workers' jobs and deletes old ones (pg-boss rate-limits it). */
 export async function superviseAssessmentQueue(): Promise<void> {
   await createJobQueue(await getDrizzle()).supervise(ASSESSMENT_QUEUE);
 }
@@ -242,10 +213,8 @@ export async function recentAssessmentJobsForProject(
 }
 
 /**
- * Whitelisted poll DTO: the dashboard island renders status, trigger, attempt
- * count, timestamps, the current stage and the error. Everything else on the
- * job row — notably `payload.runtimeTarget.url` (preview tokens), refs,
- * idempotency keys and the requesting user — must not leave the server.
+ * Whitelisted poll DTO: `payload` is never forwarded — it carries preview URLs
+ * with tokens, refs and idempotency keys.
  */
 export function publicAssessmentJobView(job: AssessmentJob): AssessmentJob {
   return {

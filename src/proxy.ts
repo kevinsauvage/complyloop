@@ -6,10 +6,8 @@ import { safeCallbackUrl } from "@/core/callback-url";
 
 const PUBLIC_PATHS = new Set(["/", "/login"]);
 
-// Intentionally duplicated from `@/auth` (same env-var check) instead of
-// importing it: `auth.ts` pulls NextAuth providers, DB clients, and GitHub
-// token helpers into the proxy bundle. Keep this file on `next/server` +
-// `next-auth/jwt` + `@/auth-secret` only.
+// Duplicated from `@/auth` on purpose: importing it would pull NextAuth, DB
+// clients and GitHub tokens into the proxy bundle.
 function isGitHubAuthConfigured(): boolean {
   return Boolean(
     process.env.AUTH_SECRET &&
@@ -31,11 +29,7 @@ function isPublicPath(pathname: string): boolean {
   return normalized === "/legal" || normalized.startsWith("/legal/");
 }
 
-/**
- * The public marketing pages stay outside the private-preview gate so the
- * product can be linked and read. `/login` and the whole workspace stay behind
- * it: GitHub sign-in is open to anyone, and the workspace runs scans.
- */
+/** Public pages stay linkable; `/login` and the workspace are gated. */
 function isOpenMarketingPath(pathname: string): boolean {
   const normalized = normalizePath(pathname);
   return (
@@ -45,11 +39,7 @@ function isOpenMarketingPath(pathname: string): boolean {
   );
 }
 
-/**
- * Browsers label a request with `Sec-Fetch-Dest`: `document`/`iframe` for a
- * navigation, `empty` for fetch (router prefetch and RSC requests). Clients
- * that send no label (curl, uptime checks) still get the challenge.
- */
+/** `empty` = fetch (prefetch/RSC), not a navigation; no label still gets challenged. */
 function isBackgroundRequest(req: NextRequest): boolean {
   const destination = req.headers.get("sec-fetch-dest");
   return (
@@ -99,20 +89,13 @@ function isBasicAuthSatisfied(
 }
 
 /**
- * Per-request Content-Security-Policy with a nonce. Next.js parses the
- * `Content-Security-Policy` **request** header and stamps the nonce onto the
- * framework/page scripts it renders, so the pages it protects must be
- * dynamically rendered — they are (every HTML route is `ƒ` in the build; only
- * `robots.txt`/`sitemap.xml` are static and the matcher skips dotted paths).
+ * Per-request CSP nonce: Next reads the **request** header and stamps the nonce
+ * it renders, so protected pages must be dynamic (they are).
  *
- * Dev is relaxed on purpose: React needs `'unsafe-eval'` to reconstruct
- * server stacks, and Turbopack HMR opens a `ws:` socket. `style-src` keeps
- * `'unsafe-inline'` because Radix primitives position with inline style
- * attributes, which a nonce cannot cover (styles are a lower-risk surface than
- * scripts). `img-src` allows GitHub avatars; `connect-src 'self'` covers
- * server actions, polling, and the Sentry tunnel (`/monitoring`). No
- * `upgrade-insecure-requests` — HSTS already forces HTTPS, and it would break
- * the http e2e/`next start` runs.
+ * Relaxations are deliberate: dev needs `unsafe-eval` + a `ws:` socket (React
+ * stacks, Turbopack HMR); `style-src` keeps `unsafe-inline` because Radix
+ * positions with inline styles; `img-src` allows GitHub avatars. No
+ * `upgrade-insecure-requests` — HSTS covers it and it would break http e2e runs.
  */
 function buildContentSecurityPolicy(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
@@ -130,7 +113,7 @@ function buildContentSecurityPolicy(nonce: string): string {
   ].join("; ");
 }
 
-/** Continue to the page, exposing the nonce to SSR and the CSP to the browser. */
+/** Forward with the nonce for SSR and the CSP for the browser. */
 function nextWithCsp(request: NextRequest, nonce: string): NextResponse {
   const csp = buildContentSecurityPolicy(nonce);
   const headers = new Headers(request.headers);
@@ -143,14 +126,9 @@ function nextWithCsp(request: NextRequest, nonce: string): NextResponse {
 
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  // Sentry browser-tunnel route (tunnelRoute: "/monitoring" in next.config.ts).
-  // The tunnel is a Next rewrite that forwards the request — headers included —
-  // to Sentry ingest. If the private-preview Basic credential cached by the
-  // browser is attached, Sentry reads `authorization` as DSN auth and rejects
-  // the envelope with 400 `invalid project key`
-  // (getsentry/sentry-javascript#8341). Strip it here — never gate or redirect
-  // the tunnel. This branch runs before everything else so it also applies
-  // when GitHub auth is unconfigured.
+  // Sentry tunnel (`/monitoring`): the rewrite forwards headers, and a cached
+  // Basic credential makes Sentry read `authorization` as DSN auth → 400
+  // (getsentry/sentry-javascript#8341). Strip it; never gate the tunnel.
   if (pathname === "/monitoring" || pathname.startsWith("/monitoring/")) {
     if (req.headers.has("authorization")) {
       const headers = new Headers(req.headers);

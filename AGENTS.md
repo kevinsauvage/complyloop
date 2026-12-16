@@ -107,7 +107,13 @@ Keep the UI dependency surface from regrowing: do not add a new Radix/`ui/` prim
 
 ## Comments
 
-Avoid comments. Add one only when strictly necessary: a non-obvious constraint, workaround, or trade-off the code cannot express. Prefer clearer names and structure; never narrate what the code does, restate a type, or leave commented-out code.
+Default to none. A comment is a last resort for what the code cannot say, and stays at one to three lines: a non-obvious constraint, workaround, trade-off, or a fail-closed rule. Never narrate what the code does, restate a type or signature, add stage banners or step narration, record history, or justify an obvious choice. Budget: under ~5 % of non-test source lines (`src/`, `packages/`); the 2026-11 audit measured 10.5 %, so deleting noise is expected when you touch a file.
+
+Measure it with:
+
+```bash
+node -e 'const fs=require("fs"),p=require("path");let c=0,k=0;const w=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory()){if(!/node_modules|\.next|dist|coverage/.test(f))w(f);continue}if(!/\.(ts|tsx|mjs)$/.test(e.name)||/\.test\./.test(e.name))continue;let b=false;for(const l of fs.readFileSync(f,"utf8").split("\n")){const s=l.trim();if(!s)continue;if(b){c++;if(s.includes("*/"))b=false;continue}if(s.startsWith("/*")){c++;if(!s.includes("*/"))b=true;continue}if(s.startsWith("//")){c++;continue}k++}}};w("src");w("packages");console.log(`${c} comment / ${k} code = ${(100*c/(c+k)).toFixed(1)}%`)'
+```
 
 ## Server vs Client convention
 

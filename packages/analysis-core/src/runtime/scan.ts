@@ -1,10 +1,6 @@
 /**
- * Runtime orchestration entry (stage 2 of the analysis pipeline): SSRF-safe
- * navigation → axe + custom probes + html-validate + link checks →
- * `RuntimeScanResult`. Engines stay behind `scanRuntime` (injectable via
- * `RuntimePageScanner` for tests) — server code never imports
- * `custom-checks/*` or `site-level/*` internals. See
- * `packages/analysis-core/README.md`.
+ * Runtime orchestration: SSRF-safe navigation → axe + custom probes +
+ * html-validate + link checks. Engine internals stay behind `scanRuntime`.
  */
 
 import type { Page } from "playwright-core";
@@ -69,13 +65,10 @@ import {
 
 export type RuntimePageScanner = (urls: ReadonlyArray<string>) => Promise<{
   pages: RuntimeScanPageResult[];
-  /** Per-page failures contained by the loop — sibling results are kept. */
   pageFailures: RuntimePageFailure[];
 }>;
 
-/**
- * Playwright + axe-core scanner with DNS/redirect SSRF checks on every request.
- */
+/** Playwright + axe scanner with DNS/redirect SSRF checks on every request. */
 function createPlaywrightAxeScanner(options?: {
   lookup?: DnsLookup;
   browserConditions?: ReadonlyArray<BrowserCondition>;
@@ -88,8 +81,6 @@ function createPlaywrightAxeScanner(options?: {
   return async (urls) => {
     const browser = await getBrowser();
     const context = await browser.newContext();
-    // Per-stage wall-clock attribution for production slowness (see the
-    // `[timing]` line before `return pages`): accumulates across pages.
     const stageMs: Record<string, number> = {};
     async function timed<T>(label: string, fn: () => Promise<T>): Promise<T> {
       const start = Date.now();
@@ -99,9 +90,8 @@ function createPlaywrightAxeScanner(options?: {
         stageMs[label] = (stageMs[label] ?? 0) + Date.now() - start;
       }
     }
-    // Cache DNS per host for this scan: the interceptor runs for every
-    // subresource, while the pre-navigation/rebinding checks below keep using
-    // the uncached lookup on purpose.
+    // Per-scan DNS cache for the subresource interceptor; the pre-navigation
+    // and rebinding checks keep the uncached lookup on purpose.
     const navigationLookupOptions = {
       lookup: createCachedDnsLookup(options?.lookup),
     };
@@ -110,7 +100,6 @@ function createPlaywrightAxeScanner(options?: {
     let blockedReason: string | null = null;
     let hopGuard = createRedirectHopGuard();
 
-    // Intercept every hop (including redirects) before the browser connects.
     await context.route("**/*", async (route) => {
       const request = route.request();
       try {
@@ -137,32 +126,22 @@ function createPlaywrightAxeScanner(options?: {
 
     try {
       for (const [index, url] of urls.entries()) {
-        // Per-page marker with the query stripped (preview tokens): the last
-        // line before a timeout names the hanging page.
         console.info(
           `[progress] runtime page ${index + 1}/${urls.length} started ${url.replace(/\?[^\s"'<>]*/g, "")}`,
         );
-        // One page must never sink its siblings: every per-page failure
-        // (navigation, axe crash, blocked request, …) is contained below and
-        // the loop continues. `page` stays null until the browser hands one
-        // over, so teardown below never touches an unopened page.
+        // A page never sinks its siblings; `page` stays null until one exists.
         let page: Page | null = null;
         try {
           blockedReason = null;
           hopGuard = createRedirectHopGuard();
-          // Re-check near navigation (narrows the DNS rebinding window).
+          // Re-check near navigation: narrows the rebinding window.
           const precheck = await allowRuntimeNavigation(url, lookupOptions);
           if (!precheck.ok) {
             throw new PublicError(precheck.message);
           }
           page = await context.newPage();
-          // Fresh const for narrowing: `page` stays nullable for the
-          // `finally` teardown below, but everything past this point
-          // holds a live page.
           const currentPage: Page = page;
           try {
-            // Re-resolve DNS immediately before goto and reject address
-            // changes to shrink the rebinding TOCTOU window.
             await assertStableRuntimeDns(url, lookupOptions);
             await gotoForRuntimeAudit(page, url);
           } catch (error) {
@@ -175,8 +154,6 @@ function createPlaywrightAxeScanner(options?: {
           const axeResults = await timed("axe", () =>
             runAxeOnPage(currentPage),
           );
-          // Decide what axe could not (gradient/overlap backgrounds, heading
-          // order) from the rendered page before anything is reported.
           const resolved = await timed("resolve", () =>
             resolveIncompleteResults(currentPage, axeResults.incomplete),
           );
@@ -184,9 +161,7 @@ function createPlaywrightAxeScanner(options?: {
             violations: [...axeResults.violations, ...resolved.confirmed],
             incomplete: resolved.incomplete,
           };
-          // Measuring scrolled the page and its scroll containers: reload so the
-          // custom probes (focus walk first among them) see the page as a visitor
-          // does, not the state the resolver left behind.
+          // Measuring scrolled the page: reload so probes see it as a visitor does.
           if (resolved.touchedPage) {
             await timed("restore", () => gotoForRuntimeAudit(currentPage, url));
           }
@@ -194,8 +169,6 @@ function createPlaywrightAxeScanner(options?: {
             runCustomRuntimeChecks(currentPage, url),
           );
           const customFindings = customChecks.findings;
-          // Rendered pass: validate the generated DOM. Serialize on
-          // the open page (no extra browser cost) and validate in-process.
           const otherStart = Date.now();
           const snapshot = await capturePageSnapshot(currentPage, url);
           const applicabilityObservations =
@@ -212,9 +185,8 @@ function createPlaywrightAxeScanner(options?: {
             );
             pageHtmlValidateRan = true;
           } catch (error) {
-            // Non-fatal: axe + custom findings are still valid evidence. Loud
-            // anyway — an engine that silently skips turns RGAA 8.2/10.1 into
-            // `unable_to_verify` with no trace to explain it.
+            // Non-fatal, but loud: a silent skip turns RGAA 8.2/10.1 into
+            // `unable_to_verify` with no trace.
             console.warn(
               `[warning] html-validate skipped for ${url.replace(/\?[^\s"'<>]*/g, "")}: ${
                 error instanceof Error ? error.message : String(error)
@@ -261,7 +233,6 @@ function createPlaywrightAxeScanner(options?: {
               customFindings,
             ),
           );
-          // Snapshot/validate/viewport work around the conditions pass above.
           stageMs.other =
             (stageMs.other ?? 0) +
             (Date.now() - otherStart) -
@@ -284,11 +255,8 @@ function createPlaywrightAxeScanner(options?: {
             ],
           });
         } catch (error) {
-          // Contained per page (axe crash, navigation failure, blocked
-          // request, …): sibling pages' findings are kept. A total outage
-          // (zero pages) still fails via the `pageFailures` synthesis in
-          // `scanRuntime` below — never a silent pass. Query stripped
-          // (preview tokens).
+          // Contained per page: siblings keep their findings. A total outage
+          // still fails through `pageFailures` below, never a silent pass.
           const message =
             error instanceof Error ? error.message : String(error);
           pageFailures.push({ url, error: message });
@@ -296,9 +264,6 @@ function createPlaywrightAxeScanner(options?: {
             `[warning] runtime page failed, continuing with other pages: ${url.replace(/\?[^\s"'<>]*/g, "")}: ${message.slice(0, 300)}`,
           );
         } finally {
-          // Close markers: teardown is the only untimed await in the page
-          // loop — if a run stalls here, these lines name it. `page` is
-          // still null when `newPage()` itself threw; never touch it then.
           console.info("[progress] runtime page close started");
           if (page) await closeTeardown("page", page.close());
           console.info("[progress] runtime page close finished");
@@ -319,19 +284,12 @@ function createPlaywrightAxeScanner(options?: {
 export interface ScanRuntimeOptions {
   runtimeBaseUrl?: string;
   runtimeRoutes?: string[];
-  /** Browser conditions to re-audit theme-sensitive checks under (default none). */
   browserConditions?: ReadonlyArray<BrowserCondition>;
-  /** Injected in tests; defaults to Playwright + axe. */
   scanner?: RuntimePageScanner;
-  /** Injected DNS lookup for tests. */
   lookup?: DnsLookup;
 }
 
-/**
- * Pathname of a rendered page URL, normalized for route↔file coverage matching
- * (`merge-findings.ts`). Absolute page URLs are reduced to their path; query
- * and hash are dropped (preview tokens), and the root collapses to `/`.
- */
+/** Route path for coverage matching: query and hash dropped (preview tokens). */
 function scannedRouteOf(url: string): string | null {
   try {
     const pathname = new URL(url).pathname.replace(/\/+$/, "");
@@ -341,10 +299,7 @@ function scannedRouteOf(url: string): string | null {
   }
 }
 
-/**
- * Audits configured routes under `runtimeBaseUrl`.
- * Returns empty findings (with error) when the URL is missing or unreachable.
- */
+/** Audits configured routes; an unreachable URL yields empty findings + error. */
 export async function scanRuntime(
   options: ScanRuntimeOptions,
 ): Promise<RuntimeScanResult> {
@@ -394,9 +349,8 @@ export async function scanRuntime(
     const scanStart = Date.now();
     const { pages, pageFailures } = await scanner(urls);
     const pagesMs = Date.now() - scanStart;
-    // Total outage with contained per-page failures: surface the first
-    // failure as the scan error so authority gates degrade to
-    // `unable_to_verify` (never a silent pass) exactly like a thrown scan.
+    // Total outage: surface the first failure so authority degrades to
+    // `unable_to_verify` like a thrown scan.
     if (pages.length === 0 && pageFailures.length > 0) {
       const first = pageFailures[0] as RuntimePageFailure;
       return {
@@ -409,7 +363,6 @@ export async function scanRuntime(
     const siteLevelChecksRan = pages.length >= 2;
     const htmlValidateRan = pages.some((page) => page.htmlValidateRan === true);
     const linkStart = Date.now();
-    // The crawl resolves only when fully done, so log its start budget here.
     console.info(
       `[progress] runtime link check started urls=${urls.length} quota=${maxRuntimePages()}`,
     );
@@ -452,14 +405,10 @@ export async function scanRuntime(
       pageFailures,
     };
   } catch (error) {
-    // This is the only place the unclassified cause is visible: callers only
-    // receive the user-safe classification, and a failed runtime sub-scan does
-    // not fail the job — so without this warn the root error never reaches
-    // function logs or Sentry. Query strings are stripped (preview tokens).
+    // The only place the unclassified cause is visible: callers get the safe
+    // classification and the job does not fail. Query strings stripped.
     const raw = error instanceof Error ? error.message : String(error);
-    // Stage the raw browser markers the classifier cannot map (launch vs
-    // navigation vs axe injection), so the next generic failure names where
-    // the scan died instead of collapsing to "Runtime scan failed.".
+    // Keep the raw markers: the next generic failure names where it died.
     const stage =
       /browserType\.launch|browserType\.newPage|addScriptTag|page\.evaluate|page\.goto/.test(
         raw,
@@ -531,8 +480,6 @@ async function collectBrowserConditionFindings(
   for (const condition of conditions) {
     await page.emulateMedia(emulationForCondition(condition));
     try {
-      // Only the color-scheme-sensitive rules are reported from this pass, so
-      // restrict the engine to them instead of re-running the whole ruleset.
       const axeResult = await runAxeOnPage(page, {
         runOnly: [...THEME_SENSITIVE_AXE_RULES],
       });
@@ -563,30 +510,15 @@ async function collectBrowserConditionFindings(
   };
 }
 
-/**
- * Re-checks whether a specific DOM finding still fails on its URL.
- * Returns true when the same check + selector (or snippet) is still present,
- * and fails closed (returns true) whenever the page cannot be shown to have
- * rendered cleanly — an unreachable/blocked page or an empty scan must never
- * allow "verified".
- */
+/** Fail-closed re-check: an unrenderable page never counts as "verified". */
 export interface RuntimeViolationVerdict {
-  /** The violation was observed (or could not be ruled out). */
   present: boolean;
-  /**
-   * False when the page could not be shown to have rendered cleanly (scan
-   * error, empty page, redirect, dirty load). `present` is then true only as a
-   * fail-closed default — never a proven regression.
-   */
   conclusive: boolean;
 }
 
 /**
- * Re-checks whether a specific DOM finding still fails on its URL.
- * `present` is true when the same check + selector (or snippet) is still there,
- * and also fails closed whenever the page cannot be shown to have rendered
- * cleanly. `conclusive` separates "seen" from "could not check": an
- * inconclusive run must never resolve or fail a requirement.
+ * `present` fails closed when the page cannot be shown to render cleanly;
+ * `conclusive` separates "seen" from "could not check".
  */
 export async function runtimeViolationVerification(
   finding: Pick<RawFinding, "checkId" | "location">,
@@ -598,9 +530,7 @@ export async function runtimeViolationVerification(
       "Runtime verification requires a finding with a DOM location.",
     );
   }
-  // Re-audit under the same conditions the finding was detected under
-  // (theme/forced-colors): a dark-mode-only defect is invisible to a
-  // default-theme re-check, which would "verify" an unfixed finding.
+  // Same conditions as detection: a dark-mode-only defect is invisible otherwise.
   const pageScanner =
     scanner ??
     createPlaywrightAxeScanner({
@@ -615,15 +545,12 @@ export async function runtimeViolationVerification(
     await assertSafeRuntimeUrl(url);
     ({ pages } = await pageScanner([url]));
   } catch (error) {
-    // Log it: verify runs from a user click with no job record, so this warn
-    // is the only trace when re-verification keeps failing.
     const raw = error instanceof Error ? error.message : String(error);
     console.warn(
       `[warning] runtime re-verify failed (fail closed): ${raw.replace(/\?[^\s"'<>]*/g, "")}`,
     );
     return { present: true, conclusive: false };
   }
-  // A page that rendered nothing also cannot be verified clean.
   if (pages.length === 0) return { present: true, conclusive: false };
   if (pages.some((candidate) => candidate.loadedCleanly !== true)) {
     return { present: true, conclusive: false };

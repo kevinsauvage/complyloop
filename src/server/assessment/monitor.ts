@@ -12,18 +12,13 @@ import { assessmentCheckoutQuota } from "../env";
 import type { ChangedPath } from "../github/compare";
 import { reportWarning } from "../observability";
 
-/** One commit comparison: changed paths, or `null` when it cannot be made. */
+/** `null` = the range cannot be compared. */
 export type CompareCommits = (
   base: string,
   head: string,
 ) => Promise<ChangedPath[] | null>;
 
-/**
- * Current commit of the checkout, or `undefined` when git metadata is absent.
- * Resolved with isomorphic-git (pure JS — no `git` CLI, which serverless
- * runtimes don't ship), so the unchanged-commit fast path in `runAssessment`
- * also fires where the binary is missing.
- */
+/** isomorphic-git: no `git` CLI on serverless runtimes. */
 export async function readRepoHead(
   rootPath: string,
 ): Promise<string | undefined> {
@@ -34,11 +29,7 @@ export async function readRepoHead(
   }
 }
 
-/**
- * Enforces the per-checkout quota: counts every file (and its bytes) outside
- * `.git`, failing loud before an oversized tree is parsed. Async and
- * time-budgeted so a huge tree cannot block the event loop.
- */
+/** Counts every file (and bytes) outside `.git`; time-budgeted, fails loud. */
 export async function assertCheckoutQuota(rootPath: string): Promise<void> {
   const { maxBytes, maxFiles, scanTimeoutMs } = assessmentCheckoutQuota();
   const deadline = Date.now() + scanTimeoutMs;
@@ -90,11 +81,7 @@ export interface ChangeSet {
   changes: FileChange[];
   /** Paths that existed before and are gone now (deleted or renamed away). */
   removed: string[];
-  /**
-   * False when the range could not be compared (no previous commit, a
-   * force-push, an API failure, too many files). Callers must scan the whole
-   * tree: "unknown" is never "nothing changed".
-   */
+  /** False = unknown, never "nothing changed": callers scan the whole tree. */
   comparable: boolean;
 }
 
@@ -104,13 +91,7 @@ const NOT_COMPARABLE: ChangeSet = {
   comparable: false,
 };
 
-/**
- * Changed files between the previous assessment's commit and this one.
- *
- * Git already knows what changed, so this asks the host instead of re-reading
- * and hashing every source file on each run. File paths only — a depth-1 clone
- * cannot attribute who last touched a file.
- */
+/** Changed files between two commits, from the host — no per-file hashing. */
 export async function resolveChanges(input: {
   previousHead: string | undefined;
   head: string | undefined;

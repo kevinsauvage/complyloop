@@ -33,18 +33,11 @@ import { deterministicExplanation } from "@/ai/explainer";
 import { appendEvidence, type ProjectRows } from "../workspace/project-rows";
 
 /**
- * Findings are matched across assessments by location identity so remediation
- * state survives re-assessment and dismissals stick.
+ * Identity across runs, so remediation state and dismissals survive.
  *
- * Source identity is snippet-first: when both sides carry a snippet, only
- * (whitespace-normalized) snippet equality matches (line numbers drift with
- * unrelated edits, so a line-only match would refresh a stale row instead of
- * resolving it and creating the new instance). Line equality is only a
- * fallback when at least one side has no snippet to compare.
- *
- * DOM identity is the node selector (same as runtime dedupe): many contrast /
- * name failures share identical markup snippets, so snippet-only matching
- * keeps stale opens alive while new nodes accumulate every run.
+ * Source: snippet-first (line numbers drift); line only when a side has no
+ * snippet. DOM: the node selector, since many contrast/name failures share
+ * markup snippets.
  */
 export function sameInstance(
   finding: { location: FindingLocation },
@@ -88,24 +81,18 @@ function usableDomSelector(selector: string): string {
   return trimmed && trimmed !== "(unknown)" ? trimmed : "";
 }
 
-/** A snippet counts for identity only when it carries non-blank content. */
 function hasSnippet(snippet: string): boolean {
   return snippet.trim().length > 0;
 }
 
 /**
- * Source identity key: collapses all whitespace runs (indentation, line
- * breaks, CRLF) so formatting-only changes — Prettier reflows, moved lines —
- * do not churn findings and orphan remediation state. Case- and
- * content-sensitive otherwise: unlike the DOM `normalizeSnippetKey`, JSX
- * source cannot lowercase. Two violations that differ only by whitespace in
- * the same file and check intentionally share an instance.
+ * Whitespace runs collapse so formatting-only edits do not churn findings.
+ * Case-sensitive: JSX source cannot be lowercased like DOM text.
  */
 export function normalizeSourceSnippet(snippet: string): string {
   return snippet.replace(/\s+/g, " ").trim();
 }
 
-/** Carries a human-edited fix value over to the freshly scanned fix. */
 export function mergeFix(
   existing: ProposedFix | null,
   fresh: ProposedFix | null,
@@ -121,10 +108,8 @@ export function mergeFix(
 }
 
 /**
- * Re-scans the finding's file and re-locates this violation instance (by
- * snippet when both sides carry one, else by line fallback) so fixes use
- * current character offsets after drift.
- * Warnings are ignored — they carry no fix. DOM findings are not relocatable here.
+ * Re-locates this instance in the current source so fixes use current offsets.
+ * Warnings carry no fix; DOM findings are not relocatable here.
  */
 export function locateViolationInProject(
   rootPath: string,
@@ -151,11 +136,7 @@ export function locateViolationInProject(
   });
 }
 
-/**
- * Per-run memo of source file text keyed by absolute path. Many findings in one
- * assessment share a file, so `buildSuggestion` should not re-read (and re-read)
- * the same file for each new finding.
- */
+/** Per-run file text, so a shared file is read once. */
 export type FileTextCache = Map<string, string>;
 
 function readFileText(
@@ -208,30 +189,17 @@ export interface ReconcileControlFindingsInput {
   rawForControl: RawFinding[];
   openFindings: Finding[];
   dismissedFindings: Finding[];
-  /** Resolved findings of this control: a re-detected instance links back. */
   resolvedFindings?: Finding[];
   scopedFileSet: Set<string> | null;
   runtimeRan: boolean;
-  /**
-   * Route pathnames a partial runtime scan rendered cleanly. A page that
-   * failed this run is in `runtimeFailedRoutes` and never resolves a finding.
-   */
   runtimeScannedRoutes?: ReadonlySet<string>;
   runtimeFailedRoutes?: ReadonlySet<string>;
-  /**
-   * Origin audited by a runtime scan that is not tied to the scanned commit
-   * (static URL / mismatched SHA). Such a run still closes the runtime
-   * findings it previously reported for that same origin — otherwise a project
-   * that can never be tied only ever accumulates findings — while requirement
-   * statuses stay advisory.
-   */
+  /** Untied run: still closes its own origin's findings, never statuses. */
   untiedRuntimeOrigin?: string;
-  /** Shared per-run file-text memo so suggestion building reads each file once. */
   fileTextCache?: FileTextCache;
   onFindingResolved: (finding: Finding) => void;
 }
 
-/** Route pathname of a dom finding's URL (`/about`, `/` for the root). */
 function pathnameOfLocation(finding: Finding): string | null {
   if (!isDomLocation(finding.location)) return null;
   try {
@@ -263,7 +231,6 @@ function isRuntimeOwnedFinding(finding: Finding): boolean {
   return engineFor(finding) === "runtime";
 }
 
-/** Pure decision: should an unmatched open finding be resolved this run? */
 export function shouldResolveOpenFinding(input: {
   finding: Finding;
   scopedFileSet: Set<string> | null;
@@ -273,17 +240,12 @@ export function shouldResolveOpenFinding(input: {
   runtimeFailedRoutes?: ReadonlySet<string>;
 }): boolean {
   if (isRuntimeOwnedFinding(input.finding)) {
-    // Route-scoped first: a page that failed this run proves nothing about the
-    // finding it used to report, even when sibling pages rendered cleanly.
     const route = isDomLocation(input.finding.location)
       ? pathnameOfLocation(input.finding)
       : null;
     if (route !== null) {
       if (input.runtimeFailedRoutes?.has(route)) return false;
       if (input.runtimeScannedRoutes?.has(route)) {
-        // Route coverage never crosses deployments: an untied audit of another
-        // origin (rotating preview URLs) must not close a finding recorded on
-        // an origin it never audited.
         if (
           input.untiedRuntimeOrigin === undefined ||
           originOfLocation(input.finding) === input.untiedRuntimeOrigin
@@ -306,11 +268,7 @@ export function shouldResolveOpenFinding(input: {
   return true;
 }
 
-/**
- * Matches raw scan hits to open findings, creates new ones, and resolves
- * opens that no longer appear — for one control in one assessment run.
- * Mutates `rows` only (never the loaded workspace WorkspaceSlice).
- */
+/** Matches hits to open findings, creates and resolves — one control, one run. */
 export function reconcileControlFindings(
   input: ReconcileControlFindingsInput,
 ): void {
@@ -335,26 +293,20 @@ export function reconcileControlFindings(
   const projectId = project.id;
 
   const matchedIds = new Set<string>();
-  // Include findings created in this pass so duplicate raw hits update the
-  // same open row instead of minting siblings (axe can emit overlapping nodes).
+  // Include rows created in this pass: axe can emit overlapping nodes.
   const matchPool = [...openFindings];
   for (const raw of rawForControl) {
     const redetected = dismissedFindings.find((finding) =>
       sameInstance(finding, raw),
     );
     if (redetected && redetected.dismissal?.reason !== "accepted_risk") {
-      // A false-positive / not-applicable dismissal is a human verdict on
-      // this instance: it holds while the same instance is detected. Track
-      // the location so the match survives code moving around it.
       matchedIds.add(redetected.id);
       redetected.location = raw.location;
       continue;
     }
     if (redetected) {
-      // An accepted risk is still a failure, so it re-opens (accept a risk
-      // durably with a requirement exception). The row keeps its first
-      // `detectedAt`: the finding is not new, and a fresh date would revoke a
-      // requirement decision taken after it was first seen.
+      // Accepted risk re-opens (a durable risk is a requirement exception).
+      // `detectedAt` stays: a fresh date would revoke later decisions.
       matchedIds.add(redetected.id);
       redetected.status = "open";
       redetected.dismissal = undefined;
@@ -386,16 +338,10 @@ export function reconcileControlFindings(
     const existing = matchPool.find((finding) => sameInstance(finding, raw));
     if (existing) {
       matchedIds.add(existing.id);
-      // `assessmentId` stays write-once (creation / re-detection assessment):
-      // bumping it on every match would rewrite every open finding each run
-      // and defeat the no-op upsert optimization. Liveness across runs is
-      // proven by resolves + per-run evidence, not by this id.
+      // Write-once: bumping it every match would rewrite every open finding
+      // each run. Liveness comes from resolves + per-run evidence.
       existing.fix = mergeFix(existing.fix, raw.fix);
       existing.location = raw.location;
-      // The current check verdict wins. A check's kind/severity/confidence can
-      // change between runs (e.g. a heuristic downgraded to a warning); a
-      // re-detected open finding must reflect the latest assessment, not the
-      // one that first created it.
       existing.kind = raw.kind;
       existing.severity = raw.severity;
       existing.confidence = raw.confidence;
@@ -454,7 +400,6 @@ export function reconcileControlFindings(
   }
 }
 
-/** The most recently detected finding that is the same instance as `raw`. */
 function newestMatching(
   findings: readonly Finding[],
   raw: RawFinding,
@@ -508,9 +453,7 @@ export function createFinding(
     findingId: finding.id,
     status: suggestion ? "suggested" : "detected",
     suggestion,
-    // No seeded `history[]`: the detected/suggested events are recorded as
-    // evidence below, and the timeline UI reads evidence (P2-5). The field
-    // stays on the type for old rows.
+    // No seeded `history[]`: the timeline reads evidence; the field is legacy.
     history: [],
   };
   rows.remediations.push(remediation);
@@ -541,9 +484,7 @@ export function createFinding(
     },
   });
   if (suggestion) {
-    // The detected→suggested transition writes history nowhere else: without
-    // this row the evidence-derived remediation timeline would start at
-    // approval and lose the suggestion.
+    // Without this row the evidence timeline would start at approval.
     appendEvidence(rows, {
       kind: "remediation_suggested",
       summary: `Remediation suggested for ${raw.checkId} at ${formatLocationRef(raw.location)}`,

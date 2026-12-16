@@ -43,7 +43,6 @@ export async function getFindingById(
   return rows[0]?.payload;
 }
 
-/** Batch read for bulk actions: one IN query instead of one round trip per id. */
 export async function listFindingsByIds(
   drizzle: DrizzleDb,
   findingIds: readonly string[],
@@ -57,27 +56,12 @@ export async function listFindingsByIds(
 }
 
 export interface ListFindingsOptions {
-  /**
-   * Restrict the load to these finding statuses. Omit for all statuses (the
-   * write/assessment/report paths that need full history). An empty array
-   * loads no findings for callers that only need the rest of the runtime.
-   */
   statuses?: readonly FindingStatus[];
-  /**
-   * Hard cap on rows (page reads). Always paired with the severity-first
-   * `ORDER BY` below, so truncation drops the least severe findings first
-   * and loads stay deterministic. Omit for full history (writes, reports,
-   * exports). Callers compare against `countFindingsByStatusForProject` and
-   * surface truncation instead of silently paging a partial set.
-   */
+  /** Page-read cap, severity-first; callers surface truncation. Omit for history. */
   limit?: number;
 }
 
-/**
- * Max finding rows a page read loads. Payloads are ~1KB, so a full capped
- * load stays in single-digit MB; above the cap the findings page shows a
- * refine-filters notice (counts stay exact via the SQL count).
- */
+/** Payloads are ~1KB, so a capped load stays in single-digit MB. */
 export const FINDINGS_LIST_LOAD_LIMIT = 5_000;
 
 export async function listFindingsForProject(
@@ -94,9 +78,6 @@ export async function listFindingsForProject(
           inArray(findings.status, [...statuses]),
         )
       : eq(findings.projectId, projectId);
-  // Severity-first, id tiebreak — same order as the JS fallback sort
-  // (`compareFindingsBySeverity`), so capped and full loads agree. Served by
-  // `findings_project_status_severity_idx`.
   const query = drizzle
     .select({ payload: findings.payload })
     .from(findings)
@@ -116,7 +97,6 @@ export interface FindingsPageFilters {
   remediation?: RemediationStatus;
 }
 
-/** Shared WHERE clause for the paginated list and its total (must match). */
 function findingsPageWhere(
   projectId: string,
   filters: FindingsPageFilters = {},
@@ -138,8 +118,6 @@ function findingsPageWhere(
     conditions.push(eq(findings.engine, filters.engine));
   }
   if (filters.remediation) {
-    // EXISTS (not a join) so duplicate remediation rows can never multiply
-    // list rows or inflate the total.
     conditions.push(
       sql`EXISTS (SELECT 1 FROM ${remediations} WHERE ${remediations.findingId} = ${findings.id} AND ${remediations.status} = ${filters.remediation})`,
     );
@@ -147,11 +125,7 @@ function findingsPageWhere(
   return and(...conditions);
 }
 
-/**
- * Ordered finding ids for one tab under the SQL-expressible filters — the
- * finding page's prev/next queue. Ids only: the queue needs position and
- * neighbours, never the row payloads the list used to load wholesale.
- */
+/** Ordered ids for next/prev navigation: position and neighbours, no payloads. */
 export async function listFindingIdsForQueue(
   drizzle: DrizzleDb,
   projectId: string,
@@ -176,11 +150,8 @@ export interface FindingsPage {
 }
 
 /**
- * One findings-list page with its exact total, both in SQL. Order is
- * severity-first with id tiebreak — identical to the JS fallback sort
- * (`compareFindingsBySeverity`), so SQL pages and JS pages never disagree.
- * Only free-text search needs the bounded full load; every other filter is
- * SQL-expressible.
+ * One page plus its exact total, both in SQL, severity-first (same order as
+ * `compareFindingsBySeverity`). Only free-text search needs the bounded load.
  */
 export async function listFindingsPageForProject(
   drizzle: DrizzleDb,
@@ -206,12 +177,7 @@ export async function listFindingsPageForProject(
   };
 }
 
-/**
- * Per-status totals under the SQL-expressible filters (severity/control/engine/remediation).
- * One grouped query for all tab badges, so the fast path never loads rows
- * to count them. Unfiltered callers should keep using
- * `countFindingsByStatusForProject`.
- */
+/** Tab-badge totals in one grouped query; unfiltered callers use the project count. */
 export async function countFindingsByStatusForList(
   drizzle: DrizzleDb,
   projectId: string,
@@ -234,15 +200,9 @@ export async function countFindingsByStatusForList(
   return counts;
 }
 
-/** Findings each project contributes to an org export (newest first). */
 export const FINDINGS_EXPORT_LIMIT = 5_000;
 
-/**
- * Org-export findings: each project's newest `limitPerProject` rows, so a
- * long-lived project's history cannot blow up the export. Projects that had
- * more are listed in `truncatedProjectIds` (never a silent cut), the same
- * contract as the evidence export window.
- */
+/** Newest `limitPerProject` rows per project; extras are reported, never cut silently. */
 export async function listFindingsForExportForProjects(
   drizzle: DrizzleDb,
   projectIds: readonly string[],
@@ -271,12 +231,7 @@ export async function listFindingsForExportForProjects(
   };
 }
 
-/**
- * Status counts for a project. Served by `findings_project_status_idx`, so the
- * findings page can render tab totals without loading history rows. Pass the
- * project's preset `controlIds` so totals match the scoped lists; omit them
- * for the whole catalog.
- */
+/** Tab totals without loading rows; pass the preset `controlIds` to match the lists. */
 export async function countFindingsByStatusForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -296,12 +251,7 @@ export async function countFindingsByStatusForProject(
   return counts;
 }
 
-/**
- * Open finding counts per control for a project (requirements page badges).
- * Lets the requirements view stay exact when the findings row load is capped:
- * counts come from SQL, not the loaded slice. Filter served by the leftmost
- * `findings_project_status_idx` prefix.
- */
+/** Requirements-page badges: exact counts from SQL, not the capped slice. */
 export async function countOpenFindingsByControlForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -326,11 +276,7 @@ export async function countOpenFindingsByControlForProject(
   return counts;
 }
 
-/**
- * Open findings detected strictly after `since`, keyed by control id. Used to
- * show findings that a sticky human decision (exception / human pass) is
- * masking — the decision never surfaces regressions on its own.
- */
+/** Findings a sticky human decision is masking, so a regression still surfaces. */
 export async function countsOfOpenFindingsDetectedAfterForControls(
   drizzle: DrizzleDb,
   projectId: string,
@@ -358,11 +304,7 @@ export async function countsOfOpenFindingsDetectedAfterForControls(
   return counts;
 }
 
-/**
- * Open findings for a set of controls: the only finding rows an interactive
- * requirement-status refresh needs (it derives per control from that
- * control's open findings). Served by `findings_project_control_idx`.
- */
+/** Open findings for the controls being refreshed (`findings_project_control_idx`). */
 export async function listOpenFindingsForControls(
   drizzle: DrizzleDb,
   projectId: string,
@@ -397,10 +339,7 @@ export async function upsertFindings(
           controlId: sql`excluded.control_id`,
           assessmentId: sql`excluded.assessment_id`,
           status: sql`excluded.status`,
-          // Projections must follow the payload on every write: a re-detected
-          // finding that was downgraded (or changed kind/engine/detection
-          // date) would otherwise keep stale filter, ordering and portfolio
-          // values while its JSONB says otherwise.
+          // Projections must follow the payload or filters/ordering go stale.
           kind: sql`excluded.kind`,
           severityRank: sql`excluded.severity_rank`,
           engine: sql`excluded.engine`,

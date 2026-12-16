@@ -1,17 +1,8 @@
 /**
- * Resolves axe `incomplete` ("could not decide") results ComplyLoop can decide
- * itself, so they stop appearing as needs-review noise:
- *
- * - `color-contrast` where axe could not read the background (gradient,
- *   overlapping element, image): the rendered pixels behind the text are
- *   sampled with the text hidden, and the real contrast is computed against
- *   the actual colors.
- * - `heading-order` where axe could not find the previous heading: the real
- *   document-order heading sequence is checked directly.
- *
- * Verdicts: a node that passes is dropped, a node that clearly fails is
- * promoted to a violation, anything ambiguous (or any error) stays as the
- * needs-review warning axe produced. Never throws.
+ * Decides axe `incomplete` results locally: color-contrast from the rendered
+ * pixels behind hidden text, heading-order from the document sequence.
+ * Pass drops the node, fail promotes it, anything ambiguous stays needs-review.
+ * Never throws.
  */
 import type { Page } from "playwright-core";
 
@@ -22,16 +13,9 @@ const MAX_CONTRAST_NODES = 60;
 const BUDGET_MS = 25_000;
 
 export interface ResolvedIncomplete {
-  /** Still undecided — kept as needs-review. */
   incomplete: AxeViolationLike[];
-  /** Confirmed failures, shaped like axe violations. */
   confirmed: AxeViolationLike[];
-  /**
-   * True when measuring scrolled the page (and any carousel or scroll
-   * container holding an element) and ran screenshots. The caller reloads the
-   * page before further probes: a focus walk over a page left in that state
-   * reports focus rings that are really there as missing.
-   */
+  /** Measuring scrolled the page: the caller must reload before the focus walk. */
   touchedPage: boolean;
 }
 
@@ -45,13 +29,11 @@ interface PreparedElement {
 }
 
 function selectorOf(target: ReadonlyArray<unknown>): string | null {
-  // Only plain document selectors: iframe/shadow targets are nested arrays.
   return target.length === 1 && typeof target[0] === "string"
     ? (target[0] as string)
     : null;
 }
 
-/** `why` names the reason an element could not be measured (debug + tests). */
 async function prepareElement(
   page: Page,
   selector: string,
@@ -72,16 +54,13 @@ async function prepareElement(
         return { why: "bad-selector" };
       }
       if (!(el instanceof HTMLElement)) return { why: "not-found" };
-      // `instant`, not the default `auto`: a page with CSS `scroll-behavior: smooth`
-      // would still be animating when the rect is read below.
+      // `instant`: a smooth-scrolling page would still be moving at rect time.
       el.scrollIntoView({
         block: "center",
         inline: "center",
         behavior: "instant",
       });
       const style = getComputedStyle(el);
-      // Sample only where the text is: the element's own box also holds rounded
-      // corners and padding that show whatever lies behind the element.
       let rect = el.getBoundingClientRect();
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       let textBox: { l: number; t: number; r: number; b: number } | null = null;
@@ -90,9 +69,8 @@ async function prepareElement(
         const range = document.createRange();
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
-        // Visually-hidden (sr-only) text is clipped by a ~1px box placed elsewhere,
-        // but a range reports the unclipped glyphs: judge the clipping ancestor,
-        // since that text is not where the visible glyphs are.
+        // sr-only text: a range reports unclipped glyphs, so judge the clipping
+        // ancestor instead.
         let hidden = false;
         for (
           let ancestor = node.parentElement;
@@ -139,25 +117,20 @@ async function prepareElement(
         };
       }
 
-      // Hiding an ancestor's text (the previous node) starts a color transition on
-      // its descendants (`transition-colors`); settle them so the color read
-      // below is the resting one, not a frame of the fade back from transparent.
+      // Settle color transitions so the read below is the resting color.
       for (const animation of document.getAnimations()) {
         if (animation instanceof CSSTransition) {
           try {
             animation.finish();
-          } catch {
-            // Idle or zero-length: nothing to settle.
-          }
+          } catch {}
         }
       }
 
-      // Read the text's own color before hiding it: computed style is live.
+      // Read before hiding: computed style is live.
       const color = parseColor(style.color);
       const fontSize = Number.parseFloat(style.fontSize);
       const fontWeight = Number.parseInt(style.fontWeight, 10) || 400;
 
-      // Hide the text (and nothing else) so the screenshot is the background.
       if (!document.getElementById("cl-probe-style")) {
         const sheet = document.createElement("style");
         sheet.id = "cl-probe-style";
@@ -187,16 +160,11 @@ async function releaseElement(page: Page, selector: string): Promise<void> {
     .evaluate((sel) => {
       try {
         document.querySelector(sel)?.removeAttribute("data-cl-probe");
-      } catch {
-        // Selector no longer valid: nothing to release.
-      }
+      } catch {}
     }, selector)
-    .catch(() => {
-      // Page may be closing; the probe attribute dies with it.
-    });
+    .catch(() => {});
 }
 
-/** Contrast of `fg` over every sampled background pixel, as a verdict. */
 async function judgePixels(
   aux: Page,
   png: Buffer,
@@ -241,8 +209,7 @@ async function judgePixels(
         return { verdict: "unsure" as const, worst: 0, median: 0 };
       }
       ratios.sort((a, b) => a - b);
-      // 2nd percentile, not the minimum: anti-aliased edges and a stray
-      // pixel should not decide a verdict.
+      // 2nd percentile: anti-aliased edges must not decide a verdict.
       const worst = ratios[Math.floor(ratios.length * 0.02)] ?? 0;
       const median = ratios[Math.floor(ratios.length / 2)] ?? 0;
       const verdict =
@@ -269,8 +236,7 @@ async function verdictForContrastNode(
 ): Promise<Verdict> {
   const debug = Boolean(process.env.COMPLYLOOP_DEBUG_RESOLVER);
   let result = await prepareElement(page, selector);
-  // Lazily mounted sections (dynamic imports, reveal-on-scroll) may not be in
-  // the DOM yet at the instant they are asked for: one short retry.
+  // Lazily mounted sections may not be in the DOM yet: one short retry.
   if ("why" in result && result.why === "not-found") {
     await page.waitForTimeout(400);
     result = await prepareElement(page, selector);

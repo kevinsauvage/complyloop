@@ -22,7 +22,7 @@ alwaysApply: true
 ## Hygiene
 
 - No dead code, commented-out code, unused exports, or leftover `console.log`.
-- Avoid comments; add one only when strictly necessary, to explain *why* (non-obvious constraint, workaround, trade-off), never *what* the code does. No narration comments.
+- Comments are the exception: no narration of what the code does, no JSDoc restating a name or type, no stage banners, no history. One to three lines of real constraint ("why a lock/dynamic import/magic number exists", "fail closed here"), and delete the noise in a file you touch. Budget: under ~5 % of non-test source lines.
 - Fail loud: never swallow errors in empty `catch` blocks; either handle meaningfully or rethrow with context.
 - No `any` (ESLint enforces this); no `as` casts to silence the compiler — fix the types instead.
 

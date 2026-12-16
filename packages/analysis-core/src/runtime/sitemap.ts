@@ -1,38 +1,24 @@
 /**
- * Sitemap parsing for the preview-URL picker.
- *
- * Pure and network-free on purpose: the guarded fetch lives in the server
- * layer, so this half is testable from fixture documents alone and cannot
- * smuggle an outbound request into a unit test. Everything here is bounded —
- * a hostile sitemap must not be able to grow memory or the option list.
- *
- * Element reading is delegated to `fast-xml-parser`, which scans the document
- * linearly: a hand-rolled regex over `<loc>` backtracks quadratically on a
- * document full of openers and no closers (a 1 MB body took ~30 s of
- * synchronous CPU to reject). Malformed XML throws, which reads as "nothing to
- * offer" — the picker already lets the user add pages by hand.
+ * Sitemap parsing for the preview-URL picker: pure and network-free, bounded
+ * (a hostile document must not grow memory or the option list). `fast-xml-parser`
+ * scans linearly where a `<loc>` regex backtracked quadratically.
  */
 
 import { XMLParser } from "fast-xml-parser";
 
 import { normalizeRoutes } from "./routes.ts";
 
-/** Entries kept from one sitemap document, after de-duplication. */
 export const SITEMAP_MAX_LOCS = 1_000;
 
-/** Sitemap documents consulted for one discovery (index children included). */
 export const SITEMAP_MAX_DOCUMENTS = 5;
 
-/** Route options offered to the picker. */
 export const SITEMAP_MAX_URLS = 200;
 
-/** `urlset > url > loc` is the deepest legal nesting; extensions sit lower. */
 const MAX_LOC_DEPTH = 4;
 
 const parser = new XMLParser({
   ignoreAttributes: true,
   ignoreDeclaration: true,
-  // A `<loc>` holding digits is a path, not a number.
   parseTagValue: false,
 });
 
@@ -41,15 +27,10 @@ export type SitemapDocumentKind = "urlset" | "index" | "unknown";
 export interface ParsedSitemapDocument {
   kind: SitemapDocumentKind;
   locs: string[];
-  /** True when the document declared more entries than {@link SITEMAP_MAX_LOCS}. */
   truncated: boolean;
 }
 
-/**
- * Root element name, with an optional namespace prefix (`<sm:urlset>` is
- * legal). A sitemap index wins over a urlset: an index whose child list is
- * read as pages would offer `.xml` files as routes.
- */
+/** An index wins over a urlset: its child list read as pages offers `.xml` routes. */
 function rootKind(tree: object): SitemapDocumentKind {
   const roots = Object.keys(tree);
   if (roots.some((key) => /(^|:)sitemapindex$/i.test(key))) return "index";
@@ -58,12 +39,8 @@ function rootKind(tree: object): SitemapDocumentKind {
 }
 
 /**
- * Collects `<loc>` values in document order, wherever they are nested.
- *
- * Keyed on the element name alone rather than on `urlset > url`, so a stray
- * or differently-nested `<loc>` is still offered: the old hand parser was that
- * permissive and real generators do wrap their root. `image:loc` and
- * `video:loc` never match because their key carries the namespace prefix.
+ * `<loc>` values in document order, wherever nested: generators do wrap their
+ * root. `image:loc` never matches — its key carries the prefix.
  */
 function collectLocs(
   node: unknown,
@@ -84,8 +61,6 @@ function collectLocs(
       const loc = value.trim();
       if (loc.length === 0) continue;
       if (locs.length >= SITEMAP_MAX_LOCS) {
-        // More entries declared than the cap: say so instead of silently
-        // presenting a subset as the site's full page list.
         state.truncated = true;
         return;
       }
@@ -97,13 +72,8 @@ function collectLocs(
 }
 
 /**
- * Reads a sitemap or sitemap-index document. Comments are ignored by the
- * parser, so a commented-out `<loc>` is not offered as a page, and CDATA
- * wrappers are unwrapped because real generators emit them around URLs
- * containing `&`.
- *
- * Malformed XML yields `kind: "unknown"` and no locations rather than an
- * error: a broken sitemap means "nothing to offer".
+ * A broken document yields `kind: "unknown"` and no locations — the picker
+ * already lets the user add pages by hand.
  */
 export function parseSitemapDocument(xml: string): ParsedSitemapDocument {
   let tree: unknown;
@@ -122,11 +92,7 @@ export function parseSitemapDocument(xml: string): ParsedSitemapDocument {
   return { kind: rootKind(tree), locs, truncated: state.truncated };
 }
 
-/**
- * `Sitemap:` directives from a robots.txt. Values may be absolute or relative
- * to the site root (both occur in the wild); anything unparseable is dropped
- * rather than guessed at.
- */
+/** `Sitemap:` directives: absolute or site-relative; unparseable ones are dropped. */
 export function robotsSitemapUrls(
   robotsTxt: string,
   baseUrl: string,
@@ -163,12 +129,8 @@ function parseHttpUrl(raw: string, base?: URL): URL | null {
 }
 
 /**
- * Same-origin page paths from sitemap locations, in document order.
- *
- * Cross-origin locations are dropped: the audit only ever visits the
- * configured preview origin, so offering another host's page would produce a
- * route the scan cannot use. The path is kept and the query/hash dropped — an
- * audit identifies a page by path.
+ * Same-origin paths in document order. Cross-origin is dropped (the audit only
+ * visits the preview origin); an audit identifies a page by path.
  */
 export function sitemapPathsFromLocs(
   locs: readonly string[],

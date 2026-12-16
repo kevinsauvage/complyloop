@@ -8,56 +8,27 @@ import type { AssessmentWorkerResult } from "./assessment-worker";
 
 export type { AssessmentWorkerResult };
 
-/**
- * Single default drain size, consumed by the GH drain script, the workflow
- * docs, and the dev/e2e inline path. There is no Vercel scan route (the old
- * curl sweep was retired), so the GitHub Actions executor is the only drain
- * path and this one default applies everywhere.
- */
 export const ASSESSMENT_DRAIN_DEFAULTS = {
   limit: 10,
   concurrency: 2,
-  /**
-   * Wall-clock budget for one drain invocation. The GH workflow gives the
-   * drain step 25 minutes; stopping at 20 leaves room to tear down the
-   * browser and DB pool cleanly instead of being killed mid-scan.
-   */
+  // The workflow's drain step gets 25 min; 20 leaves room to tear down.
   maxMs: 20 * 60_000,
 } as const;
 
 export interface AssessmentJobBatchOptions {
   limit: number;
-  /**
-   * Max jobs to run concurrently within this process (default 1). Claims are
-   * per-project-exclusive in Postgres, so a pool is safe; keep it small since
-   * each assessment clones a repo and may drive a browser.
-   */
+  /** Claims are per-project exclusive in Postgres, so a pool is safe. */
   concurrency?: number;
-  /**
-   * Wall-clock stop (`Date.now()` value) for the batch: a claim is only made
-   * while there is budget left, so a long job cannot overrun the drain's
-   * deadline and get the runner SIGKILLed mid-scan.
-   */
+  /** A claim is only made while budget remains; a started scan cannot be stopped. */
   deadlineAt?: number;
-  /**
-   * Run the per-tick housekeeping (rate-limit buckets, webhook deliveries,
-   * pipeline retention, lapsed temporary exceptions). A drain that loops
-   * batches sets `prune: false` after the first, so one drain prunes once.
-   */
+  /** Housekeeping runs once per drain: looping batches pass `false` after the first. */
   prune?: boolean;
 }
 
 /**
- * Module-boundary contract (documented once, here): trigger sites
- * (`actions/assessment.ts`, `actions/remediation-verify.ts`, the webhook
- * route) import only `scheduleAssessmentDrain` / `shouldDrainAssessmentJobsInline`
- * from this module and must never statically reach the scan stack. The batch
- * loop below therefore reaches `assessment-worker.ts` through dynamic
- * `import()` — the static graph of this module is dispatch + harness +
- * rate-limit + observability only. The browser/DB teardown lives in
- * `assessment-worker.ts` (worker-only) for the same reason: it is the only
- * `runtime/scan` reachability left, and it must never be traced into a
- * Vercel function.
+ * Request paths import this module, so everything reaching `runtime/scan` is
+ * imported dynamically below: a static edge would pull Playwright into a Vercel
+ * function.
  */
 async function runSequential(
   runNext: () => Promise<AssessmentWorkerResult>,
@@ -75,18 +46,7 @@ async function runSequential(
 }
 
 /**
- * Claims and runs ready assessment jobs until the queue is idle or `limit`
- * jobs have been attempted. The single batch loop shared by the GH Actions
- * drain script and the dev/e2e inline drain.
- *
- * Pass `concurrency` > 1 to run a bounded in-process pool. Per-project
- * exclusivity is enforced by `claimNextAssessmentJob` (correlated NOT EXISTS
- * plus `FOR UPDATE SKIP LOCKED`), so pool workers can never race the same
- * project — they only add throughput across independent projects.
- *
- * Expired rate-limit buckets are pruned once per batch (one cheap DELETE, so
- * a continuously busy queue cannot grow the table unbounded, and idle ticks
- * don't write on every poll).
+ * Claims and runs ready jobs until the queue is idle or `limit` is reached.
  */
 export async function runAssessmentJobBatch(
   optionsOrLimit: number | AssessmentJobBatchOptions,
@@ -102,10 +62,6 @@ export async function runAssessmentJobBatch(
   if (options.prune !== false) {
     try {
       await pruneRateLimitBuckets();
-      // Webhook delivery idempotency keys accumulate forever otherwise: keep
-      // the last 10k (far beyond any redelivery window) via dynamic import so
-      // this module's static graph stays dispatch + harness + rate-limit +
-      // observability (see the boundary contract above).
       const { pruneWebhookDeliveryRows } =
         await import("@complyloop/db/repo/webhook-deliveries");
       // Same treatment for old assessments and (by FK cascade) their
@@ -114,6 +70,7 @@ export async function runAssessmentJobBatch(
         await import("@complyloop/db/repo/retention");
       const { getDrizzle } = await import("@complyloop/db/postgres");
       const drizzle = await getDrizzle();
+      // Idempotency keys otherwise accumulate forever.
       await pruneWebhookDeliveryRows(drizzle, 10_000);
       await prunePipelineRetention(drizzle);
     } catch (error) {
@@ -122,8 +79,7 @@ export async function runAssessmentJobBatch(
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    // Retries jobs whose worker died and deletes old ones (pg-boss's own
-    // maintenance, which a never-started client does not run on a timer).
+    // pg-boss maintenance: retries dead workers' jobs, deletes old ones.
     try {
       const { superviseAssessmentQueue } = await import("./assessment-jobs");
       await superviseAssessmentQueue();
@@ -133,8 +89,7 @@ export async function runAssessmentJobBatch(
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    // Separate from the prunes: a failed prune must not keep a lapsed
-    // exception in force. Dynamic import for the same static-graph reason.
+    // Separate try: a failed prune must not keep a lapsed exception in force.
     try {
       const { expireLapsedExceptions } = await import("./exception-expiry");
       await expireLapsedExceptions();
@@ -157,15 +112,11 @@ export async function runAssessmentJobBatch(
 
   async function worker(): Promise<void> {
     while (!queueIdle && claimBudget > 0) {
-      // Budget is checked before claiming: a claim starts a scan that cannot
-      // be preempted, so the last one must still fit the drain deadline.
       if (deadlineAt !== undefined && Date.now() >= deadlineAt) return;
       claimBudget -= 1;
       const result = await processNextAssessmentJob();
       results.push(result);
       if (result.kind === "idle") {
-        // No claimable job right now (empty queue, or every ready project is
-        // already running) — stop the pool instead of spinning.
         queueIdle = true;
         return;
       }
@@ -176,10 +127,6 @@ export async function runAssessmentJobBatch(
   return results;
 }
 
-/**
- * Process jobs in-process when a dedicated worker is not expected —
- * local `next dev`, and Playwright (`E2E_AUTH_ENABLED=1` + `next start`).
- */
 export function shouldDrainAssessmentJobsInline(): boolean {
   return process.env.NODE_ENV === "development" || isE2EHarnessEnabled();
 }
@@ -191,12 +138,6 @@ export interface DrainAssessmentJobsResult {
   cancelled: number;
 }
 
-/**
- * Claims and runs ready jobs until the queue is idle or the drain limit is
- * reached. Single batch loop — the per-kind recount is the only thing this
- * wrapper adds over `runAssessmentJobBatch`. Sequential by default (the
- * inline path always was); pass `concurrency` explicitly for pooled drains.
- */
 export async function drainQueue(
   options: AssessmentJobBatchOptions = {
     limit: ASSESSMENT_DRAIN_DEFAULTS.limit,
@@ -217,7 +158,6 @@ export async function drainQueue(
   return outcome;
 }
 
-/** Dev/e2e-only inline drain used by `scheduleAssessmentDrain`. */
 export async function drainAssessmentJobsInline(): Promise<string> {
   const outcome = await drainQueue();
   if (outcome.ran > 0) {
@@ -239,21 +179,10 @@ export async function drainAssessmentJobsInline(): Promise<string> {
 }
 
 /**
- * Single scheduling entry point for the **queued** path (webhook and manual).
- * Call it inside `after()` in production; `await` it directly only on the
- * dev/e2e inline path (it runs the scan there and returns the user-facing
- * message).
- *
- * Manual runs come through here too — `runAssessmentAction` enqueues and
- * then drains via this scheduler, so the dashboard request never hosts the
- * scan itself (the 300s serverless ceiling killed direct runs).
- *
- * Dev/e2e drains the queue inline and returns the user-facing message;
- * production kicks the GitHub Actions executor (`repository_dispatch`) and
- * returns `undefined`, so the caller falls back to the "queued" copy. Never
- * throws — an unconfigured or rejected dispatch leaves the job `queued`, and
- * the executor's 15-minute schedule reclaims it via lease recovery (no second
- * executor path to maintain).
+ * Scheduler for the queued path (call inside `after()`). Never throws: a
+ * rejected dispatch leaves the job queued for the executor's 15-min backstop.
+ * Inline drains return the user-facing message; production returns `undefined`
+ * so the caller shows the "queued" copy.
  */
 export async function scheduleAssessmentDrain(): Promise<string | undefined> {
   if (shouldDrainAssessmentJobsInline()) {

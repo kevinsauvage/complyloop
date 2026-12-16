@@ -93,11 +93,7 @@ function repositoryFullName(event: HandledWebhookEvent): string | undefined {
     : undefined;
 }
 
-/**
- * Stable repository identity: survives renames and transfers, unlike
- * `full_name`. Some payloads (or older deliveries) may omit it, which is why
- * resolution still falls back to the name.
- */
+/** Survives renames, unlike `full_name`; older payloads omit it → name fallback. */
 function repositoryId(event: HandledWebhookEvent): number | undefined {
   const id = event.payload.repository?.id;
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0
@@ -119,9 +115,8 @@ async function persistDefaultBranchIfChanged(
   storedBranch: string | undefined,
 ): Promise<string | undefined> {
   if (liveBranch === storedBranch) return storedBranch ?? liveBranch;
-  // Decide authority on the post-write row so concurrent renames converge
-  // instead of each delivery acting on its own stale view. Checkout-ref
-  // validation stays at checkoutRef() (40-hex).
+  // Decide on the post-write row: concurrent renames converge instead of each
+  // delivery acting on a stale view.
   return (
     (await recordProjectDefaultBranch(drizzle, projectId, liveBranch)) ??
     liveBranch
@@ -144,13 +139,10 @@ function checkoutRef(event: HandledWebhookEvent): string | undefined {
 }
 
 /**
- * A successful deployment of the tracked branch, with the origin it is served
- * from. Hosts differ on the deployment `ref`: some send the branch name (or a
- * full ref), Vercel sends the commit SHA itself. A SHA ref proves nothing
- * about the branch, so the caller must still match the SHA against the newest
- * tracked-branch push (`latestWebhookJobRef`) — preview deployments of other
- * commits are not authoritative and are ignored there. The URL is
- * `environment_url` or, failing that, `target_url`.
+ * A successful deployment of the tracked branch. `ref` varies by host (branch
+ * name, full ref, or — Vercel — the commit SHA), so callers must still match
+ * the SHA against the newest tracked push. URL: `environment_url` else
+ * `target_url`.
  */
 function trackedBranchDeploymentOrigin(
   payload: DeploymentStatusPayload,
@@ -173,20 +165,14 @@ function trackedBranchDeploymentOrigin(
   if (!raw) return undefined;
   try {
     const url = new URL(raw);
-    // SSRF screening (private ranges, DNS) happens at scan time in
-    // `scanRuntime`; here we only refuse anything that is not plain https.
+    // SSRF screening happens at scan time; here: plain https only.
     return url.protocol === "https:" ? url.origin : undefined;
   } catch {
     return undefined;
   }
 }
 
-/**
- * Only pushes to the project's tracked branch (its default branch unless one
- * is set) are authoritative for the project's compliance state. Scans of other
- * branches must not resolve findings or auto-verify remediations, so we do not
- * enqueue them here.
- */
+/** Only the tracked branch (default unless set) is authoritative; others are not enqueued. */
 function isTrackedBranchPush(
   payload: PushPayload,
   trackedBranch: string | undefined,
@@ -201,18 +187,16 @@ function isTrackedBranchPush(
 export interface WebhookHandleResult {
   handled: boolean;
   message: string;
-  /** One job per project the delivery was routed to. */
   jobIds?: string[];
 }
 
 type WebhookProject = DeliveryProject;
 
 /**
- * Id first: a repository keeps its id across renames and transfers. A name
- * match only counts for legacy rows that never stored an id (the delivery then
- * backfills it). A row bound to another id is a different repository that once
- * had this name — e.g. a repo renamed away and a new one created under the old
- * name — and must never receive, or be rebound by, this delivery. Legacy rows
+ * Id first: a row bound to another id is a different repository that once had
+ * this name and must never receive (or be rebound by) this delivery. A name
+ * match only counts for legacy rows without an id (backfilled by the delivery).
+ * Legacy rows
  * are merged with id matches, not replaced by them, so the same repo connected
  * in another org before ids were stored keeps receiving deliveries.
  */
