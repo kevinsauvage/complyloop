@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { runAxeOnPage } from "./axe-page";
 import {
   chromiumExecutableAvailable,
   PLAYWRIGHT_TEST_TIMEOUT_MS,
@@ -120,6 +121,85 @@ describe("resolveIncompleteResults: color-contrast", () => {
           expect(result.confirmed).toEqual([]);
         },
       );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  const gradientText = (stops: string, extra = "", inner = "Gradient title") =>
+    `<!doctype html><body style="margin:0;background:#101014">
+      <h1 id="t" style="margin:0;width:max-content;font:700 40px sans-serif;color:transparent;background:linear-gradient(90deg,${stops});-webkit-background-clip:text;background-clip:text;${extra}">${inner}</h1></body>`;
+  const field = (placeholder: string, typed = "#000") =>
+    `<!doctype html><style>input::placeholder{color:${placeholder}}</style>
+      <body style="margin:0;background:#fff">
+      <input id="t" placeholder="Search" style="margin:20px;padding:12px;width:300px;border:2px solid #000;font:16px sans-serif;background:#fff;color:${typed}"></body>`;
+
+  it.skipIf(!chromiumExecutableAvailable()).each([
+    ["a readable gradient title", gradientText("#ffffff,#ffd166"), true],
+    [
+      "a gradient fading into its background",
+      gradientText("#ffffff,#15151a"),
+      false,
+    ],
+    [
+      "a gradient dark in the middle only",
+      gradientText("#ffffff,#101014,#ffffff"),
+      false,
+    ],
+    [
+      "a moving gradient",
+      `<style>@keyframes m{to{background-position:200% 0}}</style>${gradientText("#ffffff,#ffd166", "background-size:200% auto;animation:m 3s linear infinite")}`,
+      false,
+    ],
+    [
+      "a gradient with a differently colored child",
+      gradientText(
+        "#ffffff,#ffd166",
+        "",
+        'A <span style="color:#222">dim</span> word',
+      ),
+      false,
+    ],
+    [
+      "a gradient that only fails past 800px",
+      gradientText("#ffffff 0%,#ffffff 85%,#101014", "", "W".repeat(30)),
+      false,
+    ],
+    [
+      "a weak left edge under several short lines",
+      gradientText(
+        "#101014 0,#101014 12px,#ffffff 12px",
+        "",
+        "I<br>".repeat(8) + "I".repeat(80),
+      ),
+      false,
+    ],
+    ["a readable placeholder", field("#555"), true],
+    [
+      "a placeholder in a field padded past its height",
+      field("#555").replace(
+        "padding:12px",
+        "padding:28px;height:58px;box-sizing:border-box",
+      ),
+      true,
+    ],
+    ["a faint placeholder", field("#ccc"), false],
+    [
+      "faint typed text behind a readable placeholder",
+      field("#555", "#ccc"),
+      false,
+    ],
+  ])(
+    "judges %s",
+    async (_name, html, cleared) => {
+      await withProbePage(html, async (page) => {
+        // As in a real scan, where axe freezes motion and lifts it before this.
+        await runAxeOnPage(page, { runOnly: ["color-contrast"] });
+        const result = await resolveIncompleteResults(page, [
+          incompleteFor("color-contrast", "#t"),
+        ]);
+        expect(result.confirmed).toEqual([]);
+        expect(result.incomplete).toHaveLength(cleared ? 0 : 1);
+      });
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

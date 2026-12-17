@@ -57,7 +57,6 @@ stages and imports only their entries — never engine internals:
   silent `passed`. Advisories are warnings, never failures.
 - **Contrast `incomplete` resolution** — axe nodes the pixel sampler can
   decide (gradient/overlapping/image backgrounds) are resolved by
-  `runtime/incomplete-resolver.ts`. Gradient-clip text
-  (`bg-clip-text text-transparent`) and translucent pills stay
-  `needs_review`: their effective color depends on per-glyph gradient pixels
-  or the compositing stack, so they are manual-review cases by design.
+  `runtime/incomplete-resolver.ts`. Still gradient-clip text and empty-field
+  placeholders are measured too, and can only be cleared, never failed.
+  Animated gradients and translucent pills stay `needs_review`.

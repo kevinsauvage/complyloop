@@ -24,6 +24,8 @@ type Verdict = "pass" | "fail" | "unsure";
 interface PreparedElement {
   rect: { x: number; y: number; width: number; height: number };
   color: { rgb: [number, number, number]; alpha: number } | null;
+  gradient: boolean;
+  placeholder: { rgb: [number, number, number]; alpha: number } | null;
   fontSize: number;
   fontWeight: number;
 }
@@ -74,6 +76,24 @@ async function prepareElement(
       });
       const style = getComputedStyle(el);
       let rect = el.getBoundingClientRect();
+      const field =
+        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+        el.value === "" &&
+        el.placeholder !== ""
+          ? el
+          : null;
+      // One frame cannot judge a moving gradient or differently colored children.
+      const gradient =
+        (style.backgroundClip === "text" ||
+          style.webkitBackgroundClip === "text") &&
+        style.backgroundImage.includes("gradient(") &&
+        parseColor(style.color)?.alpha === 0 &&
+        !el
+          .getAnimations?.({ subtree: true })
+          .some((animation) => animation.playState === "running") &&
+        [...el.querySelectorAll("*")].every(
+          (child) => parseColor(getComputedStyle(child).color)?.alpha === 0,
+        );
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       let textBox: { l: number; t: number; r: number; b: number } | null = null;
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -119,10 +139,37 @@ async function prepareElement(
           textBox.b - textBox.t,
         );
       }
-      const left = Math.max(0, rect.left);
-      const top = Math.max(0, rect.top);
-      const right = Math.min(window.innerWidth, rect.right);
-      const bottom = Math.min(window.innerHeight, rect.bottom);
+      const own = el.getBoundingClientRect();
+      const px = (value: string) => Number.parseFloat(value) || 0;
+      // A single-line input centers its text, whatever its padding says.
+      const middle = Math.max(0, (own.height - px(style.fontSize) * 1.3) / 2);
+      const inset = field
+        ? {
+            l: px(style.borderLeftWidth) + px(style.paddingLeft),
+            t:
+              field instanceof HTMLInputElement
+                ? middle
+                : px(style.borderTopWidth) + px(style.paddingTop),
+            r: px(style.borderRightWidth) + px(style.paddingRight),
+            b:
+              field instanceof HTMLInputElement
+                ? middle
+                : px(style.borderBottomWidth) + px(style.paddingBottom),
+          }
+        : { l: 0, t: 0, r: 0, b: 0 };
+      const bounds =
+        gradient || field
+          ? {
+              l: own.left + inset.l,
+              t: own.top + inset.t,
+              r: own.right - inset.r,
+              b: own.bottom - inset.b,
+            }
+          : { l: -Infinity, t: -Infinity, r: Infinity, b: Infinity };
+      const left = Math.max(0, rect.left, bounds.l);
+      const top = Math.max(0, rect.top, bounds.t);
+      const right = Math.min(window.innerWidth, rect.right, bounds.r);
+      const bottom = Math.min(window.innerHeight, rect.bottom, bounds.b);
       if (right - left < 2 || bottom - top < 2) {
         return {
           why: `off-screen rect=${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)} vp=${window.innerWidth}x${window.innerHeight}`,
@@ -131,6 +178,16 @@ async function prepareElement(
 
       // Read before hiding: computed style is live.
       const color = parseColor(style.color);
+      let placeholder: ReturnType<typeof parseColor> = null;
+      if (field) {
+        const hint = getComputedStyle(field, "::placeholder");
+        const parsed = parseColor(hint.color);
+        const opacity = Number.parseFloat(hint.opacity);
+        placeholder = parsed && {
+          rgb: parsed.rgb,
+          alpha: parsed.alpha * (Number.isNaN(opacity) ? 1 : opacity),
+        };
+      }
       const fontSize = Number.parseFloat(style.fontSize);
       const fontWeight = Number.parseInt(style.fontWeight, 10) || 400;
 
@@ -138,16 +195,16 @@ async function prepareElement(
         const sheet = document.createElement("style");
         sheet.id = "cl-probe-style";
         sheet.textContent =
-          "[data-cl-probe], [data-cl-probe] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; } [data-cl-covering] { opacity: 0 !important; }";
+          "[data-cl-probe], [data-cl-probe] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; } [data-cl-covering] { opacity: 0 !important; } [data-cl-probe]::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; } [data-cl-probe=gradient] { background-image: none !important; } [data-cl-probe=paint] { -webkit-background-clip: border-box !important; background-clip: border-box !important; } [data-cl-probe=black], [data-cl-probe=black] * { color: #000 !important; -webkit-text-fill-color: #000 !important; background-image: none !important; } [data-cl-probe=white], [data-cl-probe=white] * { color: #fff !important; -webkit-text-fill-color: #fff !important; background-image: none !important; }";
         document.head.appendChild(sheet);
       }
       // A consent banner over the element would be measured instead of its backdrop.
       const events = el.style.pointerEvents;
       el.style.pointerEvents = "auto";
-      const own = el.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
       const cover = document.elementFromPoint?.(
-        own.left + own.width / 2,
-        own.top + own.height / 2,
+        box.left + box.width / 2,
+        box.top + box.height / 2,
       );
       el.style.pointerEvents = events;
       for (
@@ -161,15 +218,18 @@ async function prepareElement(
         }
       }
 
-      el.setAttribute("data-cl-probe", "1");
+      el.setAttribute("data-cl-probe", gradient ? "gradient" : "1");
       return {
         rect: {
           x: left,
           y: top,
-          width: Math.min(right - left, 800),
-          height: Math.min(bottom - top, 400),
+          // The end of a gradient is often its weakest part: never cut it off.
+          width: gradient ? right - left : Math.min(right - left, 800),
+          height: gradient ? bottom - top : Math.min(bottom - top, 400),
         },
         color,
+        gradient,
+        placeholder,
         fontSize,
         fontWeight,
       };
@@ -194,20 +254,30 @@ async function releaseElement(page: Page, selector: string): Promise<void> {
 async function judgePixels(
   aux: Page,
   png: Buffer,
-  fg: { rgb: [number, number, number]; alpha: number },
+  fg:
+    | { rgb: [number, number, number]; alpha: number }
+    | { png: Buffer; glyphs: [Buffer, Buffer] },
   required: number,
 ): Promise<{ verdict: Verdict; worst: number; median: number }> {
   return aux.evaluate(
-    async ({ b64, color, need }) => {
-      const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
-      const bitmap = await createImageBitmap(blob);
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return { verdict: "unsure" as const, worst: 0, median: 0 };
-      ctx.drawImage(bitmap, 0, 0);
-      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    async ({ b64, color, paint, glyphs, need }) => {
+      const read = async (source: string) => {
+        const url = `data:image/png;base64,${source}`;
+        const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const data = await read(b64);
+      const painted = paint ? await read(paint) : null;
+      const [black, white] = await Promise.all((glyphs ?? []).map(read));
+      if (!data || (paint && !painted) || (glyphs && (!black || !white))) {
+        return { verdict: "unsure" as const, worst: 0, median: 0 };
+      }
 
       const channel = (value: number) => {
         const s = value / 255;
@@ -218,15 +288,19 @@ async function judgePixels(
 
       const ratios: number[] = [];
       const pixels = data.length / 4;
-      const stride = Math.max(1, Math.floor(pixels / 20_000));
+      const stride = black ? 1 : Math.max(1, Math.floor(pixels / 20_000));
       for (let p = 0; p < pixels; p += stride) {
+        // Only pixels that black and white text paint differently are glyphs.
+        if (black && white && white[p * 4]! - black[p * 4]! < 128) continue;
         const r = data[p * 4] ?? 0;
         const g = data[p * 4 + 1] ?? 0;
         const b = data[p * 4 + 2] ?? 0;
-        const a = color.alpha;
-        const fr = color.rgb[0] * a + r * (1 - a);
-        const fg2 = color.rgb[1] * a + g * (1 - a);
-        const fb = color.rgb[2] * a + b * (1 - a);
+        const a = color?.alpha ?? 1;
+        const at = (i: 0 | 1 | 2) =>
+          color ? color.rgb[i] : (painted?.[p * 4 + i] ?? 0);
+        const fr = at(0) * a + r * (1 - a);
+        const fg2 = at(1) * a + g * (1 - a);
+        const fb = at(2) * a + b * (1 - a);
         const l1 = luminance(fr, fg2, fb);
         const l2 = luminance(r, g, b);
         ratios.push((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
@@ -246,7 +320,14 @@ async function judgePixels(
             : ("unsure" as const);
       return { verdict, worst, median };
     },
-    { b64: png.toString("base64"), color: fg, need: required },
+    {
+      b64: png.toString("base64"),
+      color: "png" in fg ? null : fg,
+      paint: "png" in fg ? fg.png.toString("base64") : null,
+      glyphs:
+        "png" in fg ? fg.glyphs.map((shot) => shot.toString("base64")) : null,
+      need: required,
+    },
   );
 }
 
@@ -285,34 +366,51 @@ async function verdictForContrastNode(
       }
       return "unsure";
     }
-    // Fully transparent text has no color to measure. Two real cases land here
-    // and both stay `needs_review` on purpose:
-    //  - gradient-clip text (`bg-clip-text text-transparent`): the glyphs are
-    //    painted by a background gradient clipped to the text, so "the" text
-    //    color depends on which pixel of the gradient each glyph covers;
-    //  - translucent pills/badges whose effective contrast also depends on the
-    //    compositing stack (backdrop blur, opacity groups).
-    // Documented as manual-review cases instead of guessing a verdict.
-    if (prepared.color.alpha === 0) {
+    // Other transparent text (translucent pills, animated gradients) stays
+    // for manual review rather than a guessed verdict.
+    if (prepared.color.alpha === 0 && !prepared.gradient) {
       if (debug) {
         console.info(
-          `[resolver] ${selector.slice(0, 60)}: manual review (transparent/gradient-clip text color)`,
+          `[resolver] ${selector.slice(0, 60)}: manual review (transparent text color)`,
         );
       }
       return "unsure";
     }
-    const png = await page.screenshot({
-      clip: prepared.rect,
-      animations: "disabled",
-      type: "png",
-    });
+    const shoot = () =>
+      page.screenshot({
+        clip: prepared.rect,
+        animations: "disabled",
+        type: "png",
+      });
+    const png = await shoot();
+    let foreground: Parameters<typeof judgePixels>[2] = prepared.color;
+    if (prepared.gradient) {
+      const shootAs = async (probe: string) => {
+        await page.evaluate(
+          ([sel, value]) => {
+            document.querySelector(sel!)?.setAttribute("data-cl-probe", value!);
+          },
+          [selector, probe],
+        );
+        return shoot();
+      };
+      foreground = {
+        png: await shootAs("paint"),
+        glyphs: [await shootAs("black"), await shootAs("white")],
+      };
+    }
     const required = requiredRatio(prepared.fontSize, prepared.fontWeight);
-    const { verdict, worst, median } = await judgePixels(
-      aux,
-      png,
-      prepared.color,
-      required,
-    );
+    const text = await judgePixels(aux, png, foreground, required);
+    let { verdict, worst } = text;
+    const { median } = text;
+    // Gradients and placeholders only ever clear a node: anything short of a
+    // clear pass stays for review.
+    if (prepared.gradient && verdict !== "pass") verdict = "unsure";
+    if (prepared.placeholder) {
+      const hint = await judgePixels(aux, png, prepared.placeholder, required);
+      if (verdict !== "pass" || hint.verdict !== "pass") verdict = "unsure";
+      worst = Math.min(worst, hint.worst);
+    }
     if (debug) {
       console.info(
         `[resolver] ${selector.slice(0, 60)}: ${verdict} worst=${worst.toFixed(2)} median=${median.toFixed(2)} need=${required} fg=${prepared.color.rgb.join(",")}/${prepared.color.alpha} rect=${Math.round(prepared.rect.width)}x${Math.round(prepared.rect.height)}`,
