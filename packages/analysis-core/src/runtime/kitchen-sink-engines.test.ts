@@ -252,7 +252,7 @@ describe("kitchen-sink html-validate engine", () => {
 });
 
 function badSiteSnapshots(): RuntimePageSnapshot[] {
-  return [
+  const pair: RuntimePageSnapshot[] = [
     {
       url: "https://bad-site.test/a",
       title: "Same Title",
@@ -273,7 +273,7 @@ function badSiteSnapshots(): RuntimePageSnapshot[] {
     {
       url: "https://bad-site.test/b",
       title: "Same Title",
-      htmlLang: "fr",
+      htmlLang: "en",
       elementIds: ["main-b"],
       fragmentLinks: [],
       navLinks: ["About::/about", "Home::/"],
@@ -283,6 +283,11 @@ function badSiteSnapshots(): RuntimePageSnapshot[] {
       formFields: [{ name: "email", label: "E-mail" }],
       landmarkRoles: ["banner", "navigation"],
     },
+  ];
+  // A lone page in a second language, without a locale prefix.
+  return [
+    ...pair,
+    { ...pair[0]!, url: "https://bad-site.test/c", htmlLang: "fr" },
   ];
 }
 

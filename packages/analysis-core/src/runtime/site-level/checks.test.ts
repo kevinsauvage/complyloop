@@ -247,6 +247,25 @@ describe("runSiteLevelChecks", () => {
     expect(titleFindings[0]?.kind).toBe("warning");
   });
 
+  it("does not compare translations with each other", () => {
+    const findings = runSiteLevelChecks(
+      ["en", "fr"].flatMap((lang) =>
+        ["a", "b"].map((page) =>
+          snapshot(`https://x.test/${lang}/${page}`, {
+            htmlLang: lang,
+            navLinks: [`${lang}-home::/${lang}`],
+          }),
+        ),
+      ),
+    );
+    expect(findings.map((finding) => finding.checkId)).not.toContain(
+      "consistent-nav",
+    );
+    expect(findings.map((finding) => finding.checkId)).not.toContain(
+      "consistent-lang",
+    );
+  });
+
   it("warns when preview routes declare different default languages", () => {
     const findings = runSiteLevelChecks([
       snapshot("https://x.test/a", { htmlLang: "fr" }),

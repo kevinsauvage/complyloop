@@ -73,6 +73,14 @@ export async function runAxeOnPage(
   incomplete: AxeViolationLike[];
 }> {
   await ensureAxeOnPage(page);
+  // A banner measured mid-fade reports colors no visitor reads.
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      "*,*::before,*::after{transition:none!important;animation-delay:0s!important;animation-duration:0s!important}",
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
   const runOnly = options?.runOnly;
   const results = await page.evaluate(
     async (
@@ -106,6 +114,9 @@ export async function runAxeOnPage(
     },
     runOnly ? [...runOnly] : undefined,
   );
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1);
+  });
 
   return {
     violations: results.violations,

@@ -67,6 +67,64 @@ describe("resolveIncompleteResults: color-contrast", () => {
   );
 
   it.skipIf(!chromiumExecutableAvailable())(
+    "measures the element, not a fixed banner covering it",
+    async () => {
+      await withProbePage(
+        `<!doctype html><body style="margin:0;background:#fff">
+          <p id="under" style="margin:0;padding:20px;color:#000;font:20px sans-serif">Readable underneath</p>
+          <div id="banner" style="position:fixed;inset:0;background:#000;color:#222">banner</div></body>`,
+        async (page) => {
+          const result = await resolveIncompleteResults(page, [
+            incompleteFor("color-contrast", "#under"),
+          ]);
+          expect(result.incomplete).toEqual([]);
+          expect(result.confirmed).toEqual([]);
+          expect(await page.locator("[data-cl-covering]").count()).toBe(0);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "uncovers the page again when it cannot measure the text",
+    async () => {
+      await withProbePage(
+        `<!doctype html><body style="margin:0">
+          <p id="clear" style="margin:0;padding:20px;color:transparent">No color to measure</p>
+          <div style="position:fixed;inset:0;background:#000">banner</div></body>`,
+        async (page) => {
+          await resolveIncompleteResults(page, [
+            incompleteFor("color-contrast", "#clear"),
+          ]);
+          expect(await page.locator("[data-cl-covering]").count()).toBe(0);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "measures an element where its entrance animation ends",
+    async () => {
+      await withProbePage(
+        `<!doctype html><style>@keyframes in{from{transform:translateY(200px)}}</style>
+          <body style="margin:0;background:#fff">
+          <p id="in" style="margin:0;padding:20px;color:#000;font:20px sans-serif;animation:in 60s">Sliding in</p>
+          <div style="height:400px;background:#000"></div></body>`,
+        async (page) => {
+          const result = await resolveIncompleteResults(page, [
+            incompleteFor("color-contrast", "#in"),
+          ]);
+          expect(result.incomplete).toEqual([]);
+          expect(result.confirmed).toEqual([]);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
     "does not stretch the sample over visually-hidden text inside the element",
     async () => {
       await withProbePage(

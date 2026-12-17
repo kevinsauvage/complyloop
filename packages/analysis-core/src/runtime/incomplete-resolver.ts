@@ -54,6 +54,18 @@ async function prepareElement(
         return { why: "bad-selector" };
       }
       if (!(el instanceof HTMLElement)) return { why: "not-found" };
+      // Settle motion before reading rects and colors. Infinite animations throw.
+      for (const animation of document.getAnimations()) {
+        if (
+          animation instanceof CSSTransition ||
+          animation.constructor.name === "CSSAnimation"
+        ) {
+          try {
+            animation.finish();
+          } catch {}
+        }
+      }
+
       // `instant`: a smooth-scrolling page would still be moving at rect time.
       el.scrollIntoView({
         block: "center",
@@ -117,15 +129,6 @@ async function prepareElement(
         };
       }
 
-      // Settle color transitions so the read below is the resting color.
-      for (const animation of document.getAnimations()) {
-        if (animation instanceof CSSTransition) {
-          try {
-            animation.finish();
-          } catch {}
-        }
-      }
-
       // Read before hiding: computed style is live.
       const color = parseColor(style.color);
       const fontSize = Number.parseFloat(style.fontSize);
@@ -135,9 +138,29 @@ async function prepareElement(
         const sheet = document.createElement("style");
         sheet.id = "cl-probe-style";
         sheet.textContent =
-          "[data-cl-probe], [data-cl-probe] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; }";
+          "[data-cl-probe], [data-cl-probe] * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; } [data-cl-covering] { opacity: 0 !important; }";
         document.head.appendChild(sheet);
       }
+      // A consent banner over the element would be measured instead of its backdrop.
+      const events = el.style.pointerEvents;
+      el.style.pointerEvents = "auto";
+      const own = el.getBoundingClientRect();
+      const cover = document.elementFromPoint?.(
+        own.left + own.width / 2,
+        own.top + own.height / 2,
+      );
+      el.style.pointerEvents = events;
+      for (
+        let node = cover && !el.contains(cover) ? cover : null;
+        node && !node.contains(el);
+        node = node.parentElement
+      ) {
+        if (getComputedStyle(node).position === "fixed") {
+          node.setAttribute("data-cl-covering", "");
+          break;
+        }
+      }
+
       el.setAttribute("data-cl-probe", "1");
       return {
         rect: {
@@ -160,6 +183,9 @@ async function releaseElement(page: Page, selector: string): Promise<void> {
     .evaluate((sel) => {
       try {
         document.querySelector(sel)?.removeAttribute("data-cl-probe");
+        for (const node of document.querySelectorAll("[data-cl-covering]")) {
+          node.removeAttribute("data-cl-covering");
+        }
       } catch {}
     }, selector)
     .catch(() => {});
@@ -250,31 +276,31 @@ async function verdictForContrastNode(
     return "unsure";
   }
   const prepared = result;
-  if (!prepared.color) {
-    if (debug) {
-      console.info(
-        `[resolver] ${selector.slice(0, 60)}: not measurable (unparsed color)`,
-      );
-    }
-    return "unsure";
-  }
-  // Fully transparent text has no color to measure. Two real cases land here
-  // and both stay `needs_review` on purpose:
-  //  - gradient-clip text (`bg-clip-text text-transparent`): the glyphs are
-  //    painted by a background gradient clipped to the text, so "the" text
-  //    color depends on which pixel of the gradient each glyph covers;
-  //  - translucent pills/badges whose effective contrast also depends on the
-  //    compositing stack (backdrop blur, opacity groups).
-  // Documented as manual-review cases instead of guessing a verdict.
-  if (prepared.color.alpha === 0) {
-    if (debug) {
-      console.info(
-        `[resolver] ${selector.slice(0, 60)}: manual review (transparent/gradient-clip text color)`,
-      );
-    }
-    return "unsure";
-  }
   try {
+    if (!prepared.color) {
+      if (debug) {
+        console.info(
+          `[resolver] ${selector.slice(0, 60)}: not measurable (unparsed color)`,
+        );
+      }
+      return "unsure";
+    }
+    // Fully transparent text has no color to measure. Two real cases land here
+    // and both stay `needs_review` on purpose:
+    //  - gradient-clip text (`bg-clip-text text-transparent`): the glyphs are
+    //    painted by a background gradient clipped to the text, so "the" text
+    //    color depends on which pixel of the gradient each glyph covers;
+    //  - translucent pills/badges whose effective contrast also depends on the
+    //    compositing stack (backdrop blur, opacity groups).
+    // Documented as manual-review cases instead of guessing a verdict.
+    if (prepared.color.alpha === 0) {
+      if (debug) {
+        console.info(
+          `[resolver] ${selector.slice(0, 60)}: manual review (transparent/gradient-clip text color)`,
+        );
+      }
+      return "unsure";
+    }
     const png = await page.screenshot({
       clip: prepared.rect,
       animations: "disabled",

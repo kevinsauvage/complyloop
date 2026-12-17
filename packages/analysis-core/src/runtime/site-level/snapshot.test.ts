@@ -139,6 +139,32 @@ describe("capturePageSnapshot", () => {
     expect(snapshot.sitemapHref).toBe(href);
   });
 
+  it("takes the site map entry from the page chrome, not from main", async () => {
+    document.body.innerHTML = `
+      <main><ul><li><a href="/site-map">Site map</a></li></ul></main>
+      <footer><a href="/site-map">Site map</a></footer>`;
+
+    const snapshot = await capturePageSnapshot(
+      pageThatEvaluatesInJsdom(),
+      "https://example.test/site-map",
+    );
+
+    expect(snapshot.sitemapPosition).toBe("footer>a");
+  });
+
+  it("ignores a contextual help link in main", async () => {
+    document.body.innerHTML = `
+      <main><a href="/contact">Questions? Contact us</a></main>
+      <footer><a href="/contact">Contact</a></footer>`;
+
+    const snapshot = await capturePageSnapshot(
+      pageThatEvaluatesInJsdom(),
+      "https://example.test/",
+    );
+
+    expect(snapshot.helpLinks).toEqual(["Contact::/contact"]);
+  });
+
   it("does not mistake unrelated links for a site map", async () => {
     document.body.innerHTML = `<footer><a href="/map-of-offices">Offices</a></footer>`;
     const snapshot = await capturePageSnapshot(

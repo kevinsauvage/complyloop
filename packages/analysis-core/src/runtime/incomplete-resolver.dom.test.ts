@@ -688,7 +688,7 @@ describe("resolveIncompleteResults: contrast measurement", () => {
     });
   });
 
-  it("ignores animations that are not color transitions", async () => {
+  it("leaves script animations running", async () => {
     const finish = vi.fn();
     Object.defineProperty(document, "getAnimations", {
       configurable: true,

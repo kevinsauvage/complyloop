@@ -85,15 +85,21 @@ export async function capturePageSnapshot(
       }
     }
 
-    const helpLinks: string[] = [];
     const helpPattern = /help|support|contact|chat|faq|aide/i;
-    for (const anchor of document.querySelectorAll("a[href]")) {
-      const href = anchor.getAttribute("href");
-      if (!href) continue;
-      const label = anchor.textContent?.trim() ?? "";
-      if (!helpPattern.test(href) && !helpPattern.test(label)) continue;
-      helpLinks.push(`${label}::${href}`);
-    }
+    const helpAnchors = [...document.querySelectorAll("a[href]")].filter(
+      (anchor) =>
+        helpPattern.test(anchor.getAttribute("href") ?? "") ||
+        helpPattern.test(anchor.textContent ?? ""),
+    );
+    // Consistency is about the repeated links: a contextual one in `main` only
+    // counts when there is no other.
+    const repeated = helpAnchors.filter(
+      (anchor) => !anchor.closest("main, [role=main]"),
+    );
+    const helpLinks = (repeated.length > 0 ? repeated : helpAnchors).map(
+      (anchor) =>
+        `${anchor.textContent?.trim() ?? ""}::${anchor.getAttribute("href")}`,
+    );
 
     const searchInputs: Array<{ name?: string; type: string }> = [];
     for (const input of document.querySelectorAll("input")) {
@@ -115,6 +121,7 @@ export async function capturePageSnapshot(
     // A search entry point that is a link or button to a search page counts as
     // a search mechanism even though no <input type="search"> is on this page.
     const searchEntries: string[] = [];
+    const searchControls: Element[] = [];
     for (const control of document.querySelectorAll("a[href], button")) {
       const label = (
         control.getAttribute("aria-label") ??
@@ -127,12 +134,14 @@ export async function capturePageSnapshot(
         /\/(?:search|recherche|buscar|suche)(?:[/?#]|$)/i.test(href)
       ) {
         searchEntries.push(label || href);
+        searchControls.push(control);
       }
     }
 
     const sitemapLinks: string[] = [];
     let sitemapHref: string | undefined;
     let sitemapPosition: string | undefined;
+    let sitemapInMain = false;
     for (const anchor of document.querySelectorAll("a[href]")) {
       const href = anchor.getAttribute("href");
       // `/sitemap`, `/site-map`, `/site_map`, `/plan-du-site`, or a link
@@ -144,20 +153,26 @@ export async function capturePageSnapshot(
         );
       if (!href || !isSitemap) continue;
       sitemapLinks.push(href);
-      if (!sitemapHref) {
+      // The entry point is the repeated one: a link inside `main` (the site map
+      // page listing itself) only counts when there is no other.
+      const inMain = anchor.closest("main, [role=main]") !== null;
+      if (!sitemapHref || (sitemapInMain && !inMain)) {
         sitemapHref = href;
         sitemapPosition = elementPath(anchor);
+        sitemapInMain = inMain;
       }
     }
 
-    let searchSelector: string | undefined;
-    const searchControl =
+    const input =
       document.querySelector(
         "input[type='search'], [role='searchbox'], input[name*='search' i], [role='search'] input",
       ) ?? document.querySelector("form[role='search'] input, [role='search']");
-    if (searchControl) {
-      searchSelector = elementPath(searchControl);
-    }
+    // The repeated entry point is the one outside `main`, input or button.
+    const candidates = [...(input ? [input] : []), ...searchControls];
+    const searchControl =
+      candidates.find((el) => !el.closest("main, [role=main]")) ??
+      candidates[0];
+    const searchSelector = searchControl && elementPath(searchControl);
 
     const landmarkRoles: string[] = [];
     const landmarkSelector =

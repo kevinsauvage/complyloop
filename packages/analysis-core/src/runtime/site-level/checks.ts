@@ -135,22 +135,31 @@ export function runSiteLevelChecks(
 ): RawFinding[] {
   if (snapshots.length < 2) return [];
 
+  // Translations differ by design: consistency is judged within one language.
+  const byLang = Map.groupBy(snapshots, (s) => primaryLang(s.htmlLang));
+  return [
+    ...siteWideChecks(snapshots),
+    ...[...byLang.values()]
+      .filter((group) => group.length > 1)
+      .flatMap(sameLanguageChecks),
+  ];
+}
+
+function primaryLang(htmlLang: string): string {
+  return htmlLang.trim().toLowerCase().split("-")[0] ?? "";
+}
+
+/** `/fr/…` served as `lang="fr"` is a translation, not an inconsistency. */
+function hasMatchingLocalePrefix(snapshot: RuntimePageSnapshot): boolean {
+  const prefix = new URL(snapshot.url).pathname.split("/")[1];
+  return prefix?.toLowerCase() === primaryLang(snapshot.htmlLang);
+}
+
+function sameLanguageChecks(
+  snapshots: ReadonlyArray<RuntimePageSnapshot>,
+): RawFinding[] {
   const pages = snapshots.map((snapshot) => snapshot.url);
   const findings: RawFinding[] = [];
-
-  if (mechanismCount(snapshots) < 2) {
-    findings.push(
-      siteFinding(
-        "multiple-ways",
-        pages,
-        "Fewer than two navigation mechanisms detected",
-        "The audited pages expose fewer than two ways to find other pages (navigation, search, or sitemap).",
-        // Advisory: only counts nav + search + a linked sitemap, so it can
-        // miss footer link lists. Surface for review, never fail.
-        "warning",
-      ),
-    );
-  }
 
   const navPresent = snapshots.map((snapshot) => snapshot.navLinks.length > 0);
   const someMissingNav =
@@ -275,49 +284,6 @@ export function runSiteLevelChecks(
     );
   }
 
-  const nonemptyTitles = snapshots
-    .map((snapshot) => snapshot.title.trim())
-    .filter((title) => title.length > 0);
-  const uniqueTitles = new Set(nonemptyTitles);
-  if (nonemptyTitles.length >= 2 && uniqueTitles.size === 1) {
-    const title = nonemptyTitles[0]!;
-    findings.push({
-      checkId: "duplicate-page-title",
-      kind: "warning",
-      severity: "moderate",
-      confidence: "medium",
-      reason: `Every audited route uses the same document title (“${title}”), so users cannot tell pages apart (RGAA 8.6 / WCAG 2.4.2).`,
-      location: {
-        kind: "site",
-        pages,
-        detail: `Repeated title: ${title}`,
-      },
-      fix: null,
-      analyzerId: "site-level",
-    });
-  }
-
-  const langs = snapshots
-    .map((snapshot) => snapshot.htmlLang.trim())
-    .filter((lang) => lang.length > 0);
-  const uniqueLangs = new Set(langs);
-  if (langs.length >= 2 && uniqueLangs.size > 1) {
-    findings.push({
-      checkId: "consistent-lang",
-      kind: "warning",
-      severity: "moderate",
-      confidence: "medium",
-      reason: `Default document languages differ across preview routes (${[...uniqueLangs].join(", ")}). Localized URLs may do this intentionally — review that each route's lang matches its content. This is not an RGAA 8.4 validity failure.`,
-      location: {
-        kind: "site",
-        pages,
-        detail: `Languages: ${[...uniqueLangs].join(", ")}`,
-      },
-      fix: null,
-      analyzerId: "site-level",
-    });
-  }
-
   const routesMissingH1 = snapshots
     .filter((snapshot) => !snapshot.pageHeading)
     .map((snapshot) => snapshot.url);
@@ -352,6 +318,73 @@ export function runSiteLevelChecks(
       ),
     );
     break;
+  }
+
+  return findings;
+}
+
+function siteWideChecks(
+  snapshots: ReadonlyArray<RuntimePageSnapshot>,
+): RawFinding[] {
+  const pages = snapshots.map((snapshot) => snapshot.url);
+  const findings: RawFinding[] = [];
+
+  if (mechanismCount(snapshots) < 2) {
+    findings.push(
+      siteFinding(
+        "multiple-ways",
+        pages,
+        "Fewer than two navigation mechanisms detected",
+        "The audited pages expose fewer than two ways to find other pages (navigation, search, or sitemap).",
+        // Advisory: only counts nav + search + a linked sitemap, so it can
+        // miss footer link lists. Surface for review, never fail.
+        "warning",
+      ),
+    );
+  }
+
+  const nonemptyTitles = snapshots
+    .map((snapshot) => snapshot.title.trim())
+    .filter((title) => title.length > 0);
+  const uniqueTitles = new Set(nonemptyTitles);
+  if (nonemptyTitles.length >= 2 && uniqueTitles.size === 1) {
+    const title = nonemptyTitles[0]!;
+    findings.push({
+      checkId: "duplicate-page-title",
+      kind: "warning",
+      severity: "moderate",
+      confidence: "medium",
+      reason: `Every audited route uses the same document title (“${title}”), so users cannot tell pages apart (RGAA 8.6 / WCAG 2.4.2).`,
+      location: {
+        kind: "site",
+        pages,
+        detail: `Repeated title: ${title}`,
+      },
+      fix: null,
+      analyzerId: "site-level",
+    });
+  }
+
+  const langs = snapshots
+    .filter((snapshot) => !hasMatchingLocalePrefix(snapshot))
+    .map((snapshot) => snapshot.htmlLang.trim())
+    .filter((lang) => lang.length > 0);
+  const uniqueLangs = new Set(langs);
+  if (langs.length >= 2 && uniqueLangs.size > 1) {
+    findings.push({
+      checkId: "consistent-lang",
+      kind: "warning",
+      severity: "moderate",
+      confidence: "medium",
+      reason: `Default document languages differ across preview routes (${[...uniqueLangs].join(", ")}). Localized URLs may do this intentionally — review that each route's lang matches its content. This is not an RGAA 8.4 validity failure.`,
+      location: {
+        kind: "site",
+        pages,
+        detail: `Languages: ${[...uniqueLangs].join(", ")}`,
+      },
+      fix: null,
+      analyzerId: "site-level",
+    });
   }
 
   return findings;

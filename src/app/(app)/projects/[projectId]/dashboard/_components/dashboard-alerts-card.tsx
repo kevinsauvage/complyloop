@@ -116,6 +116,7 @@ export function DashboardAlertsCard({
           {canMarkRead ? (
             <StatefulActionForm
               action={markAllAlertsReadAction}
+              refreshOnSuccess
               submitLabel="Mark all read"
               pendingLabel="Marking…"
               variant="outline"
@@ -194,6 +195,7 @@ export function DashboardAlertsCard({
                     {canMarkRead ? (
                       <StatefulActionForm
                         action={markAlertReadAction}
+                        refreshOnSuccess
                         submitLabel="Mark as read"
                         pendingLabel="Marking as read…"
                         variant="outline"
