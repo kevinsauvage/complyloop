@@ -546,7 +546,7 @@ describe("resolveIncompleteResults: contrast measurement", () => {
   });
 
   it("stops measuring once the node budget is spent", async () => {
-    const selectors = Array.from({ length: 62 }, (_, index) => {
+    const selectors = Array.from({ length: 302 }, (_, index) => {
       paragraph(`n${index}`, `Text ${index}`);
       return `#n${index}`;
     });

@@ -9,7 +9,7 @@ import type { Page } from "playwright-core";
 import { parseCssColor } from "./css-color.ts";
 import type { AxeViolationLike } from "./findings.ts";
 
-const MAX_CONTRAST_NODES = 60;
+const MAX_CONTRAST_NODES = 300;
 const BUDGET_MS = 25_000;
 
 export interface ResolvedIncomplete {

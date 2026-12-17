@@ -75,9 +75,11 @@ function inconsistentLabels(
 
   for (const snapshot of snapshots) {
     for (const field of snapshot.formFields) {
-      const key = field.autoComplete
-        ? `ac:${field.autoComplete}`
-        : `name:${field.name}`;
+      // `on` / `off` say nothing about what the field is for.
+      const purpose = /^(on|off)$/i.test(field.autoComplete ?? "")
+        ? undefined
+        : field.autoComplete;
+      const key = purpose ? `ac:${purpose}` : `name:${field.name}`;
       const labels = labelsByKey.get(key) ?? new Set<string>();
       if (field.label) labels.add(field.label);
       labelsByKey.set(key, labels);

@@ -247,6 +247,19 @@ describe("runSiteLevelChecks", () => {
     expect(titleFindings[0]?.kind).toBe("warning");
   });
 
+  it("does not group unrelated fields by autocomplete=off", () => {
+    const findings = runSiteLevelChecks(
+      ["Website", "Search"].map((label) =>
+        snapshot(`https://x.test/${label}`, {
+          formFields: [{ name: label, label, autoComplete: "off" }],
+        }),
+      ),
+    );
+    expect(findings.map((finding) => finding.checkId)).not.toContain(
+      "consistent-labels",
+    );
+  });
+
   it("does not compare translations with each other", () => {
     const findings = runSiteLevelChecks(
       ["en", "fr"].flatMap((lang) =>
