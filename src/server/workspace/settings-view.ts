@@ -14,6 +14,7 @@ import { listLatestAssessmentForProject } from "@complyloop/db/repo/assessments"
 
 import { latestAssessmentFor } from "@/core/assessment/assessment-helpers";
 import { projectRepoUrl } from "@/core/project-url";
+import { listBranchNames } from "@/server/github/github-access";
 import type { ProjectCapabilities } from "@/server/workspace/project-capabilities";
 import { loadProjectPage } from "@/server/workspace/project-page";
 
@@ -29,6 +30,7 @@ export interface SettingsView {
   defaultPreset: ReturnType<typeof presetById>;
   presets: ReturnType<typeof presetSummaries>;
   runtimeOnlyCheckCount: number;
+  branches: string[];
 }
 
 /** Everything the settings page renders, derived in one place. */
@@ -65,7 +67,10 @@ export async function loadSettingsView(
     isRuntimeOnlyCheck(entry.id),
   ).length;
 
+  const branches = caps.canConnect ? await listBranchNames(project) : [];
+
   return {
+    branches,
     project,
     caps,
     latestAssessment,

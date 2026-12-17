@@ -63,7 +63,7 @@ Repos are **shallow-cloned per job** into a temp directory and deleted when done
 
 - `push` webhooks to the default branch trigger re-assessments (PR feedback arrives via the merge-push scan).
 - **Tracked branch** (Settings): by default the repository's default branch is the project's truth. Set another branch (for example `develop`, when the Live site URL is a `develop` preview) and its pushes and deployments become authoritative, manual runs check it out, and the audited deployment can match the scanned commit.
-- `deployment_status` (success, tracked branch) re-runs the assessment and ties it to the deployed commit. The runtime audit hits only the Live site URL from Settings, which must serve the tracked branch and load without sign-in; with no URL, the run is code only. On the default branch only a production deployment counts. Only a run tied to the scanned commit can pass runtime-only requirements or replace source findings.
+- `deployment_status` (success, tracked branch) re-runs the assessment and ties it to the deployed commit. The runtime audit hits only the Live site URL from Settings, which must serve the tracked branch and load without sign-in; with no URL, the run is code only. The default branch needs a production deployment, another tracked branch a preview one. Only a run tied to the scanned commit can pass runtime-only requirements or replace source findings.
 - Repo access uses short-lived App installation tokens — assessments keep working with no user signed in.
 
 ---

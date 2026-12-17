@@ -500,7 +500,7 @@ pushes/deployments of `effectiveBranch()`, manual runs check it out
 **Commit tying:** the runtime audit only hits `runtimeBaseUrl`, and is _tied_
 when the deployed SHA equals the scanned checkout's `HEAD`. `deployment_status`
 (success; the deployment ref is the default branch or the commit SHA itself, as
-Vercel sends it; a production environment on the default branch; and the SHA
+Vercel sends it; a production environment for the default branch and a non-production one otherwise; and the SHA
 must be the newest pushed commit) enqueues a job carrying `deployedSha`; the
 audited SHA and `runtimeTied` are recorded on
 `Assessment.engines`. An untied run (no reported deployment, or a SHA

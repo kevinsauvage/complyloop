@@ -46,6 +46,7 @@ export default async function SettingsPage({
     defaultPreset,
     presets,
     runtimeOnlyCheckCount,
+    branches,
   } = view;
 
   return (
@@ -241,6 +242,7 @@ export default async function SettingsPage({
                     projectId={projectId}
                     trackedBranch={project.github.trackedBranch}
                     defaultBranch={project.github.defaultBranch}
+                    branches={branches}
                   />
                 ) : (
                   <PermissionNotice>

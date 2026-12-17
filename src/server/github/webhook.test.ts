@@ -335,6 +335,29 @@ describe("handleGitHubWebhookEvent", () => {
       });
     });
 
+    it("ties a tracked develop branch to its preview, never to production", async () => {
+      findProjectsByGithubFullName.mockResolvedValue([
+        {
+          id: "p1",
+          orgId: "org-1",
+          defaultBranch: "main",
+          github: { trackedBranch: "develop" },
+          trackedBranch: "develop",
+        },
+      ]);
+      const deploy = (environment: string) =>
+        handleGitHubWebhookEvent(
+          "deployment_status",
+          deployment({ deployment: { sha, ref: sha, environment } }),
+          `delivery-${environment}`,
+        );
+
+      await deploy("Production");
+      expect(enqueueAssessmentJob).not.toHaveBeenCalled();
+      await deploy("Preview");
+      expect(enqueueAssessmentJob).toHaveBeenCalledOnce();
+    });
+
     it("ignores a preview deployment of the default branch", async () => {
       await handleGitHubWebhookEvent(
         "deployment_status",

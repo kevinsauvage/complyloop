@@ -141,17 +141,18 @@ function checkoutRef(event: HandledWebhookEvent): string | undefined {
 /**
  * A successful deployment of the tracked branch. `ref` varies by host (branch
  * name, full ref, or the commit SHA on Vercel), so callers still match the SHA
- * against the newest push. On the default branch only production counts: a
- * preview of the same commit can finish before the live site is updated.
+ * against the newest push. Production counts for the default branch only, and
+ * previews for other branches: both can carry the same commit, and the one that
+ * finishes first may not be the live site.
  */
 function isLiveDeployment(
   payload: DeploymentStatusPayload,
   trackedBranch: string | undefined,
-  productionOnly: boolean,
+  isDefaultBranch: boolean,
 ): boolean {
   if (payload.deployment_status?.state !== "success") return false;
   const { ref, sha, environment } = payload.deployment ?? {};
-  if (productionOnly && !/^production/i.test(environment ?? "")) return false;
+  if (/^production/i.test(environment ?? "") !== isDefaultBranch) return false;
   const onTrackedBranch =
     trackedBranch !== undefined &&
     (ref === trackedBranch || ref === `refs/heads/${trackedBranch}`);
@@ -282,8 +283,8 @@ async function handleProjectDelivery(
 
   let deployedSha: string | undefined;
   if (event.kind === "deployment_status") {
-    const productionOnly = trackedBranch === liveDefaultBranch;
-    if (!isLiveDeployment(event.payload, trackedBranch, productionOnly)) {
+    const isDefaultBranch = trackedBranch === liveDefaultBranch;
+    if (!isLiveDeployment(event.payload, trackedBranch, isDefaultBranch)) {
       return {
         message: `Ignored deployment status for ${fullName}: not a successful live deployment of the tracked branch.`,
       };

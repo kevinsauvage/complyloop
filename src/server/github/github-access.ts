@@ -61,6 +61,24 @@ export async function fetchGitHubRepo(
   }
 }
 
+/** Branch names for the settings picker; empty when GitHub is unreachable. */
+export async function listBranchNames(project: Project): Promise<string[]> {
+  try {
+    const token = await resolveProjectGitHubToken(project);
+    if (!token || !project.github) return [];
+    const { owner, repo } = parseOwnerRepo(project.github.fullName);
+    const octokit = createOctokit(token);
+    const branches = await octokit.paginate(octokit.rest.repos.listBranches, {
+      owner,
+      repo,
+      per_page: 100,
+    });
+    return branches.map((branch) => branch.name);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Fails with a user-facing message unless `branch` exists in the repository.
  * Used when a project is pointed at a tracked branch: a typo would otherwise
