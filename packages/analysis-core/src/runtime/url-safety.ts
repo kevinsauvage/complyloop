@@ -76,7 +76,7 @@ function parseHttpUrl(raw: string): URL {
   try {
     parsed = new URL(raw.trim());
   } catch {
-    throw new PublicError("Enter a valid http(s) preview URL.");
+    throw new PublicError("Enter a valid http(s) live site URL.");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new PublicError("Runtime audit URL must be http or https.");

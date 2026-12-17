@@ -15,7 +15,7 @@ import { StatefulActionForm } from "./stateful-action-form";
 const FILTER_THRESHOLD = 8;
 
 const MANUAL_PATH_MESSAGE =
-  "Enter a page path (e.g. /pricing), or a full URL on the same host as the preview URL.";
+  "Enter a page path (e.g. /pricing), or a full URL on the same host as the live site URL.";
 
 interface DiscoveredRoutes {
   source: "robots" | "sitemap" | "none";
@@ -194,14 +194,14 @@ export function RuntimeAuditForm({
   return (
     <StatefulActionForm
       action={updateRuntimeAuditAction}
-      submitLabel="Save preview URL"
+      submitLabel="Save live site URL"
       pendingLabel="Saving…"
       variant="default"
       className="flex flex-col gap-4"
     >
       <input type="hidden" name="projectId" value={projectId} />
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="runtimeBaseUrl">Preview URL (runtime audit)</Label>
+        <Label htmlFor="runtimeBaseUrl">Live site URL (runtime audit)</Label>
         <Input
           id="runtimeBaseUrl"
           name="runtimeBaseUrl"
@@ -213,10 +213,12 @@ export function RuntimeAuditForm({
           aria-describedby="runtimeBaseUrl-hint"
         />
         <p id="runtimeBaseUrl-hint" className="text-xs text-muted-foreground">
-          Fallback for manual runs, not tied to a commit: findings found here
-          are reported, but only an audit of a deployment of the scanned commit
-          can pass live-page checks or replace source findings. Leave empty for
-          code-only assessment.
+          The public address of your live site. It must show the latest commit
+          of your tracked branch (main by default): for main, use your
+          production domain, not a preview or per-deployment link. It must load
+          without sign-in. Results are linked to that commit, so another address
+          can report checks as passed for code it does not run. Leave empty for
+          a code-only assessment.
         </p>
       </div>
 
@@ -365,7 +367,7 @@ export function RuntimeAuditForm({
 
         <p className="text-xs text-muted-foreground">
           {baseUrl.trim().length === 0
-            ? "No preview URL — saving clears the page selection."
+            ? "No live site URL — saving clears the page selection."
             : selected.length === 0
               ? "No page selected — only / will be audited."
               : `${selected.length} of ${maxRoutes} page${maxRoutes === 1 ? "" : "s"} selected.`}
@@ -375,7 +377,7 @@ export function RuntimeAuditForm({
   );
 }
 
-/** Origin of a typed preview URL, or null while it is not yet parseable. */
+/** Origin of a typed live site URL, or null while it is not yet parseable. */
 function originOf(raw: string): string | null {
   try {
     return new URL(raw.trim()).origin;

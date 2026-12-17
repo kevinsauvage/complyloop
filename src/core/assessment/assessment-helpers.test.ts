@@ -66,7 +66,7 @@ describe("latestAssessmentFor", () => {
 });
 
 describe("runtimeCoverageSummary", () => {
-  it("returns source only when no preview URL is configured", () => {
+  it("returns source only when no live site URL is configured", () => {
     expect(runtimeCoverageSummary({ runtimeBaseUrl: undefined })).toEqual({
       mode: "source_only",
       label: "Source only",

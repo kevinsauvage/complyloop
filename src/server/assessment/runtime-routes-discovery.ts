@@ -52,7 +52,7 @@ export async function discoverRuntimeRoutes(
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   // The base URL is the one value the user typed: refusing it is an error they
   // can act on. Everything below it is discovered content, so a refusal there
-  // degrades to "no sitemap" instead of blaming the preview URL.
+  // degrades to "no sitemap" instead of blaming the live site URL.
   const safeBase = await assertSafeRuntimeUrl(baseUrl, options);
   const origin = new URL(safeBase).origin;
 
@@ -129,7 +129,7 @@ async function fetchDocument(
   } catch {
     // Content-derived URL (a robots/txt directive, an index child, a redirect
     // target): the guard refusing it means "skip this document", not "the
-    // preview URL is wrong".
+    // live site URL is wrong".
     return null;
   }
 

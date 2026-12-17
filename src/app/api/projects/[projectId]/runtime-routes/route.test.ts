@@ -109,7 +109,7 @@ describe("POST /api/projects/[projectId]/runtime-routes", () => {
     expect(discoverRuntimeRoutes).not.toHaveBeenCalled();
   });
 
-  it("maps a refused preview URL to 422 with its public message", async () => {
+  it("maps a refused live site URL to 422 with its public message", async () => {
     requireProjectAccess.mockResolvedValue({ id: "p1" });
     getSession.mockResolvedValue({ user: { id: "user-1" } });
     discoverRuntimeRoutes.mockRejectedValue(

@@ -39,7 +39,7 @@ export interface SourceLocation {
 
 /**
  * Rendered-DOM location from a runtime (browser) audit.
- * Source of truth for composition-sensitive a11y rules when a preview URL is set.
+ * Source of truth for composition-sensitive a11y rules when a live site URL is set.
  */
 export interface DomLocation {
   kind: "dom";

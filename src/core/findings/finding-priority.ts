@@ -85,14 +85,14 @@ export function unableToVerifyReason(
 
 const UNABLE_TO_VERIFY_REASON_LABEL: Record<UnableToVerifyReason, string> = {
   needs_preview_url:
-    "Needs a preview URL — runtime-only checks cannot run on source alone.",
+    "Needs a live site URL — runtime-only checks cannot run on source alone.",
   needs_human_review:
     "Needs human review — this control is not machine-scored.",
   needs_pertinence_review: "Presence checked; pertinence needs a human.",
   needs_heuristic_review:
     "No suspicious pattern was found; that is not a pass of the criterion — a human still needs to review.",
   runtime_only_pending:
-    "Preview URL is set — re-run assessment after the preview is reachable.",
+    "Live site URL is set — re-run assessment after the preview is reachable.",
   non_scorable:
     "Could not verify automatically — review manually or record an exception.",
 };

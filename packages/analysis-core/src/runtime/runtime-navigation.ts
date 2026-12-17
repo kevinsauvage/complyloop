@@ -66,17 +66,19 @@ export async function gotoForRuntimeAudit(
   const status = response?.status() ?? 0;
   if (status < 200 || status >= 300) {
     throw new PublicError(
-      `Preview page returned HTTP ${status || "no response"}.`,
+      `Live page returned HTTP ${status || "no response"}.`,
     );
   }
   if (!runtimePageMatchesAuditedUrl(page.url(), url)) {
-    throw new PublicError("Preview page redirected away from the audited URL.");
+    throw new PublicError(
+      "Live page redirected away from the audited URL (often a sign-in or deployment protection).",
+    );
   }
   const hasDocument = await page.evaluate(() => {
     const root = document.documentElement;
     return Boolean(root?.innerHTML.trim());
   });
   if (!hasDocument) {
-    throw new PublicError("Preview page did not render a document.");
+    throw new PublicError("Live page did not render a document.");
   }
 }

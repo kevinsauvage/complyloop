@@ -38,7 +38,7 @@ export function TrackedBranchForm({
           The branch ComplyLoop scans and treats as the truth: its pushes and
           deployments are authoritative, and manual runs check it out. Leave
           empty to track the default branch ({defaultBranch}). Set it when the
-          Preview URL is built from another branch (for example a{" "}
+          Live site URL is built from another branch (for example a{" "}
           <code className="font-mono">develop</code> preview), so the audited
           deployment can match the scanned commit.
         </p>

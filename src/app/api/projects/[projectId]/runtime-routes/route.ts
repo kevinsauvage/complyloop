@@ -52,7 +52,7 @@ export async function POST(
     baseUrl = parseInput(
       runtimeRoutesBodySchema,
       await request.json().catch(() => null),
-      "Enter a preview URL.",
+      "Enter a live site URL.",
     ).baseUrl;
   } catch (error) {
     return Response.json({ error: publicErrorMessage(error) }, { status: 400 });

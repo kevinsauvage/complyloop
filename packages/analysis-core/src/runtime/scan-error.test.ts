@@ -10,8 +10,8 @@ import { TOO_MANY_REDIRECTS_MESSAGE } from "./url-safety";
 describe("classifyRuntimeScanError", () => {
   it("passes PublicError messages through", () => {
     expect(
-      classifyRuntimeScanError(new PublicError("Preview URL is blocked.")),
-    ).toBe("Preview URL is blocked.");
+      classifyRuntimeScanError(new PublicError("Live site URL is blocked.")),
+    ).toBe("Live site URL is blocked.");
   });
 
   it("maps connection refused without leaking filesystem paths", () => {

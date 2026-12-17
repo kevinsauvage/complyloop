@@ -1012,19 +1012,16 @@ describe("processNextAssessmentJob", () => {
     expect(insertEvidence).not.toHaveBeenCalled();
   });
 
-  it("runs a deployment_status job authoritatively against its runtime target", async () => {
+  it("runs a deployment_status job authoritatively tied to its deployed SHA", async () => {
     const db = projectDb();
-    const runtimeTarget = {
-      url: "https://app-abc123.vercel.app",
-      sha: "a".repeat(40),
-    };
+    const deployedSha = "a".repeat(40);
     claimNextAssessmentJob.mockResolvedValue(
       job({
         trigger: "webhook",
         payload: {
           ref: "a".repeat(40),
           eventName: "deployment_status",
-          runtimeTarget,
+          deployedSha,
         },
       }),
     );
@@ -1046,7 +1043,7 @@ describe("processNextAssessmentJob", () => {
 
     expect(scanAssessment).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ authoritative: true, runtimeTarget }),
+      expect.objectContaining({ authoritative: true, deployedSha }),
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();
   });

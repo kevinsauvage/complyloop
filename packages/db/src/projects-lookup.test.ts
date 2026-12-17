@@ -194,10 +194,7 @@ describe.skipIf(!enabled)("project github lookup", () => {
     try {
       // Deliveries land after the settings form loaded `stale`.
       await recordProjectDefaultBranch(drizzle, projectId, "trunk");
-      await recordProjectLastDeployment(drizzle, projectId, {
-        url: "https://app.example.com",
-        sha: "a".repeat(40),
-      });
+      await recordProjectLastDeployment(drizzle, projectId, "a".repeat(40));
       await updateProject(drizzle, {
         ...stale,
         runtimeBaseUrl: "https://app.example.com",

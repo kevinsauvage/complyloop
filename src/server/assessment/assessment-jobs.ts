@@ -154,10 +154,10 @@ export async function enqueueAssessmentJob(
       };
       if (seen.size > 0) mergedPayload.supersededRefs = [...seen];
       if (
-        mergedPayload.runtimeTarget &&
-        mergedPayload.runtimeTarget.sha !== mergedPayload.ref
+        mergedPayload.deployedSha &&
+        mergedPayload.deployedSha !== mergedPayload.ref
       ) {
-        delete mergedPayload.runtimeTarget;
+        delete mergedPayload.deployedSha;
       }
       const data: AssessmentJobData = {
         projectId: pending.projectId,
@@ -213,7 +213,7 @@ export async function recentAssessmentJobsForProject(
 }
 
 /**
- * Whitelisted poll DTO: `payload` is never forwarded — it carries preview URLs
+ * Whitelisted poll DTO: `payload` is never forwarded — it carries live site URLs
  * with tokens, refs and idempotency keys.
  */
 export function publicAssessmentJobView(job: AssessmentJob): AssessmentJob {

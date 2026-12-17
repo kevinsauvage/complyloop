@@ -1,6 +1,6 @@
 # ComplyLoop
 
-ComplyLoop checks React, Next.js and TypeScript codebases for accessibility against RGAA 4 and WCAG 2.2. You connect a GitHub repo and it scans the source (custom AST checks plus `eslint-plugin-jsx-a11y`). If you give it a preview URL, it also audits the running pages with Playwright and axe, which catches things a source scan can't, like contrast and reflow.
+ComplyLoop checks React, Next.js and TypeScript codebases for accessibility against RGAA 4 and WCAG 2.2. You connect a GitHub repo and it scans the source (custom AST checks plus `eslint-plugin-jsx-a11y`). If you give it your live site URL, it also audits the running pages with Playwright and axe, which catches things a source scan can't, like contrast and reflow.
 
 Each finding says what failed, where, and why it matters. Where a fix can be generated and verified, ComplyLoop opens it as a draft PR. A finding is only closed once a re-run confirms the fix, and every step is recorded in an evidence log you can export.
 
@@ -62,8 +62,8 @@ Repos are **shallow-cloned per job** into a temp directory and deleted when done
 **Continuous monitoring**
 
 - `push` webhooks to the default branch trigger re-assessments (PR feedback arrives via the merge-push scan).
-- **Tracked branch** (Settings): by default the repository's default branch is the project's truth. Set another branch (for example `develop`, when the Preview URL is a `develop` preview) and its pushes and deployments become authoritative, manual runs check it out, and the audited deployment can match the scanned commit.
-- `deployment_status` (success, tracked branch) re-runs the assessment with the runtime audit pointed at that deployment. Only an audit of a deployment serving the scanned commit can pass runtime-only requirements or replace source findings; the static Preview URL is a manual fallback that is reported as "not tied to a commit".
+- **Tracked branch** (Settings): by default the repository's default branch is the project's truth. Set another branch (for example `develop`, when the Live site URL is a `develop` preview) and its pushes and deployments become authoritative, manual runs check it out, and the audited deployment can match the scanned commit.
+- `deployment_status` (success, tracked branch) re-runs the assessment and ties it to the deployed commit. The runtime audit hits only the Live site URL from Settings, which must serve the tracked branch and load without sign-in; with no URL, the run is code only. On the default branch only a production deployment counts. Only a run tied to the scanned commit can pass runtime-only requirements or replace source findings.
 - Repo access uses short-lived App installation tokens — assessments keep working with no user signed in.
 
 ---
@@ -76,7 +76,7 @@ Repos are **shallow-cloned per job** into a temp directory and deleted when done
      Full check-id list: `CHECK_REGISTRY` in `packages/analysis-core/src/check-registry.ts`.
    - Re-assess skips unchanged files via snapshot diff when possible
      (runtime audits always re-scan all preview pages).
-   - Optional **preview URL** (Settings → Runtime audit) enables Playwright + axe
+   - Optional **live site URL** (Settings → Runtime audit) enables Playwright + axe
      for contrast, landmarks, reflow, and other **runtime-only** rules
      (see `check-authority.ts`).
    - First runtime run: `npm run playwright:install`.

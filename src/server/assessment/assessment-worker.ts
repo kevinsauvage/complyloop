@@ -122,7 +122,7 @@ async function runClaimedAssessmentJob(
         const scan = await scanAssessment(pipelineInput, {
           rootPath,
           authoritative,
-          runtimeTarget: job.payload.runtimeTarget,
+          deployedSha: job.payload.deployedSha,
           onStage: reportStage,
         });
         scanMs = Date.now() - scanStart;

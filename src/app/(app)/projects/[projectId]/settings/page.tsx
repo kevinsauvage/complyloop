@@ -87,26 +87,26 @@ export default async function SettingsPage({
                 </LedgerFact>
               ) : null}
               {project.runtimeBaseUrl ? (
-                <LedgerFact label="Preview URL">
+                <LedgerFact label="Live site URL">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="min-w-0 flex-1 font-mono text-sm break-all">
                       {project.runtimeBaseUrl}
                     </p>
                     <CopyButton
-                      label="Copy preview URL"
+                      label="Copy live site URL"
                       text={project.runtimeBaseUrl}
                     />
                   </div>
                 </LedgerFact>
               ) : (
-                <LedgerFact label="Preview URL">
+                <LedgerFact label="Live site URL">
                   <p className="text-muted-foreground">
                     Not set — code checks only.{" "}
                     <Link
                       href="#preview-url"
                       className="font-medium text-foreground underline underline-offset-4"
                     >
-                      Set preview URL
+                      Set live site URL
                     </Link>
                   </p>
                 </LedgerFact>
@@ -165,14 +165,15 @@ export default async function SettingsPage({
 
         <PageSection
           id="preview-url"
-          title="Preview URL"
+          title="Live site URL"
           description={
             <>
               <strong className="font-semibold text-foreground">
                 Applies to future assessments only — does not re-score past
                 runs.
               </strong>{" "}
-              Staging or preview URL for live-page checks. {runtimeStatus}
+              The live site of your tracked branch, used for live-page checks.{" "}
+              {runtimeStatus}
             </>
           }
         >
@@ -180,7 +181,7 @@ export default async function SettingsPage({
             <CardContent className="space-y-3 text-sm">
               {runtimeError ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Preview audit failed</AlertTitle>
+                  <AlertTitle>Live site audit failed</AlertTitle>
                   <AlertDescription>
                     The page didn&apos;t load for automated checks — live-page
                     checks stay unable to verify until the preview loads.
@@ -196,7 +197,7 @@ export default async function SettingsPage({
                 </Alert>
               ) : null}
               {/* Empty-state hint — code-only projects leave every
-                  runtime-only criterion unable_to_verify until a preview URL
+                  runtime-only criterion unable_to_verify until a live site URL
                   is set. */}
               {!project.runtimeBaseUrl && !runtimeError ? (
                 <p className="text-sm text-muted-foreground">
@@ -205,7 +206,7 @@ export default async function SettingsPage({
                     href="#preview-url"
                     className="font-medium text-foreground underline underline-offset-4"
                   >
-                    Set a preview URL
+                    Set a live site URL
                   </Link>{" "}
                   to verify them.
                 </p>
@@ -219,8 +220,8 @@ export default async function SettingsPage({
                 />
               ) : (
                 <PermissionNotice>
-                  Configuring the preview URL requires an admin or owner role in
-                  the active organization.
+                  Configuring the live site URL requires an admin or owner role
+                  in the active organization.
                 </PermissionNotice>
               )}
             </CardContent>

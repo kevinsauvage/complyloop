@@ -42,10 +42,7 @@ describe("publicAssessmentJobView", () => {
     idempotencyKey: "delivery-1",
     payload: {
       ref: "a".repeat(40),
-      runtimeTarget: {
-        url: "https://preview.example/?token=secret",
-        sha: "a".repeat(40),
-      },
+      deployedSha: "a".repeat(40),
       stage: "runtime",
     },
     attempts: 2,
@@ -58,7 +55,7 @@ describe("publicAssessmentJobView", () => {
     updatedAt: "2026-01-01T00:02:00.000Z",
   };
 
-  it("drops preview URLs, refs, idempotency keys and the requesting user", () => {
+  it("drops live site URLs, refs, idempotency keys and the requesting user", () => {
     const view = publicAssessmentJobView(job);
     expect(view.payload).toEqual({ stage: "runtime" });
     expect(view.requestedByUserId).toBeUndefined();

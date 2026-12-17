@@ -36,7 +36,7 @@ describe("unableToVerifyHandoff", () => {
       },
       {
         control: testControl({ code: "WCAG 2.4.2", title: "Page title" }),
-        reason: "Needs a preview URL.",
+        reason: "Needs a live site URL.",
       },
     ]);
 

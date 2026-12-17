@@ -46,7 +46,7 @@ function redactError(error: Error): Error {
 
 /**
  * Redacts credential-shaped strings in context values. Context is free-form
- * (preview URLs, engine errors, file paths) and reaches both console and
+ * (live site URLs, engine errors, file paths) and reaches both console and
  * Sentry, so it must not be trusted to be secret-free.
  */
 function redactContext(

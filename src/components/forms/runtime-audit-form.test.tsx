@@ -291,7 +291,7 @@ describe("RuntimeAuditForm", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/at most 2 pages/i);
   });
 
-  it("says saving without a preview URL clears the selection", () => {
+  it("says saving without a live site URL clears the selection", () => {
     renderForm({ runtimeRoutes: ["/"] });
 
     expect(

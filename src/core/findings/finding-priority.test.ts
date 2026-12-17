@@ -64,7 +64,7 @@ describe("list ordering", () => {
 });
 
 describe("unableToVerifyReason", () => {
-  it("flags missing preview URL for runtime-only checks", () => {
+  it("flags missing live site URL for runtime-only checks", () => {
     expect(
       unableToVerifyReason(
         { checkId: "color-contrast" },
@@ -86,7 +86,7 @@ describe("unableToVerifyReason", () => {
 
   it("labels reasons in engineer language", () => {
     expect(unableToVerifyReasonLabel("needs_preview_url")).toMatch(
-      /preview URL/i,
+      /live site URL/i,
     );
     expect(unableToVerifyReasonLabel("needs_human_review")).toMatch(
       /human review/i,

@@ -48,7 +48,7 @@ export interface Assessment {
    * standard-authority derivation requires a real scan behind the findings.
    */
   scanMode?: "full" | "scoped" | "reused";
-  /** Which engines ran (AST always; runtime when a preview URL is configured). */
+  /** Which engines ran (AST always; runtime when a live site URL is configured). */
   engines?: AssessmentEngines;
   /**
    * Point-in-time requirement counts at completion (for the completion

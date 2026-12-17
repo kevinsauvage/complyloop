@@ -49,8 +49,8 @@ export interface RunAssessmentOptions {
   runtimeLookup?: DnsLookup;
   /** Test injection; `null` from production means "scan the whole tree". */
   compareCommits?: CompareCommits;
-  /** Deployment to audit and the commit it serves (`deployment_status` jobs). */
-  runtimeTarget?: { url: string; sha: string };
+  /** Commit now live (`deployment_status` jobs). */
+  deployedSha?: string;
   /**
    * False for a preview scan: findings still resolve in memory but remediation
    * auto-verification is skipped and nothing is persisted. Defaults to true.

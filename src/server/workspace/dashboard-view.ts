@@ -218,8 +218,8 @@ export async function loadDashboardView(
           : counts.unable_to_verify > 0 && !hasPreviewUrlValue
             ? {
                 title: "Unlock live-page checks",
-                description: `${counts.unable_to_verify} requirement${counts.unable_to_verify === 1 ? "" : "s"} can't be verified without a preview URL — contrast, landmarks, and page structure stay unchecked.`,
-                cta: "Set preview URL",
+                description: `${counts.unable_to_verify} requirement${counts.unable_to_verify === 1 ? "" : "s"} can't be verified without a live site URL — contrast, landmarks, and page structure stay unchecked.`,
+                cta: "Set live site URL",
                 href: projectPath(project.id, "settings"),
               }
             : null;

@@ -148,7 +148,7 @@ export function RequirementCard({
                     href={projectPath(project.id, "settings")}
                     className="text-sm font-medium text-foreground underline underline-offset-4 hover:text-foreground"
                   >
-                    Set the Preview URL (runtime audit) in Settings
+                    Set the Live site URL (runtime audit) in Settings
                   </Link>
                 </span>
               ) : null}

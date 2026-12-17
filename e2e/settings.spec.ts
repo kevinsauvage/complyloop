@@ -10,11 +10,11 @@ test.describe("project settings", () => {
       page.getByRole("link", { name: "e2e/sample-app" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Preview URL" }),
+      page.getByRole("heading", { name: "Live site URL" }),
     ).toBeVisible();
-    await expect(page.getByLabel(/Preview URL/i)).toBeVisible();
+    await expect(page.getByLabel(/Live site URL/i)).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Save preview URL/i }),
+      page.getByRole("button", { name: /Save live site URL/i }),
     ).toBeVisible();
   });
 
@@ -37,8 +37,8 @@ test.describe("project settings", () => {
 
   test("rejects localhost runtime audit URLs", async ({ page }) => {
     await page.goto(projectPath("settings"));
-    await page.getByLabel(/Preview URL/i).fill("http://localhost:3000");
-    await page.getByRole("button", { name: /Save preview URL/i }).click();
+    await page.getByLabel(/Live site URL/i).fill("http://localhost:3000");
+    await page.getByRole("button", { name: /Save live site URL/i }).click();
 
     await expect(
       page
@@ -48,6 +48,6 @@ test.describe("project settings", () => {
 
     // Unsafe value must not be persisted.
     await page.reload();
-    await expect(page.getByLabel(/Preview URL/i)).toHaveValue("");
+    await expect(page.getByLabel(/Live site URL/i)).toHaveValue("");
   });
 });

@@ -170,7 +170,7 @@ describe("discoverRuntimeRoutes", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     // The refusal is a content problem (the site redirects somewhere blocked),
-    // not a bad preview URL, so it degrades to "nothing to offer".
+    // not a bad live site URL, so it degrades to "nothing to offer".
     await expect(discoverRuntimeRoutes(BASE, { lookup })).resolves.toEqual({
       source: "none",
       paths: [],
@@ -219,7 +219,7 @@ describe("discoverRuntimeRoutes", () => {
     expect(result.paths.length).toBeLessThan(children.length);
   });
 
-  it("refuses a private preview URL before any request", async () => {
+  it("refuses a private live site URL before any request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 

@@ -132,7 +132,7 @@ export function unableToVerifyHandoff(
     "",
     repoLine(project),
     ...(project.runtimeBaseUrl
-      ? [`Preview URL: ${project.runtimeBaseUrl}`]
+      ? [`Live site URL: ${project.runtimeBaseUrl}`]
       : []),
     "",
     `ComplyLoop could not verify the ${items.length} RGAA / WCAG requirement${items.length === 1 ? "" : "s"} below automatically. For each one:`,

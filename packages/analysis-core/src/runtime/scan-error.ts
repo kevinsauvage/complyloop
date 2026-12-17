@@ -18,11 +18,11 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
     // `require.resolve` (the `source` string breaks under Next/webpack), so
     // file tracing omits it unless `outputFileTracingIncludes` covers it
     // (see next.config.ts). Actionable on purpose: the fix is in the bundle,
-    // not the preview URL. Must precede the generic fallback below; matches
+    // not the live site URL. Must precede the generic fallback below; matches
     // only module-resolution failures, never raw filesystem paths.
     test: (raw) => /Cannot find module ['"]axe-core\//.test(raw),
     message:
-      "The accessibility engine is incomplete in this deployment (missing axe-core bundle). The deploy needs outputFileTracingIncludes for axe-core/axe.min.js — redeploy after fixing the bundle, not the preview URL.",
+      "The accessibility engine is incomplete in this deployment (missing axe-core bundle). The deploy needs outputFileTracingIncludes for axe-core/axe.min.js — redeploy after fixing the bundle, not the live site URL.",
   },
   {
     // Playwright surfaces page CSP console errors through failed audit calls
@@ -39,11 +39,12 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
   {
     test: (raw) => /ERR_CONNECTION_REFUSED/.test(raw),
     message:
-      "Could not connect to the preview URL (connection refused). Confirm it is up and publicly reachable.",
+      "Could not connect to the live site URL (connection refused). Confirm it is up and publicly reachable.",
   },
   {
     test: (raw) => /ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/.test(raw),
-    message: "Could not resolve the preview URL hostname. Check the DNS name.",
+    message:
+      "Could not resolve the live site URL hostname. Check the DNS name.",
   },
   {
     test: (raw, name) =>
@@ -53,18 +54,18 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
         raw,
       ),
     message:
-      "Timed out loading the preview URL. The page may be down, require sign-in, or keep network connections open.",
+      "Timed out loading the live site URL. The page may be down, require sign-in, or keep network connections open.",
   },
   {
     test: (raw) => /ERR_CERT_|ERR_SSL_|ERR_TLS_/.test(raw),
     message:
-      "TLS/SSL error loading the preview URL. Check that the certificate is valid for that host.",
+      "TLS/SSL error loading the live site URL. Check that the certificate is valid for that host.",
   },
   {
     test: (raw) =>
       /ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/.test(raw),
     message:
-      "The preview URL closed the connection before the page finished loading.",
+      "The live site URL closed the connection before the page finished loading.",
   },
   {
     test: (raw) =>
@@ -96,6 +97,8 @@ export function classifyRuntimeScanError(error: unknown): string {
 
   const name = error instanceof Error ? error.name : "";
   const raw = error instanceof Error ? error.message : String(error);
+  // Our own per-page errors arrive as plain strings once collected.
+  if (raw.startsWith("Live page ")) return raw;
 
   for (const pattern of PATTERNS) {
     if (pattern.test(raw, name)) {

@@ -85,7 +85,7 @@ export function FirstAssessmentChecklist({
             <div className="min-w-0 flex-1 space-y-3">
               <div className="space-y-1">
                 <p className="text-sm font-medium">
-                  Preview URL{" "}
+                  Live site URL{" "}
                   <span className="font-normal text-muted-foreground">
                     (optional)
                   </span>
@@ -93,17 +93,17 @@ export function FirstAssessmentChecklist({
                 <p className="text-sm text-muted-foreground">
                   {previewDone
                     ? "Live-page checks will run on your preview."
-                    : "Add a preview URL so contrast, page title, landmarks, and other live-page checks can verify. Without one, the assessment is code-only."}
+                    : "Add a live site URL so contrast, page title, landmarks, and other live-page checks can verify. Without one, the assessment is code-only."}
                 </p>
               </div>
               {previewDone ? (
                 <p className="text-xs font-medium text-status-passed">
-                  Preview URL set — live-page checks will run.
+                  Live site URL set — live-page checks will run.
                 </p>
               ) : canConnect ? (
                 <details className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
                   <summary className="cursor-pointer text-sm font-medium hover:text-foreground">
-                    Set a preview URL to unlock live-page checks
+                    Set a live site URL to unlock live-page checks
                   </summary>
                   <div className="mt-3">
                     <RuntimeAuditForm
@@ -116,7 +116,7 @@ export function FirstAssessmentChecklist({
                 </details>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Ask an admin to set a preview URL in{" "}
+                  Ask an admin to set a live site URL in{" "}
                   <Link
                     href={projectPath(project.id, "settings")}
                     className="underline underline-offset-4 hover:text-foreground"
@@ -139,7 +139,7 @@ export function FirstAssessmentChecklist({
                 Pipeline below.
                 {previewDone
                   ? " Code and live-page checks will both run."
-                  : " Code checks run now; add a preview URL above to unlock live-page checks."}
+                  : " Code checks run now; add a live site URL above to unlock live-page checks."}
               </p>
               {assessAction}
             </div>
@@ -165,7 +165,7 @@ export function UnableToVerifyRuntimeHint({
     return (
       <div className="rounded-xl border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm">
         <p className="text-foreground">
-          <span className="font-medium">Preview audit failed</span>
+          <span className="font-medium">Live site audit failed</span>
           {" — "}
           <span className="text-muted-foreground">
             the page didn&apos;t load for automated checks.{" "}
@@ -173,7 +173,7 @@ export function UnableToVerifyRuntimeHint({
               href={projectPath(projectId, "settings")}
               className="underline underline-offset-4 hover:text-foreground"
             >
-              Check preview URL settings
+              Check live site URL settings
             </Link>
             . Live-page checks stay unable to verify until the preview loads.
           </span>
@@ -202,7 +202,7 @@ export function UnableToVerifyRuntimeHint({
         href={projectPath(projectId, "settings")}
         className="underline underline-offset-4 hover:text-foreground"
       >
-        preview URL
+        live site URL
       </Link>{" "}
       to assess live-page checks (contrast, page title, landmarks, target size,
       and similar). This is a coverage gap, not a pass.

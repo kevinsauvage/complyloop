@@ -140,36 +140,26 @@ function checkoutRef(event: HandledWebhookEvent): string | undefined {
 
 /**
  * A successful deployment of the tracked branch. `ref` varies by host (branch
- * name, full ref, or — Vercel — the commit SHA), so callers must still match
- * the SHA against the newest tracked push. URL: `environment_url` else
- * `target_url`.
+ * name, full ref, or the commit SHA on Vercel), so callers still match the SHA
+ * against the newest push. On the default branch only production counts: a
+ * preview of the same commit can finish before the live site is updated.
  */
-function trackedBranchDeploymentOrigin(
+function isLiveDeployment(
   payload: DeploymentStatusPayload,
   trackedBranch: string | undefined,
-): string | undefined {
-  if (payload.deployment_status?.state !== "success") return undefined;
-  const ref = payload.deployment?.ref;
-  const sha = payload.deployment?.sha;
-  const onDefaultBranch =
+  productionOnly: boolean,
+): boolean {
+  if (payload.deployment_status?.state !== "success") return false;
+  const { ref, sha, environment } = payload.deployment ?? {};
+  if (productionOnly && !/^production/i.test(environment ?? "")) return false;
+  const onTrackedBranch =
     trackedBranch !== undefined &&
     (ref === trackedBranch || ref === `refs/heads/${trackedBranch}`);
   const refIsCommit =
     typeof ref === "string" &&
     typeof sha === "string" &&
     ref.toLowerCase() === sha.toLowerCase();
-  if (!onDefaultBranch && !refIsCommit) return undefined;
-  const raw =
-    payload.deployment_status.environment_url ||
-    payload.deployment_status.target_url;
-  if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    // SSRF screening happens at scan time; here: plain https only.
-    return url.protocol === "https:" ? url.origin : undefined;
-  } catch {
-    return undefined;
-  }
+  return onTrackedBranch || refIsCommit;
 }
 
 /** Only the tracked branch (default unless set) is authoritative; others are not enqueued. */
@@ -290,25 +280,23 @@ async function handleProjectDelivery(
     };
   }
 
-  let runtimeTarget: { url: string; sha: string } | undefined;
+  let deployedSha: string | undefined;
   if (event.kind === "deployment_status") {
-    const origin = trackedBranchDeploymentOrigin(event.payload, trackedBranch);
-    if (!origin) {
+    const productionOnly = trackedBranch === liveDefaultBranch;
+    if (!isLiveDeployment(event.payload, trackedBranch, productionOnly)) {
       return {
-        message: `Ignored deployment status for ${fullName}: not a successful tracked-branch https deployment.`,
+        message: `Ignored deployment status for ${fullName}: not a successful live deployment of the tracked branch.`,
       };
     }
-    // The push webhook always precedes its deployment, so the newest webhook
-    // job names the newest commit. A deployment of any other commit was
-    // replaced while it built; auditing it would re-derive state from stale
-    // code.
+    // The push webhook precedes its deployment, so a deployment of any other
+    // commit was replaced while it built.
     if ((await latestWebhookJobRef(project.id)) !== ref) {
       return {
         message: `Ignored deployment of ${ref.slice(0, 7)} for ${fullName}: it is not the latest pushed commit.`,
       };
     }
-    runtimeTarget = { url: origin, sha: ref };
-    await recordProjectLastDeployment(drizzle, project.id, runtimeTarget);
+    deployedSha = ref;
+    await recordProjectLastDeployment(drizzle, project.id, ref);
   }
 
   const job = await enqueueAssessmentJob({
@@ -319,7 +307,7 @@ async function handleProjectDelivery(
     payload: {
       ref,
       eventName: event.kind,
-      ...(runtimeTarget ? { runtimeTarget } : {}),
+      ...(deployedSha ? { deployedSha } : {}),
     },
   });
   return { message: `Queued re-assessment of ${fullName}.`, jobId: job.id };

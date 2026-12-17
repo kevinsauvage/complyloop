@@ -102,7 +102,7 @@ describe("assertSafeRuntimeUrl", () => {
   it("rejects unparseable URLs", async () => {
     await expect(
       assertSafeRuntimeUrl("not a url", { lookup: publicLookup }),
-    ).rejects.toThrow(/valid http\(s\) preview URL/);
+    ).rejects.toThrow(/valid http\(s\) live site URL/);
   });
 
   it("rejects non-standard ports", async () => {

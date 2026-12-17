@@ -35,7 +35,7 @@ export function latestAssessmentFor(
 
 export type RuntimeCoverageMode = "source_only" | "source_and_preview";
 
-/** Single predicate for "preview URL configured" (blank/whitespace = absent). */
+/** Single predicate for "live site URL configured" (blank/whitespace = absent). */
 export function hasPreviewUrl(
   project: Pick<Project, "runtimeBaseUrl">,
 ): boolean {

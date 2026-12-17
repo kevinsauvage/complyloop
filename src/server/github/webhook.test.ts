@@ -300,7 +300,7 @@ describe("handleGitHubWebhookEvent", () => {
     const sha = "b".repeat(40);
     const deployment = (overrides: Record<string, unknown> = {}) => ({
       repository: { full_name: "acme/app" },
-      deployment: { sha, ref: "main" },
+      deployment: { sha, ref: "main", environment: "Production" },
       deployment_status: {
         state: "success",
         environment_url: "https://app-abc123.vercel.app/some/path",
@@ -316,7 +316,7 @@ describe("handleGitHubWebhookEvent", () => {
       enqueueAssessmentJob.mockResolvedValue({ id: "job-deploy" });
     });
 
-    it("queues a runtime audit of the deployed origin tied to its SHA", async () => {
+    it("queues an audit tied to the deployed SHA", async () => {
       const result = await handleGitHubWebhookEvent(
         "deployment_status",
         deployment(),
@@ -330,22 +330,33 @@ describe("handleGitHubWebhookEvent", () => {
         payload: {
           ref: sha,
           eventName: "deployment_status",
-          runtimeTarget: { url: "https://app-abc123.vercel.app", sha },
+          deployedSha: sha,
         },
       });
+    });
+
+    it("ignores a preview deployment of the default branch", async () => {
+      await handleGitHubWebhookEvent(
+        "deployment_status",
+        deployment({ deployment: { sha, ref: sha, environment: "Preview" } }),
+        "delivery-preview",
+      );
+      expect(enqueueAssessmentJob).not.toHaveBeenCalled();
     });
 
     it("accepts a host that sends the commit SHA as the deployment ref", async () => {
       const result = await handleGitHubWebhookEvent(
         "deployment_status",
-        deployment({ deployment: { sha, ref: sha } }),
+        deployment({
+          deployment: { sha, ref: sha, environment: "Production" },
+        }),
         "delivery-sha-ref",
       );
       expect(result.handled).toBe(true);
       expect(enqueueAssessmentJob).toHaveBeenCalledWith(
         expect.objectContaining({
           payload: expect.objectContaining({
-            runtimeTarget: { url: "https://app-abc123.vercel.app", sha },
+            deployedSha: sha,
           }),
         }),
       );
@@ -370,7 +381,7 @@ describe("handleGitHubWebhookEvent", () => {
       expect(recordProjectLastDeployment).toHaveBeenCalledWith(
         expect.anything(),
         "p1",
-        { url: "https://app-abc123.vercel.app", sha },
+        sha,
       );
     });
 
@@ -384,18 +395,14 @@ describe("handleGitHubWebhookEvent", () => {
           },
         },
       ],
-      ["a preview branch", { deployment: { sha, ref: "feature/x" } }],
       [
-        "a non-https URL",
-        {
-          deployment_status: {
-            state: "success",
-            environment_url: "http://x.vercel.app",
-          },
-        },
+        "a preview branch",
+        { deployment: { sha, ref: "feature/x", environment: "Production" } },
       ],
-      ["a missing URL", { deployment_status: { state: "success" } }],
-      ["an invalid SHA", { deployment: { sha: "nope", ref: "main" } }],
+      [
+        "an invalid SHA",
+        { deployment: { sha: "nope", ref: "main", environment: "Production" } },
+      ],
     ])("ignores %s", async (_label, overrides) => {
       const result = await handleGitHubWebhookEvent(
         "deployment_status",

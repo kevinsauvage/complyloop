@@ -48,7 +48,8 @@ import {
 
 const STILL_FAILING_VERIFY_MESSAGE =
   "Still failing — the finding is still detected at this location.";
-const PREVIEW_UNREACHABLE_MESSAGE = "Preview unreachable — check preview URL.";
+const PREVIEW_UNREACHABLE_MESSAGE =
+  "Preview unreachable — check live site URL.";
 const NO_PAGES_SCANNED_MESSAGE = "No pages scanned — check preview routes.";
 const SITE_CHECKS_NOT_RUN_MESSAGE = "Site checks did not run.";
 const SITE_VERIFY_TIMEOUT_MESSAGE =

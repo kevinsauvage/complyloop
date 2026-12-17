@@ -497,12 +497,13 @@ pushes/deployments of `effectiveBranch()`, manual runs check it out
 (`refForProjectCheckout`), and fix PRs target it. Set via `updateTrackedBranchAction`
 (verified against GitHub first).
 
-**Commit tying:** a runtime audit is _tied_ only when it hit a deployment whose
-SHA equals the scanned checkout's `HEAD`. `deployment_status` (success; the deployment ref is the default branch or the
-commit SHA itself, as Vercel sends it; and the SHA must be the newest pushed
-commit) enqueues a job whose `runtimeTarget` carries
-the deployment URL + SHA; the audited SHA and `runtimeTied` are recorded on
-`Assessment.engines`. An untied run (static `runtimeBaseUrl`, or a SHA
+**Commit tying:** the runtime audit only hits `runtimeBaseUrl`, and is _tied_
+when the deployed SHA equals the scanned checkout's `HEAD`. `deployment_status`
+(success; the deployment ref is the default branch or the commit SHA itself, as
+Vercel sends it; a production environment on the default branch; and the SHA
+must be the newest pushed commit) enqueues a job carrying `deployedSha`; the
+audited SHA and `runtimeTied` are recorded on
+`Assessment.engines`. An untied run (no reported deployment, or a SHA
 mismatch) still reports its violations but does not supersede AST findings,
 resolve runtime findings, or pass runtime-only/site-level requirements.
 
@@ -662,7 +663,7 @@ Routes load via `loadReportInput` in `report.ts`.
 - **Mutations vs routes** — mutations go through Server Actions. Route
   Handlers exist only for webhooks, polling/streaming (`assessment-jobs`,
   picker typeahead), auth, and health. The jobs poll returns a whitelisted DTO
-  (`publicAssessmentJobView`): preview URLs in `payload.runtimeTarget`, refs and
+  (`publicAssessmentJobView`): the job payload, refs and
   idempotency keys never leave the server, and the error is redacted.
 - **Providers** — `ThemeProvider` + `TooltipProvider` + `Toaster` stay in
   the root layout (theme needs the HTML shell to avoid FOUC).

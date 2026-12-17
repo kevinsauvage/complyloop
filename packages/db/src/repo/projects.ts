@@ -82,19 +82,19 @@ export async function recordProjectDefaultBranch(
 }
 
 /**
- * Records the newest tracked-branch deployment so manual runs can audit it.
+ * Records the newest deployed commit so manual runs can be tied to it.
  * Compare-and-set on the SHA: a redelivery is a no-op.
  */
 export async function recordProjectLastDeployment(
   drizzle: DrizzleDb,
   projectId: string,
-  target: { url: string; sha: string },
+  sha: string,
 ): Promise<void> {
   await drizzle.execute(sql`
     UPDATE projects
-    SET payload = jsonb_set(payload, '{lastDeployment}', ${JSON.stringify(target)}::jsonb, true)
+    SET payload = jsonb_set(payload, '{lastDeployment}', ${JSON.stringify({ sha })}::jsonb, true)
     WHERE id = ${projectId}
-      AND (payload->'lastDeployment'->>'sha') IS DISTINCT FROM ${target.sha}
+      AND (payload->'lastDeployment'->>'sha') IS DISTINCT FROM ${sha}
   `);
 }
 

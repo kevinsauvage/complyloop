@@ -277,17 +277,10 @@ export async function scanAssessment(
       ? new Set([...changedJsx, ...deletedJsx])
       : null;
 
-  // An explicit target wins. Otherwise reuse the newest known deployment when
-  // it serves the checked-out commit, so a re-run stays tied.
-  const known = project.lastDeployment;
-  const runtimeTarget =
-    options.runtimeTarget ??
-    (known &&
-    head !== undefined &&
-    known.sha.toLowerCase() === head.toLowerCase()
-      ? known
-      : undefined);
-  const runtimeBaseUrl = runtimeTarget?.url ?? project.runtimeBaseUrl;
+  // Live checks hit the configured URL only; a deployment just says which
+  // commit that URL now serves.
+  const deployedSha = options.deployedSha ?? project.lastDeployment?.sha;
+  const runtimeBaseUrl = project.runtimeBaseUrl;
   const runtimeConfigured = Boolean(runtimeBaseUrl?.trim());
   const runtimeResult = await timed("runtime", () =>
     runtimeConfigured
@@ -338,16 +331,15 @@ export async function scanAssessment(
   // not deployed yet must not hide behind the previous deploy's DOM.
   const runtimeTied =
     runtimeRan &&
-    runtimeTarget !== undefined &&
     head !== undefined &&
-    runtimeTarget.sha.toLowerCase() === head.toLowerCase();
+    deployedSha?.toLowerCase() === head.toLowerCase();
 
   const engines = buildAssessmentEngines(
     runtimeConfigured,
     runtimeRan,
     runtimeResult,
     runtimeTied,
-    runtimeTarget?.sha,
+    deployedSha,
   );
 
   // `null` (no route↔file map, or a partial run) keeps AST findings: a false
