@@ -70,6 +70,10 @@ export default defineConfig({
         "packages/analysis-core/src/runtime/axe-page.ts",
         // Playwright page probes — unit job has no Chromium, so these skip.
         "packages/analysis-core/src/runtime/custom-checks/**",
+        // Review capture drives Chromium; extraction is tested in review-pack.test.ts (skips without Chromium).
+        "packages/analysis-core/src/runtime/review-pack.ts",
+        "packages/analysis-core/src/runtime/review-capture.ts",
+        "packages/analysis-core/src/runtime/navigation-guard.ts", // route glue, run by every scan (test:e2e)
         // HTML-validate runtime probe — covered by test:e2e browser runs.
         "packages/analysis-core/src/runtime/html-validate-runtime.ts",
         // Scan applicability gating — covered by test:e2e assessment runs.
@@ -104,6 +108,10 @@ export default defineConfig({
         "src/server/github/access-token.ts", // test:e2e (cookie + token vault I/O)
         "src/server/github/github-access.ts", // test:e2e (thin auth glue)
         "src/server/assessment/repo-checkout.ts", // test:e2e
+        // AI review decisions and worker: Postgres writes under the project lock — test:db.
+        "src/server/actions/requirement-reviews.ts", // test:db (requirement-reviews.integration.test.ts)
+        "src/server/assessment/requirement-review-worker.ts", // test:db
+        "src/server/assessment/human-review-findings.ts", // test:db
         // Postgres job queue (claim / lease / hand-back) — assessment-jobs.concurrency.test.ts.
         "src/server/assessment/assessment-jobs.ts", // test:db
         "src/server/assessment/assessment-job-lease.ts", // test:db

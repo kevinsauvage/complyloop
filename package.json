@@ -26,7 +26,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:db": "vitest run packages/db/src/alerts-upsert.test.ts packages/db/src/constraints.test.ts packages/db/src/evidence-append-only.test.ts packages/db/src/projects-lookup.test.ts packages/db/src/repo/findings-pagination.test.ts packages/db/src/repo/orgs-concurrency.test.ts packages/db/src/repo/rate-limit.test.ts packages/db/src/repo/webhook-deliveries.test.ts packages/db/src/repo/retention.test.ts packages/db/src/repo/typed-query-columns.test.ts packages/db/src/repo/portfolio.test.ts src/server/workspace/workspace.integration.test.ts src/server/assessment/assessment-jobs.concurrency.test.ts",
+    "test:db": "vitest run packages/db/src/alerts-upsert.test.ts packages/db/src/constraints.test.ts packages/db/src/evidence-append-only.test.ts packages/db/src/projects-lookup.test.ts packages/db/src/repo/findings-pagination.test.ts packages/db/src/repo/orgs-concurrency.test.ts packages/db/src/repo/rate-limit.test.ts packages/db/src/repo/webhook-deliveries.test.ts packages/db/src/repo/retention.test.ts packages/db/src/repo/assessment-job-events.test.ts packages/db/src/repo/typed-query-columns.test.ts packages/db/src/repo/portfolio.test.ts packages/db/src/repo/requirement-ai-reviews.test.ts src/server/workspace/workspace.integration.test.ts src/server/workspace/requirement-reviews.integration.test.ts src/server/assessment/requirement-review-worker.integration.test.ts src/server/assessment/assessment-jobs.concurrency.test.ts",
     "e2e:seed": "tsx --conditions=react-server scripts/e2e-seed.ts",
     "test:e2e": "playwright test",
     "playwright:install": "playwright install chromium",
@@ -37,6 +37,7 @@
     "db:studio": "drizzle-kit studio",
     "ops:check": "tsx --conditions=react-server scripts/operations-check.ts",
     "worker:build": "node scripts/build-worker.mjs",
+    "review:eval": "tsx --conditions=react-server scripts/review-eval.ts",
     "worker:drain": "npm run worker:build && node dist/worker/assessment-worker-drain.cjs"
   },
   "dependencies": {
