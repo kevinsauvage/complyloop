@@ -12,16 +12,30 @@ import {
   aggregateApplicabilityObservations,
   applicabilityObservationsForPage,
 } from "./applicability.ts";
-import { axeTargetSizeViolations, runAxeOnPage } from "./axe-page.ts";
-import { closeTeardown, getBrowser } from "./browser.ts";
 import {
+  axeForcedRuleResults,
+  axeTargetSizeViolations,
+  runAxeOnPage,
+} from "./axe-page.ts";
+import { closeTeardown, getBrowser } from "./browser.ts";
+import { cssAnimationViolation } from "./custom-checks/css-animation.ts";
+import {
+  CSS_ANIMATION_PROBE_ID,
+  findingsFromCustomViolations,
   runCustomRuntimeChecks,
   runThemeSensitiveCustomChecks,
 } from "./custom-checks/index.ts";
 import {
+  checkIdsForFailedProbes,
+  FORCED_AXE_PROBE_ID,
+} from "./custom-checks/probe-checks.ts";
+import { doctypeProblem } from "./doctype.ts";
+import {
   type AxeViolationLike,
   findingsFromAxePages,
   joinRuntimeUrl,
+  type PageCheckOutcome,
+  pageCheckOutcomes,
   type RuntimePageFailure,
   runtimeRoutesFor,
   type RuntimeScanPageResult,
@@ -30,6 +44,7 @@ import {
 } from "./findings.ts";
 import { htmlValidateFindingsForPage } from "./html-validate-runtime.ts";
 import { resolveIncompleteResults } from "./incomplete-resolver.ts";
+import { installNavigationGuard } from "./navigation-guard.ts";
 import {
   gotoForRuntimeAudit,
   runtimePageMatchesAuditedUrl,
@@ -50,10 +65,7 @@ import {
   allowRuntimeNavigation,
   assertSafeRuntimeUrl,
   assertStableRuntimeDns,
-  createCachedDnsLookup,
-  createRedirectHopGuard,
   type DnsLookup,
-  TOO_MANY_REDIRECTS_MESSAGE,
   UNSAFE_RUNTIME_URL_MESSAGE,
 } from "./url-safety.ts";
 import {
@@ -62,6 +74,35 @@ import {
   MOBILE_TARGET_SIZE_LABEL,
   MOBILE_VIEWPORT,
 } from "./viewport-conditions.ts";
+
+/** Route paths only: a URL can carry a preview token in its query. */
+export type RuntimeProgressEvent =
+  | {
+      kind: "page";
+      route: string;
+      index: number;
+      total: number;
+      state: "started" | "done" | "failed";
+      checks?: PageCheckOutcome[];
+      /** Probes that threw: their checks have no verdict on this page. */
+      skippedProbes?: number;
+    }
+  | { kind: "site" };
+
+type ProgressListener = (event: RuntimeProgressEvent) => void;
+
+function notify(
+  listener: ProgressListener | undefined,
+  event: RuntimeProgressEvent,
+): void {
+  try {
+    listener?.(event);
+  } catch (error) {
+    console.warn(
+      `[warning] progress listener failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
 
 export type RuntimePageScanner = (urls: ReadonlyArray<string>) => Promise<{
   pages: RuntimeScanPageResult[];
@@ -72,6 +113,7 @@ export type RuntimePageScanner = (urls: ReadonlyArray<string>) => Promise<{
 function createPlaywrightAxeScanner(options?: {
   lookup?: DnsLookup;
   browserConditions?: ReadonlyArray<BrowserCondition>;
+  onProgress?: ProgressListener;
 }): RuntimePageScanner {
   const lookupOptions = options?.lookup
     ? { lookup: options.lookup }
@@ -80,7 +122,7 @@ function createPlaywrightAxeScanner(options?: {
 
   return async (urls) => {
     const browser = await getBrowser();
-    const context = await browser.newContext();
+    const context = await browser.newContext({ serviceWorkers: "block" });
     const stageMs: Record<string, number> = {};
     async function timed<T>(label: string, fn: () => Promise<T>): Promise<T> {
       const start = Date.now();
@@ -90,67 +132,59 @@ function createPlaywrightAxeScanner(options?: {
         stageMs[label] = (stageMs[label] ?? 0) + Date.now() - start;
       }
     }
-    // Per-scan DNS cache for the subresource interceptor; the pre-navigation
-    // and rebinding checks keep the uncached lookup on purpose.
-    const navigationLookupOptions = {
-      lookup: createCachedDnsLookup(options?.lookup),
-    };
     const pages: RuntimeScanPageResult[] = [];
     const pageFailures: RuntimePageFailure[] = [];
-    let blockedReason: string | null = null;
-    let hopGuard = createRedirectHopGuard();
-
-    await context.route("**/*", async (route) => {
-      const request = route.request();
-      try {
-        hopGuard.countHop(request.resourceType());
-      } catch (error) {
-        blockedReason =
-          error instanceof PublicError
-            ? error.message
-            : TOO_MANY_REDIRECTS_MESSAGE;
-        await route.abort("blockedbyclient");
-        return;
-      }
-      const decision = await allowRuntimeNavigation(
-        request.url(),
-        navigationLookupOptions,
-      );
-      if (!decision.ok) {
-        blockedReason = decision.message;
-        await route.abort("blockedbyclient");
-        return;
-      }
-      await route.continue();
-    });
+    const guard = await installNavigationGuard(context, options?.lookup);
 
     try {
       for (const [index, url] of urls.entries()) {
         console.info(
           `[progress] runtime page ${index + 1}/${urls.length} started ${url.replace(/\?[^\s"'<>]*/g, "")}`,
         );
+        const progress = {
+          kind: "page" as const,
+          route: scannedRouteOf(url) ?? "/",
+          index: index + 1,
+          total: urls.length,
+        };
+        notify(options?.onProgress, { ...progress, state: "started" });
         // A page never sinks its siblings; `page` stays null until one exists.
         let page: Page | null = null;
         try {
-          blockedReason = null;
-          hopGuard = createRedirectHopGuard();
+          guard.reset();
           // Re-check near navigation: narrows the rebinding window.
           const precheck = await allowRuntimeNavigation(url, lookupOptions);
           if (!precheck.ok) {
             throw new PublicError(precheck.message);
           }
+          // Read on load, before the audit freezes motion (RGAA 13.8.1).
+          const animationProbeFailures: string[] = [];
+          let animationFindings: RawFinding[] = [];
           page = await context.newPage();
           const currentPage: Page = page;
           try {
             await assertStableRuntimeDns(url, lookupOptions);
-            await gotoForRuntimeAudit(page, url);
+            await gotoForRuntimeAudit(page, url, async (loaded) => {
+              try {
+                const animation = await cssAnimationViolation(loaded);
+                animationFindings = findingsFromCustomViolations(
+                  url,
+                  animation ? [animation] : [],
+                );
+              } catch {
+                animationProbeFailures.push(CSS_ANIMATION_PROBE_ID);
+              }
+            });
           } catch (error) {
-            if (blockedReason) throw new PublicError(blockedReason);
+            const blocked = guard.blockedReason();
+            if (blocked) throw new PublicError(blocked);
             throw error;
           }
-          if (blockedReason) {
-            throw new PublicError(blockedReason);
+          const blocked = guard.blockedReason();
+          if (blocked) {
+            throw new PublicError(blocked);
           }
+          await guard.assertPageAllowed(currentPage.url());
           const axeResults = await timed("axe", () =>
             runAxeOnPage(currentPage),
           );
@@ -168,14 +202,30 @@ function createPlaywrightAxeScanner(options?: {
           const customChecks = await timed("custom", () =>
             runCustomRuntimeChecks(currentPage, url),
           );
-          const customFindings = customChecks.findings;
+          const customFindings = [
+            ...customChecks.findings,
+            ...animationFindings,
+          ];
           const otherStart = Date.now();
           const snapshot = await capturePageSnapshot(currentPage, url);
           const applicabilityObservations =
             await applicabilityObservationsForPage(currentPage, url);
-          const hasDoctype = await currentPage.evaluate(
-            () => document.doctype !== null,
-          );
+          const doctypeFacts = await currentPage.evaluate(() => ({
+            present: document.doctype !== null,
+            name: document.doctype?.name ?? "",
+            publicId: document.doctype?.publicId ?? "",
+            systemId: document.doctype?.systemId ?? "",
+            compatMode: document.compatMode,
+          }));
+          const hasDoctype = doctypeFacts.present;
+          if (!snapshot.sitemapHref) {
+            applicabilityObservations.push({
+              checkId: "sitemap-links",
+              fact: "No link to a sitemap page on the audited route.",
+              url,
+            });
+          }
+          const invalidDoctype = doctypeProblem(doctypeFacts);
           let htmlValidateFindings: RawFinding[] = [];
           let pageHtmlValidateRan = false;
           try {
@@ -194,26 +244,43 @@ function createPlaywrightAxeScanner(options?: {
             );
           }
 
-          let violations = hasDoctype
-            ? [...results.violations]
-            : [
-                ...results.violations,
-                {
-                  id: "html-has-doctype",
-                  impact: "moderate",
-                  description: "The document does not declare a document type.",
-                  help: "Each page must have a doctype so browsers parse it in standards mode.",
-                  nodes: [
-                    {
-                      html: "<html>",
-                      target: ["html"],
-                    },
-                  ],
-                },
-              ];
+          let violations =
+            hasDoctype && invalidDoctype === null
+              ? [...results.violations]
+              : [
+                  ...results.violations,
+                  {
+                    id: "html-has-doctype",
+                    impact: "moderate",
+                    description:
+                      invalidDoctype ??
+                      "The document does not declare a document type.",
+                    help: "Each page must start with a valid doctype, before <html>, so browsers parse it in standards mode.",
+                    nodes: [
+                      {
+                        html: "<html>",
+                        target: ["html"],
+                      },
+                    ],
+                  },
+                ];
 
           const defaultTargetSize = await axeTargetSizeViolations(currentPage);
-          violations = [...violations, ...defaultTargetSize];
+          const axeProbeFailures: string[] = [];
+          let forcedAxe: Awaited<ReturnType<typeof axeForcedRuleResults>> = {
+            violations: [],
+            incomplete: [],
+          };
+          try {
+            forcedAxe = await axeForcedRuleResults(currentPage);
+          } catch {
+            axeProbeFailures.push(FORCED_AXE_PROBE_ID);
+          }
+          violations = [
+            ...violations,
+            ...defaultTargetSize,
+            ...forcedAxe.violations,
+          ];
           violations = await collectViewportAndPointerViolations(
             currentPage,
             violations,
@@ -238,21 +305,31 @@ function createPlaywrightAxeScanner(options?: {
             (Date.now() - otherStart) -
             ((stageMs.conditions ?? 0) - conditionsBefore);
 
-          pages.push({
+          const result: RuntimeScanPageResult = {
             url,
             loadedCleanly: true,
             finalUrl: currentPage.url(),
             violations: [...violations, ...conditionViolations],
-            incomplete: results.incomplete,
+            incomplete: [...results.incomplete, ...forcedAxe.incomplete],
             customFindings: [...customFindings, ...conditionCustomFindings],
             htmlValidateFindings,
             htmlValidateRan: pageHtmlValidateRan,
+            passes: axeResults.passes,
             snapshot,
             applicabilityObservations,
             probeFailures: [
               ...customChecks.probeFailures,
               ...conditionProbeFailures,
+              ...axeProbeFailures,
+              ...animationProbeFailures,
             ],
+          };
+          pages.push(result);
+          notify(options?.onProgress, {
+            ...progress,
+            state: "done",
+            checks: pageCheckOutcomes(result),
+            skippedProbes: result.probeFailures?.length ?? 0,
           });
         } catch (error) {
           // Contained per page: siblings keep their findings. A total outage
@@ -260,6 +337,7 @@ function createPlaywrightAxeScanner(options?: {
           const message =
             error instanceof Error ? error.message : String(error);
           pageFailures.push({ url, error: message });
+          notify(options?.onProgress, { ...progress, state: "failed" });
           console.warn(
             `[warning] runtime page failed, continuing with other pages: ${url.replace(/\?[^\s"'<>]*/g, "")}: ${message.slice(0, 300)}`,
           );
@@ -287,6 +365,7 @@ export interface ScanRuntimeOptions {
   browserConditions?: ReadonlyArray<BrowserCondition>;
   scanner?: RuntimePageScanner;
   lookup?: DnsLookup;
+  onProgress?: ProgressListener;
 }
 
 /** Route path for coverage matching: query and hash dropped (preview tokens). */
@@ -344,6 +423,7 @@ export async function scanRuntime(
     createPlaywrightAxeScanner({
       lookup: options.lookup,
       browserConditions: options.browserConditions,
+      onProgress: options.onProgress,
     });
   try {
     const scanStart = Date.now();
@@ -363,6 +443,7 @@ export async function scanRuntime(
     const siteLevelChecksRan = pages.length >= 2;
     const htmlValidateRan = pages.some((page) => page.htmlValidateRan === true);
     const linkStart = Date.now();
+    notify(options.onProgress, { kind: "site" });
     console.info(
       `[progress] runtime link check started urls=${urls.length} quota=${maxRuntimePages()}`,
     );
@@ -561,6 +642,13 @@ export async function runtimeViolationVerification(
         !runtimePageMatchesAuditedUrl(candidate.finalUrl ?? candidate.url, url),
     )
   ) {
+    return { present: true, conclusive: false };
+  }
+
+  const unmeasured = checkIdsForFailedProbes(
+    pages.flatMap((candidate) => candidate.probeFailures ?? []),
+  );
+  if (unmeasured.has(finding.checkId)) {
     return { present: true, conclusive: false };
   }
 

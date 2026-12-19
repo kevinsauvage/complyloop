@@ -9,7 +9,6 @@ import type { Severity } from "./contract/statuses.ts";
 import { checkIdForJsxA11yRule, jsxA11yEslintRules } from "./jsx-a11y-map.ts";
 import type { ParsedSource } from "./parse.ts";
 import {
-  attributeRemovalSpan,
   getAttribute,
   isPropSpreadingHost,
   type JsxTagNode,
@@ -89,23 +88,6 @@ function insertAttribute(
   };
 }
 
-function removeNamedAttribute(
-  parsed: ParsedSource,
-  node: JsxTagNode,
-  names: readonly string[],
-): ProposedFix | null {
-  for (const name of names) {
-    const attr = getAttribute(node, name);
-    if (!attr) continue;
-    return {
-      kind: "remove_attribute",
-      attribute: attr.name.getText(),
-      span: attributeRemovalSpan(attr, parsed.sourceFile, parsed.text),
-    };
-  }
-  return null;
-}
-
 /**
  * Structured fixes for jsx-a11y findings we can apply the same way as AST
  * checks (insert/remove attribute). Unmapped rules stay without a template.
@@ -129,10 +111,6 @@ function proposedFixForJsxA11y(
     case "html-lang":
       if (getAttribute(node, "lang")) return null;
       return insertAttribute(parsed, node, "lang", "en");
-    case "no-autofocus":
-      return removeNamedAttribute(parsed, node, ["autoFocus", "autofocus"]);
-    case "no-accesskey":
-      return removeNamedAttribute(parsed, node, ["accessKey", "accesskey"]);
     default:
       return null;
   }

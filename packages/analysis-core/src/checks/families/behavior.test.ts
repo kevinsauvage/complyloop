@@ -63,41 +63,6 @@ describe("new-window-onload", () => {
       ),
     ).toHaveLength(0);
   });
-
-  it("warns on target=_blank without a new-window warning", () => {
-    const findings = newWindowOnloadCheck.run(
-      parseSource(
-        "test.tsx",
-        `const A = () => <a href="https://example.com" target="_blank">External site</a>;`,
-      ),
-    );
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.kind).toBe("warning");
-  });
-
-  it("keeps attributes on a multiline target=_blank link snippet", () => {
-    const findings = newWindowOnloadCheck.run(
-      parseSource(
-        "test.tsx",
-        [
-          `const A = () => (`,
-          `  <a`,
-          `    href="https://example.com"`,
-          `    target="_blank"`,
-          `  >`,
-          `    External site`,
-          `  </a>`,
-          `);`,
-        ].join("\n"),
-      ),
-    );
-    expect(findings).toHaveLength(1);
-    const location = findings[0]?.location;
-    expect(location?.kind).toBe("source");
-    if (location?.kind !== "source") return;
-    expect(location.snippet).toContain("<a");
-    expect(location.snippet).toContain('target="_blank"');
-  });
 });
 
 describe("dir-change", () => {
@@ -499,34 +464,12 @@ describe("new-window-onload edge cases", () => {
     expect(findings[0]?.checkId).toBe("new-window-onload");
   });
 
-  it("accepts target=_blank link with aria-describedby", () => {
+  it("does not flag target=_blank links: a click is a user action (RGAA 13.2)", () => {
     expect(
       newWindowOnloadCheck.run(
         parseSource(
           "test.tsx",
-          `const A = () => <a href="https://example.com" target="_blank" aria-describedby="d">External site</a>;`,
-        ),
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("accepts target=_blank link warning about the new window", () => {
-    expect(
-      newWindowOnloadCheck.run(
-        parseSource(
-          "test.tsx",
-          `const A = () => <a href="https://example.com" target="_blank">External site opens in new window</a>;`,
-        ),
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("ignores links without target=_blank", () => {
-    expect(
-      newWindowOnloadCheck.run(
-        parseSource(
-          "test.tsx",
-          `const A = () => <a href="/about">About us</a>;`,
+          `const A = () => <a href="https://example.com" target="_blank">External site</a>;`,
         ),
       ),
     ).toHaveLength(0);

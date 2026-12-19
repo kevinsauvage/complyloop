@@ -1,6 +1,7 @@
 import { axeCorePackageVersion } from "../analyzer-versions.ts";
 import {
   HEURISTIC_RUNTIME_DOWNGRADE,
+  isAdvisoryCheck,
   isHeuristicCheck,
 } from "../check-authority.ts";
 import type { CheckId } from "../check-registry.ts";
@@ -35,6 +36,8 @@ export interface AxeViolationLike {
 }
 
 export interface RuntimeScanPageResult {
+  /** Rules axe ran and passed; counts only, no element data. */
+  passes?: ReadonlyArray<{ id: string; count: number }>;
   url: string;
   violations: AxeViolationLike[];
   /**
@@ -126,7 +129,7 @@ function findingsFromAxeHits(
   for (const violation of hits) {
     const checkId = checkIdForAxeRule(violation.id);
     if (!checkId) continue;
-    const heuristic = isHeuristicCheck(checkId);
+    const heuristic = isHeuristicCheck(checkId) || isAdvisoryCheck(checkId);
     const asReview =
       kind === "warning" || violation.id === "frame-tested" || heuristic;
     for (const node of violation.nodes) {
@@ -214,4 +217,46 @@ export function joinRuntimeUrl(baseUrl: string, route: string): string {
   if (route.startsWith("http://") || route.startsWith("https://")) return route;
   const path = route.startsWith("/") ? route : `/${route}`;
   return `${base}${path}`;
+}
+
+export interface PageCheckOutcome {
+  checkId: string;
+  outcome: "failed" | "review" | "passed";
+  /** Elements reported; for a pass, elements the engine tested. */
+  count: number;
+}
+
+/** One row per check for one page: the worst outcome wins. */
+export function pageCheckOutcomes(
+  page: RuntimeScanPageResult,
+): PageCheckOutcome[] {
+  const checks = new Map<string, PageCheckOutcome>();
+  for (const finding of findingsFromAxePages([page])) {
+    const outcome = finding.kind === "violation" ? "failed" : "review";
+    const seen = checks.get(finding.checkId);
+    if (!seen) {
+      checks.set(finding.checkId, {
+        checkId: finding.checkId,
+        outcome,
+        count: 1,
+      });
+      continue;
+    }
+    seen.count += 1;
+    if (outcome === "failed") seen.outcome = "failed";
+  }
+  const passed = new Map<string, number>();
+  for (const rule of page.passes ?? []) {
+    const checkId = checkIdForAxeRule(rule.id);
+    if (!checkId || checks.has(checkId)) continue;
+    passed.set(checkId, (passed.get(checkId) ?? 0) + rule.count);
+  }
+  return [
+    ...checks.values(),
+    ...[...passed].map(([checkId, count]) => ({
+      checkId,
+      outcome: "passed" as const,
+      count,
+    })),
+  ];
 }

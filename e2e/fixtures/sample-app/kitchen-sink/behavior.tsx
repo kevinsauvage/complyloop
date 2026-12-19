@@ -1,14 +1,21 @@
+import { useEffect } from "react";
+
 /**
  * Deliberate behavior / language / link violations (kitchen-sink fixture).
  * Each block is tagged with the check id it must trigger.
  */
+function PromoWindow() {
+  useEffect(() => {
+    window.open("/promo");
+  }, []);
+  return null;
+}
+
 export function KitchenSinkBehavior() {
   return (
     <div>
       {/* kitchen-sink: new-window-onload */}
-      <a href="https://example.com" target="_blank">
-        External site
-      </a>
+      <PromoWindow />
       {/* kitchen-sink: link-explicit-heuristic */}
       <a href="/report">Click here</a>
       {/* kitchen-sink: status-live */}

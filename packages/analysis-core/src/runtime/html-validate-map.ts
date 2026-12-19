@@ -5,8 +5,8 @@ import type { CheckId } from "../check-registry.ts";
  *
  * html-validate is **narrow by design**: structural evidence for RGAA 8.2 markup
  * validity and RGAA 10.1 presentational markup — not a second accessibility
- * scanner. Duplicate ids, landmarks, labels, ARIA, and broken idrefs stay on
- * axe / AST / custom Playwright checks.
+ * scanner. Duplicate ids (`no-dup-id`, RGAA 8.2.1) are the one exception; landmarks,
+ * labels, ARIA, and broken idrefs stay on axe / AST / custom Playwright checks.
  *
  * Every rule must map to a check id a catalog control owns; an unmapped rule is
  * never emitted (there is no "advisory" tier — a finding with no control is
@@ -23,6 +23,7 @@ const HTML_VALIDATE_TO_CHECK: Record<string, CheckId> = {
   "close-order": "markup-nesting",
   "no-implicit-close": "markup-nesting",
   "no-dup-attr": "markup-nesting",
+  "no-dup-id": "duplicate-id",
   "no-deprecated-attr": "css-for-presentation",
   deprecated: "css-for-presentation",
 };

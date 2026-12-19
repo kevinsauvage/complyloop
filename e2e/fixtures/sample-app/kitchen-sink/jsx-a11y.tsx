@@ -32,16 +32,10 @@ export function KitchenSinkJsxA11y() {
       </html>
       {/* kitchen-sink: iframe-title */}
       <iframe src="/embed.html" />
-      {/* kitchen-sink: no-accesskey */}
-      <button type="button" accessKey="s">
-        Save
-      </button>
       {/* kitchen-sink: aria-hidden-focusable */}
       <button type="button" aria-hidden="true">
         Hidden action
       </button>
-      {/* kitchen-sink: no-autofocus */}
-      <input autoFocus aria-label="Search" />
       {/* kitchen-sink: noninteractive-tabindex */}
       <div tabIndex={0}>Focusable div</div>
       {/* kitchen-sink: redundant-role */}

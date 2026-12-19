@@ -20,6 +20,7 @@ export const ASSESSMENT_JOB_TRIGGERS = [
   "manual",
   "webhook",
   "verify_remediation",
+  "review_requirement",
 ] as const;
 
 export type AssessmentJobTrigger = (typeof ASSESSMENT_JOB_TRIGGERS)[number];

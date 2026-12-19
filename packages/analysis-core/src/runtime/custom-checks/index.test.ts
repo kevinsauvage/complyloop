@@ -28,6 +28,9 @@ const mocks = vi.hoisted(() => ({
   mediaIdentificationViolation: vi.fn<() => Promise<CustomViolation | null>>(),
   supplementaryContentKeyboardViolation:
     vi.fn<() => Promise<CustomViolation | null>>(),
+  dirValueViolations: vi.fn<() => Promise<CustomViolation[]>>(),
+  tableHeaderOrientationViolation:
+    vi.fn<() => Promise<CustomViolation | null>>(),
   focusCustomViolations: vi.fn<() => Promise<CustomViolation[]>>(),
   dialogFocusViolations: vi.fn<() => Promise<CustomViolation[]>>(),
   widgetKeyboardViolations: vi.fn<() => Promise<CustomViolation[]>>(),
@@ -36,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   hoverContentViolation: vi.fn<() => Promise<CustomViolation | null>>(),
   reducedMotionViolation: vi.fn<() => Promise<CustomViolation | null>>(),
   reflowViolation: vi.fn<() => Promise<CustomViolation | null>>(),
+  verticalReflowViolation: vi.fn<() => Promise<CustomViolation | null>>(),
   targetSizeEnhancedViolation: vi.fn<() => Promise<CustomViolation | null>>(),
 }));
 
@@ -88,8 +92,21 @@ vi.mock("./live-region-updates.js", () => ({
 vi.mock("./hover-content.js", () => ({
   hoverContentViolation: mocks.hoverContentViolation,
 }));
+vi.mock("./review-probes.js", () => ({
+  REVIEW_MEASUREMENT_PROBES: [],
+  REVIEW_VIEWPORT_PROBES: [],
+}));
+vi.mock("./dir-value.js", () => ({
+  dirValueViolations: mocks.dirValueViolations,
+}));
+vi.mock("./table-header-orientation.js", () => ({
+  tableHeaderOrientationViolation: mocks.tableHeaderOrientationViolation,
+}));
 vi.mock("./reduced-motion.js", () => ({
   reducedMotionViolation: mocks.reducedMotionViolation,
+}));
+vi.mock("./vertical-reflow.js", () => ({
+  verticalReflowViolation: mocks.verticalReflowViolation,
 }));
 vi.mock("./reflow.js", () => ({
   reflowViolation: mocks.reflowViolation,
@@ -133,6 +150,9 @@ describe("runCustomRuntimeChecks", () => {
     mocks.reducedMotionViolation.mockResolvedValue(null);
     mocks.reflowViolation.mockResolvedValue(violation("reflow"));
     mocks.targetSizeEnhancedViolation.mockResolvedValue(null);
+    mocks.dirValueViolations.mockResolvedValue([]);
+    mocks.verticalReflowViolation.mockResolvedValue(null);
+    mocks.tableHeaderOrientationViolation.mockResolvedValue(null);
 
     const results = await runCustomRuntimeChecks(page, "https://app.example/");
 

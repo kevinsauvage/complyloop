@@ -167,6 +167,7 @@ describe("RGAA 4.1.2 catalog coverage", () => {
       ...CUSTOM_PROBE_CHECK_IDS,
       ...htmlValidateMappedCheckIds(),
       "broken-link",
+      "sitemap-links",
     ]);
     const unbound = rgaaControls
       .map((control) => control.checkId)

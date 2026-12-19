@@ -36,7 +36,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "select-name": "input-label",
   "form-field-multiple-labels": "input-label",
   "label-content-name-mismatch": "label-in-name",
-  "label-title-only": "input-label",
 
   "frame-title": "iframe-title",
   "frame-title-unique": "iframe-title",
@@ -72,7 +71,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "document-title": "document-title",
   bypass: "bypass",
   "skip-link": "bypass",
-  accesskeys: "no-accesskey",
   "landmark-one-main": "landmark-one-main",
   "landmark-main-is-top-level": "landmark-one-main",
   "landmark-banner-is-top-level": "landmark-one-main",
@@ -100,7 +98,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "table-duplicate-name": "table-caption",
   "scope-attr-valid": "table-headers",
   region: "content-region",
-  "aria-roledescription": "aria-roledescription",
   "presentation-role-conflict": "presentation-role",
   "meta-refresh": "no-auto-refresh",
   "meta-refresh-no-exceptions": "no-auto-refresh",
@@ -108,7 +105,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "landmark-unique": "landmark-unique",
 
   "video-caption": "video-caption",
-  "audio-caption": "audio-caption",
   blink: "no-blink-marquee",
   marquee: "no-blink-marquee",
   "avoid-inline-spacing": "text-spacing",
@@ -119,10 +115,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "frame-focusable-content": "frame-keyboard",
   "p-as-heading": "p-as-heading",
   "html-has-doctype": "doctype",
-
-  "focus-order-semantics": "focus-order-logical",
-  "identical-links-same-purpose": "identical-links-purpose",
-  "hidden-content": "hidden-content",
 };
 
 /**
@@ -133,6 +125,16 @@ export const REJECTED_AXE_RULES: ReadonlySet<string> = new Set([
   "aria-text",
   "aria-treeitem-name",
   "landmark-complementary-is-top-level",
+  // RGAA 11.1.1 accepts a title as the field label.
+  "label-title-only",
+  // Deprecated, AAA, or review-only in axe 4.14; the requirements are manual.
+  "aria-roledescription",
+  "audio-caption",
+  "focus-order-semantics",
+  "identical-links-same-purpose",
+  "hidden-content",
+  // An accesskey needs a modifier key, so it is not a WCAG 2.1.4 single-key shortcut.
+  "accesskeys",
 ]);
 
 export function checkIdForAxeRule(axeRuleId: string): CheckId | undefined {

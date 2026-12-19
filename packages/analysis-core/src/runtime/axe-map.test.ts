@@ -18,8 +18,8 @@ describe("axe-map", () => {
     expect(checkIdForAxeRule("aria-dialog-name")).toBe("dialog-name");
     expect(checkIdForAxeRule("table-fake-caption")).toBe("table-caption");
     expect(checkIdForAxeRule("server-side-image-map")).toBe("img-alt");
-    expect(checkIdForAxeRule("accesskeys")).toBe("no-accesskey");
-    expect(checkIdForAxeRule("label-title-only")).toBe("input-label");
+    expect(checkIdForAxeRule("accesskeys")).toBeUndefined();
+    expect(checkIdForAxeRule("label-title-only")).toBeUndefined();
     expect(checkIdForAxeRule("landmark-banner-is-top-level")).toBe(
       "landmark-one-main",
     );
@@ -40,10 +40,7 @@ describe("axe-map", () => {
       "color-contrast-enhanced",
     );
     expect(checkIdForAxeRule("table-duplicate-name")).toBe("table-caption");
-    expect(checkIdForAxeRule("identical-links-same-purpose")).toBe(
-      "identical-links-purpose",
-    );
-    expect(checkIdForAxeRule("hidden-content")).toBe("hidden-content");
+    expect(checkIdForAxeRule("hidden-content")).toBeUndefined();
     expect(checkIdForAxeRule("image-redundant-alt")).toBe("img-alt");
     expect(checkIdForAxeRule("aria-allowed-role")).toBe("aria-role");
     expect(checkIdForAxeRule("frame-tested")).toBe("frame-keyboard");

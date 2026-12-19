@@ -51,9 +51,9 @@ describe("framework presets and catalog", () => {
     expect(wcagFull).toContain("ctl-target-size-enhanced");
     expect(FRAMEWORK_PRESETS.map((preset) => preset.id)).toEqual([
       "preset-rgaa-full",
-      "preset-wcag-full",
       "preset-wcag-aa",
-      "preset-wcag-aaa",
+      "preset-rgaa-wcag-aa",
+      "preset-wcag-full",
     ]);
   });
 
@@ -77,7 +77,7 @@ describe("framework presets and catalog", () => {
 
   it("validates preset ids", () => {
     expect(isValidPresetId("preset-rgaa-full")).toBe(true);
-    expect(isValidPresetId("preset-wcag-aaa")).toBe(true);
+    expect(isValidPresetId("preset-wcag-aa")).toBe(true);
     expect(isValidPresetId("preset-gone")).toBe(false);
     expect(isValidPresetId("")).toBe(false);
   });

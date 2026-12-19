@@ -82,6 +82,8 @@ export interface CheckAuditInput {
   applicabilityFacts?: ReadonlyMap<string, string>;
   /** Number of source files scanned during AST analysis. */
   filesScanned?: number;
+  /** Check ids whose runtime probe crashed or timed out on an audited page. */
+  failedCheckIds?: ReadonlySet<string>;
 }
 
 /**
@@ -105,6 +107,8 @@ export function deriveStatusForCheck(
       htmlValidateRan: audit?.htmlValidateRan,
       applicabilityConfirmed:
         checkId !== null && Boolean(audit?.applicabilityFacts?.has(checkId)),
+      probeFailed:
+        checkId !== null && Boolean(audit?.failedCheckIds?.has(checkId)),
       filesScanned: audit?.filesScanned,
     },
   });

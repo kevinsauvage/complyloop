@@ -22,6 +22,8 @@ export function KitchenSinkMedia() {
       {/* kitchen-sink: media-keyboard-static */}
       <object data="/chart.svg" type="image/svg+xml" />
       {/* kitchen-sink: nontemporal-media-alt */}
+      <object data="/guide.pdf" />
+      {/* kitchen-sink: embed-canvas-alt */}
       <canvas />
       {/* kitchen-sink: image-detailed-description */}
       <img src="/sales-chart.png" alt="Sales" />

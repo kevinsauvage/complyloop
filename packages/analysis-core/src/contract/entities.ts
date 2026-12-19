@@ -209,6 +209,7 @@ export const EVIDENCE_KINDS = [
   "requirement_exception_cleared",
   "requirement_human_passed",
   "requirement_human_pass_cleared",
+  "requirement_ai_review",
   "requirements_imported",
   "pull_request_prepared",
   "monitoring_changes_detected",

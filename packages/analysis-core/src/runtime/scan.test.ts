@@ -344,6 +344,27 @@ describe("runtimeViolationVerification", () => {
     ).resolves.toEqual({ present: true, conclusive: false });
   });
 
+  it("is inconclusive when the probe for the check failed on the page", async () => {
+    const scanner: RuntimePageScanner = async () => ({
+      pages: [
+        {
+          url: "https://8.8.8.8/checkout",
+          violations: [],
+          customFindings: [],
+          loadedCleanly: true,
+          probeFailures: ["non-text-contrast"],
+        },
+      ],
+      pageFailures: [],
+    });
+    await expect(
+      runtimeViolationVerification(
+        { ...domFinding, checkId: "non-text-contrast" as const },
+        scanner,
+      ),
+    ).resolves.toEqual({ present: true, conclusive: false });
+  });
+
   it("returns false when the violating node is gone from a cleanly loaded page", async () => {
     await expect(
       runtimeViolationVerification(domFinding, async () => ({

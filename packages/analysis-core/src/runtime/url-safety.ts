@@ -17,6 +17,9 @@ import {
 
 import { PublicError, publicMessage } from "../contract/public-error.ts";
 
+export const UNRESOLVED_RUNTIME_URL_MESSAGE =
+  "Runtime audit URL could not be resolved.";
+
 export const UNSAFE_RUNTIME_URL_MESSAGE =
   "Runtime audit URL cannot target localhost, private, or metadata hosts.";
 
@@ -139,10 +142,10 @@ async function resolveSafeRuntimeUrl(
   try {
     records = await lookup(hostname);
   } catch {
-    throw new PublicError("Runtime audit URL could not be resolved.");
+    throw new PublicError(UNRESOLVED_RUNTIME_URL_MESSAGE);
   }
   if (records.length === 0) {
-    throw new PublicError("Runtime audit URL could not be resolved.");
+    throw new PublicError(UNRESOLVED_RUNTIME_URL_MESSAGE);
   }
   try {
     validateResolvedAddresses(parsed.href, hostname, records);

@@ -185,6 +185,17 @@ export async function focusCustomViolations(
     });
   }
 
+  if (collected.removed.length > 0) {
+    violations.push({
+      id: "focus-removed",
+      impact: "serious",
+      description:
+        "A script took focus away from an element as soon as it received it.",
+      help: "Do not remove focus from a focused element; focus must stay where the user put it (RGAA 7.3.2).",
+      nodes: collected.removed,
+    });
+  }
+
   if (collected.truncated) {
     violations.push(...focusWalkAdvisories(collected.truncated));
   }
@@ -279,6 +290,7 @@ async function collectFocusWalkViolations(
   visible: CustomViolationNode[];
   trap: CustomViolationNode | null;
   obscured: CustomViolationNode[];
+  removed: CustomViolationNode[];
   /** Set when the tab order is longer than the walk budget. */
   truncated: { walkedStops: number; focusableCount: number } | null;
 }> {
@@ -295,6 +307,46 @@ async function collectFocusWalkViolations(
   await page.evaluate(() => {
     const el = document.activeElement;
     if (el instanceof HTMLElement) el.blur();
+  });
+
+  await page.evaluate(() => {
+    const lost: Element[] = [];
+    (window as unknown as { __focusLost: Element[] }).__focusLost = lost;
+    let inputs = 0;
+    let focused: { el: Element; inputs: number } | null = null;
+    for (const type of ["keydown", "pointerdown"]) {
+      document.addEventListener(type, () => (inputs += 1), true);
+    }
+    document.addEventListener(
+      "focus",
+      (event) => {
+        if (event.target instanceof HTMLElement) {
+          focused = { el: event.target, inputs };
+        }
+      },
+      true,
+    );
+    // A blur with no key or pointer input since the focus is a script's doing.
+    document.addEventListener(
+      "blur",
+      (event) => {
+        if (focused?.el === event.target && focused.inputs === inputs) {
+          if (event.target instanceof Element && event.target.isConnected) {
+            lost.push(event.target);
+          }
+        }
+      },
+      true,
+    );
+  });
+
+  // A smooth scroll leaves a focused control mid-animation under a fixed bar
+  // that it ends up clear of.
+  const previousScrollBehavior = await page.evaluate(() => {
+    const root = document.documentElement;
+    const previous = root.style.getPropertyValue("scroll-behavior");
+    root.style.setProperty("scroll-behavior", "auto", "important");
+    return previous;
   });
 
   const unfocusedSnapshots = await page.evaluate(
@@ -317,137 +369,159 @@ async function collectFocusWalkViolations(
   // never inspected. Short pages stop once they have cycled, but never before
   // the 12-stop tail the trap detector needs.
   const maxStops = Math.min(maxTabStops, Math.max(focusableCount + 2, 14));
-  for (let stop = 0; stop < maxStops; stop++) {
-    await page.keyboard.press("Tab");
-    const result: FocusStopResult = await pageEvaluateWithHitCapture(
-      page,
-      (captureHit, { snapshotSrc, indicatorSrc, selector, unfocused }) => {
-        const snapshot = new Function(
-          `return (${snapshotSrc})`,
-        )() as typeof snapshotFocusStyles;
-        const indicatorVisible = new Function(
-          `return (${indicatorSrc})`,
-        )() as typeof hasVisibleFocusIndicator;
+  try {
+    for (let stop = 0; stop < maxStops; stop++) {
+      await page.keyboard.press("Tab");
+      const result: FocusStopResult = await pageEvaluateWithHitCapture(
+        page,
+        (captureHit, { snapshotSrc, indicatorSrc, selector, unfocused }) => {
+          const snapshot = new Function(
+            `return (${snapshotSrc})`,
+          )() as typeof snapshotFocusStyles;
+          const indicatorVisible = new Function(
+            `return (${indicatorSrc})`,
+          )() as typeof hasVisibleFocusIndicator;
 
-        function sequenceKey(): string {
-          const active = document.activeElement;
-          if (!active || active === document.body) return "body";
-          if (
-            active.closest('[aria-modal="true"]') !== null ||
-            active.closest("dialog[open]") !== null
-          ) {
-            return "modal";
+          function sequenceKey(): string {
+            const active = document.activeElement;
+            if (!active || active === document.body) return "body";
+            if (
+              active.closest('[aria-modal="true"]') !== null ||
+              active.closest("dialog[open]") !== null
+            ) {
+              return "modal";
+            }
+            // Identity is the element's position in the tab order. Keying on
+            // tag + class collapsed sibling links that share a class (a footer
+            // of `a.link-underline`) into one "element", which made a plain
+            // walk through them look like focus cycling between two targets.
+            const position = Array.from(
+              document.querySelectorAll(selector),
+            ).indexOf(active);
+            if (position >= 0) return `#${position}`;
+            const html = active as HTMLElement;
+            return `${html.tagName.toLowerCase()}:${html.id}:${html.className}`;
           }
-          // Identity is the element's position in the tab order. Keying on
-          // tag + class collapsed sibling links that share a class (a footer
-          // of `a.link-underline`) into one "element", which made a plain
-          // walk through them look like focus cycling between two targets.
-          const position = Array.from(
-            document.querySelectorAll(selector),
-          ).indexOf(active);
-          if (position >= 0) return `#${position}`;
-          const html = active as HTMLElement;
-          return `${html.tagName.toLowerCase()}:${html.id}:${html.className}`;
-        }
 
-        function pointObscured(target: Element, x: number, y: number): boolean {
-          const top = document.elementFromPoint(x, y);
-          if (!top) return false;
-          return (
-            top !== target && !target.contains(top) && !top.contains(target)
-          );
-        }
+          function pointObscured(
+            target: Element,
+            x: number,
+            y: number,
+          ): boolean {
+            const top = document.elementFromPoint(x, y);
+            if (!top) return false;
+            return (
+              top !== target && !target.contains(top) && !top.contains(target)
+            );
+          }
 
-        // WCAG 2.4.11 fails only when the focused control is *entirely*
-        // hidden, so every sample point (corners + centre) must be covered.
-        // A sticky bar overlapping one edge of a button is not a failure.
-        function fullyObscuredAt(
-          target: Element,
-        ): { x: number; y: number; corner: string } | undefined {
-          const rect = target.getBoundingClientRect();
-          if (rect.width === 0 || rect.height === 0) return undefined;
-          const points = [
-            { corner: "top-left", x: rect.left + 1, y: rect.top + 1 },
-            { corner: "top-right", x: rect.right - 1, y: rect.top + 1 },
-            { corner: "bottom-left", x: rect.left + 1, y: rect.bottom - 1 },
-            { corner: "bottom-right", x: rect.right - 1, y: rect.bottom - 1 },
-            {
-              corner: "center",
-              x: rect.left + rect.width / 2,
-              y: rect.top + rect.height / 2,
-            },
-          ];
-          if (!points.every((point) => pointObscured(target, point.x, point.y)))
-            return undefined;
-          return points[points.length - 1];
-        }
+          // WCAG 2.4.11 fails only when the focused control is *entirely*
+          // hidden, so every sample point (corners + centre) must be covered.
+          // A sticky bar overlapping one edge of a button is not a failure.
+          function fullyObscuredAt(
+            target: Element,
+          ): { x: number; y: number; corner: string } | undefined {
+            const rect = target.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return undefined;
+            const points = [
+              { corner: "top-left", x: rect.left + 1, y: rect.top + 1 },
+              { corner: "top-right", x: rect.right - 1, y: rect.top + 1 },
+              { corner: "bottom-left", x: rect.left + 1, y: rect.bottom - 1 },
+              { corner: "bottom-right", x: rect.right - 1, y: rect.bottom - 1 },
+              {
+                corner: "center",
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              },
+            ];
+            if (
+              !points.every((point) => pointObscured(target, point.x, point.y))
+            )
+              return undefined;
+            return points[points.length - 1];
+          }
 
-        const key = sequenceKey();
-        const none = {
-          sequenceKey: key,
-          visible: null,
-          obscured: null,
-        };
+          const key = sequenceKey();
+          const none = {
+            sequenceKey: key,
+            visible: null,
+            obscured: null,
+          };
 
-        const el = document.activeElement;
-        if (
-          !el ||
-          el === document.body ||
-          el === document.documentElement ||
-          !(el instanceof HTMLElement)
-        ) {
-          return none;
-        }
-        if (!el.matches(":focus-visible")) return none;
+          const el = document.activeElement;
+          if (
+            !el ||
+            el === document.body ||
+            el === document.documentElement ||
+            !(el instanceof HTMLElement)
+          ) {
+            return none;
+          }
+          if (!el.matches(":focus-visible")) return none;
 
-        // A focus ring that fades in (`transition-all duration-200`) has not
-        // started when the key press returns: settle the element's own
-        // transitions so the focused style is what a user sees, not frame zero.
-        for (const animation of el.getAnimations()) {
-          if (animation instanceof CSSTransition) {
-            try {
-              animation.finish();
-            } catch {
-              // Not finishable (zero-length or already idle): nothing to settle.
+          // A focus ring that fades in (`transition-all duration-200`) has not
+          // started when the key press returns: settle the element's own
+          // transitions so the focused style is what a user sees, not frame zero.
+          for (const animation of el.getAnimations()) {
+            if (animation instanceof CSSTransition) {
+              try {
+                animation.finish();
+              } catch {
+                // Not finishable (zero-length or already idle): nothing to settle.
+              }
             }
           }
-        }
 
-        let visibleHit: FocusStopHit | null = null;
-        const focusables = Array.from(document.querySelectorAll(selector));
-        const rest = unfocused[focusables.indexOf(el)];
-        if (rest) {
-          const focused = snapshot(getComputedStyle(el));
-          if (!indicatorVisible(focused, rest)) {
-            const capture = captureHit(el);
-            visibleHit = { key: capture.selector, capture };
+          let visibleHit: FocusStopHit | null = null;
+          const focusables = Array.from(document.querySelectorAll(selector));
+          const rest = unfocused[focusables.indexOf(el)];
+          if (rest) {
+            const focused = snapshot(getComputedStyle(el));
+            if (!indicatorVisible(focused, rest)) {
+              const capture = captureHit(el);
+              visibleHit = { key: capture.selector, capture };
+            }
           }
-        }
 
-        let obscuredHit: FocusStopHit | null = null;
-        const obscuredAt = fullyObscuredAt(el);
-        if (obscuredAt) {
-          const capture = captureHit(el, { obscuredAt });
-          obscuredHit = { key: capture.selector, capture };
-        }
+          let obscuredHit: FocusStopHit | null = null;
+          const obscuredAt = fullyObscuredAt(el);
+          if (obscuredAt) {
+            const capture = captureHit(el, { obscuredAt });
+            obscuredHit = { key: capture.selector, capture };
+          }
 
-        return {
-          sequenceKey: key,
-          visible: visibleHit,
-          obscured: obscuredHit,
-        };
-      },
-      {
-        snapshotSrc: SNAPSHOT_FOCUS_STYLES_SOURCE,
-        indicatorSrc: HAS_VISIBLE_FOCUS_INDICATOR_SOURCE,
-        selector: FOCUSABLE_SELECTOR,
-        unfocused: unfocusedSnapshots,
-      },
-    );
-    sequence.push(result.sequenceKey);
-    takeFocusHit(result.visible, seenVisible, visible);
-    takeFocusHit(result.obscured, seenObscured, obscured);
+          return {
+            sequenceKey: key,
+            visible: visibleHit,
+            obscured: obscuredHit,
+          };
+        },
+        {
+          snapshotSrc: SNAPSHOT_FOCUS_STYLES_SOURCE,
+          indicatorSrc: HAS_VISIBLE_FOCUS_INDICATOR_SOURCE,
+          selector: FOCUSABLE_SELECTOR,
+          unfocused: unfocusedSnapshots,
+        },
+      );
+      sequence.push(result.sequenceKey);
+      takeFocusHit(result.visible, seenVisible, visible);
+      takeFocusHit(result.obscured, seenObscured, obscured);
+    }
+  } finally {
+    await page.evaluate((previous) => {
+      const root = document.documentElement;
+      if (previous) root.style.setProperty("scroll-behavior", previous);
+      else root.style.removeProperty("scroll-behavior");
+    }, previousScrollBehavior);
   }
+
+  const removed = (
+    await pageEvaluateWithHitCapture(page, (captureHit) => {
+      const lost = (window as unknown as { __focusLost?: Element[] })
+        .__focusLost;
+      return [...new Set(lost ?? [])].slice(0, 5).map((el) => captureHit(el));
+    })
+  ).map(toViolationNode);
 
   let trap: CustomViolationNode | null = null;
   if (focusableCount >= 3 && isSuspectedKeyboardTrap(sequence)) {
@@ -473,6 +547,7 @@ async function collectFocusWalkViolations(
     visible,
     trap,
     obscured,
+    removed,
     // `focusableCount + 2` would need more stops than the budget allows: part
     // of the tab order was never rendered or inspected.
     truncated:

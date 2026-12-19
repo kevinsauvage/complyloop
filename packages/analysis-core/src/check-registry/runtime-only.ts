@@ -72,18 +72,20 @@ export const RUNTIME_ONLY_CHECKS = [
   {
     id: "table-headers",
     authority: "runtime_only",
-    analyzers: ["axe"],
+    analyzers: ["axe", "playwright-custom"],
     catalogControlId: "ctl-table-headers",
   },
   {
     id: "page-heading",
     authority: "runtime_only",
+    advisory: true,
     analyzers: ["axe"],
     catalogControlId: "ctl-page-heading",
   },
   {
     id: "content-region",
     authority: "runtime_only",
+    advisory: true,
     analyzers: ["axe"],
     catalogControlId: "ctl-content-region",
   },
@@ -98,12 +100,6 @@ export const RUNTIME_ONLY_CHECKS = [
     authority: "runtime_only",
     analyzers: ["axe"],
     catalogControlId: "ctl-lang-parts",
-  },
-  {
-    id: "aria-roledescription",
-    authority: "runtime_only",
-    analyzers: ["axe"],
-    catalogControlId: "ctl-aria-roledescription",
   },
   {
     id: "presentation-role",
@@ -137,13 +133,6 @@ export const RUNTIME_ONLY_CHECKS = [
     catalogControlId: "ctl-video-caption",
   },
   {
-    id: "audio-caption",
-    authority: "runtime_only",
-    packageTwinSource: true,
-    analyzers: ["ast", "axe"],
-    catalogControlId: "ctl-audio-caption",
-  },
-  {
     id: "use-of-color",
     authority: "runtime_only",
     analyzers: ["axe"],
@@ -160,6 +149,26 @@ export const RUNTIME_ONLY_CHECKS = [
     authority: "runtime_only",
     analyzers: ["axe"],
     catalogControlId: "ctl-doctype",
+  },
+  {
+    id: "vertical-reflow",
+    authority: "runtime_only",
+    advisory: true,
+    analyzers: ["playwright-custom"],
+    catalogControlId: "ctl-vertical-reflow",
+  },
+  {
+    id: "dir-value",
+    authority: "runtime_only",
+    analyzers: ["playwright-custom"],
+    catalogControlId: "ctl-dir-value",
+  },
+  {
+    id: "focus-removed",
+    authority: "runtime_only",
+    advisory: true,
+    analyzers: ["playwright-custom"],
+    catalogControlId: "ctl-focus-removed",
   },
   {
     id: "focus-visible",
@@ -206,24 +215,6 @@ export const RUNTIME_ONLY_CHECKS = [
     catalogControlId: "ctl-html-lang-valid",
   },
   {
-    id: "focus-order-logical",
-    authority: "runtime_only",
-    analyzers: ["axe"],
-    catalogControlId: "ctl-focus-order-logical",
-  },
-  {
-    id: "identical-links-purpose",
-    authority: "runtime_only",
-    analyzers: ["axe"],
-    catalogControlId: "ctl-identical-links-purpose",
-  },
-  {
-    id: "hidden-content",
-    authority: "runtime_only",
-    analyzers: ["axe"],
-    catalogControlId: "ctl-hidden-content-ignored",
-  },
-  {
     id: "css-for-presentation",
     authority: "runtime_only",
     htmlValidateOwned: true,
@@ -255,6 +246,12 @@ export const RUNTIME_ONLY_CHECKS = [
     htmlValidateOwned: true,
     analyzers: ["html-validate"],
     catalogControlId: "ctl-markup-validity",
+  },
+  {
+    id: "sitemap-links",
+    authority: "runtime_only",
+    analyzers: ["linkinator"],
+    catalogControlId: "ctl-sitemap-links",
   },
   {
     id: "broken-link",

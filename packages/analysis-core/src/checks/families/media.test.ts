@@ -7,6 +7,7 @@ import {
   audioDescriptionTrackCheck,
   autoplayMediaCheck,
   captionsLiveCheck,
+  embedCanvasAltCheck,
   imageDetailedDescriptionCheck,
   mediaControlsPresentCheck,
   mediaKeyboardStaticCheck,
@@ -393,21 +394,21 @@ describe("media-keyboard-static", () => {
 });
 
 describe("nontemporal-media-alt", () => {
-  it("flags object, embed, and canvas without alternatives", () => {
+  it("flags object and embed without alternatives", () => {
     const findings = nontemporalMediaAltCheck.run(
       parseSource(
         "test.tsx",
-        `const A = () => (<><object data="/doc.pdf" /><embed src="/doc.pdf" /><canvas /></>);`,
+        `const A = () => (<><object data="/doc.pdf" /><embed src="/doc.pdf" /></>);`,
       ),
     );
 
-    expect(findings).toHaveLength(3);
+    expect(findings).toHaveLength(2);
     expect(findings.every((finding) => finding.kind === "violation")).toBe(
       true,
     );
   });
 
-  it("accepts aria name, title, and canvas fallback text", () => {
+  it("accepts aria name and title", () => {
     expect(
       nontemporalMediaAltCheck.run(
         parseSource(
@@ -416,7 +417,6 @@ describe("nontemporal-media-alt", () => {
             <>
               <object data="/doc.pdf" title="Brochure PDF" />
               <embed src="/doc.pdf" aria-label="Brochure PDF" />
-              <canvas>Text fallback for chart</canvas>
             </>
           );`,
         ),
@@ -481,13 +481,47 @@ describe("nontemporal-media-alt", () => {
             <>
               <object data="/chart.svg" />
               <a href="/chart.txt" aria-label="Text version" />
-              <canvas />
               <button aria-labelledby="ref" aria-label="Open summary" />
             </>
           );`,
         ),
       ),
     ).toHaveLength(0);
+  });
+});
+
+describe("embed-canvas-alt", () => {
+  const runEmbed = (code: string) =>
+    embedCanvasAltCheck.run(parseSource("test.tsx", code));
+
+  it("flags a bare canvas and a bare image embed", () => {
+    expect(
+      runEmbed(
+        `const A = () => (<><canvas /><embed type="image/png" src="/a.png" /></>);`,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("accepts named, decorative, fallback and adjacent-link versions", () => {
+    expect(
+      runEmbed(`const A = () => (
+        <>
+          <canvas role="img" aria-label="Sales chart" />
+          <canvas aria-hidden="true" />
+          <canvas>Fallback text</canvas>
+          <canvas />
+          <a href="/data">Data table</a>
+          <embed type="image/png" src="/a.png" aria-hidden="true" />
+          <embed type="image/png" src="/a.png" role="img" aria-label="Logo" />
+        </>
+      );`),
+    ).toHaveLength(0);
+  });
+
+  it("ignores non-image embeds", () => {
+    expect(runEmbed(`const A = () => <embed src="/doc.pdf" />;`)).toHaveLength(
+      0,
+    );
   });
 });
 

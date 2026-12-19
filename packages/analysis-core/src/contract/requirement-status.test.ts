@@ -365,6 +365,36 @@ describe("deriveRequirementStatus", () => {
     ).toBe("passed");
   });
 
+  it("never passes a check whose probe failed", () => {
+    for (const authority of [
+      "runtime_only",
+      "standard",
+      "site_level",
+    ] as const) {
+      expect(
+        deriveRequirementStatus({
+          authority,
+          audit: {
+            runtimeRan: true,
+            siteLevelChecksRan: true,
+            filesScanned: 2,
+            probeFailed: true,
+          },
+        }),
+      ).toBe("unable_to_verify");
+    }
+  });
+
+  it("still fails on findings when the probe failed", () => {
+    expect(
+      deriveRequirementStatus({
+        authority: "runtime_only",
+        openFindings: [{ kind: "violation" }],
+        audit: { runtimeRan: true, probeFailed: true },
+      }),
+    ).toBe("failed");
+  });
+
   it("throws on an unrecognized authority", () => {
     expect(() =>
       deriveRequirementStatus({ authority: "bogus" as never }),

@@ -8,6 +8,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  HEURISTIC_RUNTIME_DOWNGRADE,
+  isAdvisoryCheck,
+  isHeuristicCheck,
+} from "./check-authority.ts";
 import { allChecks } from "./checks/registry.ts";
 import { lintJsxA11y } from "./jsx-a11y-scan.ts";
 import { parseSource } from "./parse.ts";
@@ -46,7 +51,22 @@ export function scanFile(rootPath: string, filePath: string): RawFinding[] {
   return [
     ...allChecks.flatMap((check) => check.run(parsed)),
     ...lintJsxA11y(parsed),
-  ];
+  ].map(downgradeInferredFinding);
+}
+
+/** Inference never asserts a violation: a person confirms (same rule as the runtime adapters). */
+export function downgradeInferredFinding(finding: RawFinding): RawFinding {
+  if (
+    finding.kind !== "violation" ||
+    !(isHeuristicCheck(finding.checkId) || isAdvisoryCheck(finding.checkId))
+  ) {
+    return finding;
+  }
+  return {
+    ...finding,
+    kind: HEURISTIC_RUNTIME_DOWNGRADE.kind,
+    severity: HEURISTIC_RUNTIME_DOWNGRADE.severity,
+  };
 }
 
 export function scanProject(rootPath: string): ScanResult {

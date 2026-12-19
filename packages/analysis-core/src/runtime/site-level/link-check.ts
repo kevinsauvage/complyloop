@@ -129,6 +129,42 @@ function fragmentFindingsFromSnapshots(
   return findings;
 }
 
+/** Same-origin sitemap pages the audited routes link to (RGAA 12.3). */
+export function sitemapPageUrls(
+  snapshots: ReadonlyArray<RuntimePageSnapshot>,
+): string[] {
+  const urls = new Set<string>();
+  for (const snapshot of snapshots) {
+    if (!snapshot.sitemapHref) continue;
+    try {
+      const base = new URL(snapshot.url);
+      const resolved = new URL(snapshot.sitemapHref, base);
+      if (resolved.origin !== base.origin) continue;
+      resolved.hash = "";
+      urls.add(resolved.href);
+    } catch {
+      continue;
+    }
+  }
+  return [...urls];
+}
+
+/** RGAA 12.3.2: a broken link found on a sitemap page is also a sitemap finding. */
+export function sitemapLinkFindings(
+  linkFindings: ReadonlyArray<RawFinding>,
+  sitemapUrls: ReadonlyArray<string>,
+): RawFinding[] {
+  const sitemaps = new Set(sitemapUrls);
+  return linkFindings
+    .filter(
+      (finding) =>
+        finding.checkId === "broken-link" &&
+        finding.location.kind === "dom" &&
+        sitemaps.has(finding.location.url.replace(/#.*$/, "")),
+    )
+    .map((finding) => ({ ...finding, checkId: "sitemap-links" }));
+}
+
 /**
  * Validates same-origin links on each preview route with linkinator.
  * External, unsafe, and non-http(s) targets are skipped (SSRF policy).
@@ -154,7 +190,13 @@ export async function brokenLinkFindingsForUrls(
     findings.push(...fragmentFindingsFromSnapshots(options.snapshots));
   }
 
-  for (const pageUrl of urls) {
+  const sitemapUrls = sitemapPageUrls(options?.snapshots ?? []);
+  // Sitemap pages go first so the quota can never skip them (RGAA 12.3.2).
+  const seeds = [
+    ...sitemapUrls,
+    ...urls.filter((url) => !sitemapUrls.includes(url)),
+  ];
+  for (const pageUrl of seeds) {
     if (acceptedUrls >= maxUrls) break;
     acceptedUrls += 1;
 
@@ -218,5 +260,5 @@ export async function brokenLinkFindingsForUrls(
     }
   }
 
-  return findings;
+  return [...findings, ...sitemapLinkFindings(findings, sitemapUrls)];
 }

@@ -22,6 +22,8 @@ export interface AuditEnginesRan {
   htmlValidateRan?: boolean;
   htmlValidateRequired?: boolean;
   applicabilityConfirmed?: boolean;
+  /** A probe this check depends on crashed or timed out: nothing was measured. */
+  probeFailed?: boolean;
   filesScanned?: number;
 }
 
@@ -110,6 +112,7 @@ export function stickyHumanDecisionHolds(
  * 1. Sticky human decisions (exception / human pass) — hold until cleared,
  *    unless an open violation was detected after the decision (re-arm).
  * 2. Open violations → failed; warnings → needs_review.
+ *    Without findings, a failed probe → unable_to_verify (never a pass).
  * 3. Authority gates — runtime-only / site-level / heuristic checks stay
  *    `unable_to_verify` until their engine actually ran.
  */
@@ -127,6 +130,8 @@ export function deriveRequirementStatus(
     }
     return "needs_review";
   }
+
+  if (input.audit?.probeFailed === true) return "unable_to_verify";
 
   if (
     input.audit?.applicabilityConfirmed === true &&

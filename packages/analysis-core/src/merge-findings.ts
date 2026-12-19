@@ -150,8 +150,8 @@ function mergeContributors(
 
 /**
  * Collapses runtime findings that share a check id and dom node.
- * Priority: axe > html-validate > playwright-custom. html-validate and axe
- * do not overlap on check ids (exclusive ownership).
+ * Priority: axe > html-validate > playwright-custom. `duplicate-id` can come from
+ * axe (ARIA ids) and html-validate (any id) on different selectors, so it may repeat.
  * Site-level findings are never merged with dom findings.
  */
 export function dedupeRuntimeFindings(

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { CheckId } from "../check-registry.ts";
 import { checkIdForAxeRule } from "./axe-map.ts";
-import { runAxeOnPage } from "./axe-page";
+import {
+  axeForcedRuleResults,
+  FORCED_AXE_RULES,
+  runAxeOnPage,
+} from "./axe-page";
 import {
   chromiumExecutableAvailable,
   PLAYWRIGHT_TEST_TIMEOUT_MS,
@@ -60,6 +64,7 @@ const AXE_SINK = `<html lang="en"><head>
 <a href="https://x.test/blog">Read more</a>
 <div tabindex="0">Focusable div without a role</div>
 <table><tr><td><b>Fake caption row</b></td></tr><tr><td>value</td></tr></table>
+<table border="1"><tr><td colspan="3">Fake caption by colspan</td></tr><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>d</td><td>e</td><td>f</td></tr><tr><td>g</td><td>h</td><td>i</td></tr></table>
 <p lang="e">Bonjour</p>
 <div role="paragraph" aria-roledescription="fancy paragraph">Descriptive text</div>
 <a href="/y" role="presentation">Presentational link</a>
@@ -89,26 +94,18 @@ const REACHABLE_AXE_TARGETS: ReadonlyArray<CheckId> = [
 ];
 
 /**
- * Checks axe-core 4.14 never emits under the production wiring
- * (`enabled: false` experimental/deprecated/AAA rules). Each entry is
- * `checkId: axeRuleId: reason`. The dormant test below asserts they stay
- * absent from the wiring run (canary for axe upgrades) AND fire when forced
- * via `runOnly` (trigger validity) — except `doctype`, whose axe rule
- * (`html-has-doctype`) no longer exists at all.
+ * Experimental axe 4.14 rules a default run skips. Production runs them in a
+ * dedicated `runOnly` pass (`FORCED_AXE_RULES`). The test below asserts they
+ * stay absent from the default run (canary for axe upgrades) and fire when
+ * forced.
  */
-const DORMANT_AXE_CHECKS: ReadonlyArray<{
+const FORCED_AXE_CHECKS: ReadonlyArray<{
   checkId: CheckId;
-  axeRuleId: string;
+  axeRuleId: (typeof FORCED_AXE_RULES)[number];
 }> = [
-  { checkId: "focus-order-logical", axeRuleId: "focus-order-semantics" },
-  { checkId: "table-headers", axeRuleId: "td-has-header" },
-  { checkId: "aria-roledescription", axeRuleId: "aria-roledescription" },
   { checkId: "no-orientation-lock", axeRuleId: "css-orientation-lock" },
-  { checkId: "hidden-content", axeRuleId: "hidden-content" },
-  {
-    checkId: "identical-links-purpose",
-    axeRuleId: "identical-links-same-purpose",
-  },
+  { checkId: "table-headers", axeRuleId: "td-has-header" },
+  { checkId: "table-caption", axeRuleId: "table-fake-caption" },
 ];
 
 function axeCheckIds(
@@ -147,27 +144,20 @@ describe("kitchen-sink axe engine", () => {
   );
 
   it.skipIf(!chromiumExecutableAvailable())(
-    "documents axe checks dormant in the production wiring",
+    "runs the experimental axe rules in their own pass",
     async () => {
       await withProbePage(AXE_SINK, async (page) => {
         const baseline = await runAxeOnPage(page);
-        const theme = await runAxeOnPage(page, {
-          runOnly: [...THEME_SENSITIVE_AXE_RULES],
-        });
-        const wired = axeCheckIds([baseline, theme]);
-        // Canary: if an axe upgrade enables one of these by default, move it
-        // to REACHABLE_AXE_TARGETS instead of deleting this assertion.
-        const leaked = DORMANT_AXE_CHECKS.filter(({ checkId }) =>
-          wired.has(checkId),
+        // Canary: if an axe upgrade enables one of these by default, drop it
+        // from FORCED_AXE_RULES and move it to REACHABLE_AXE_TARGETS.
+        const leaked = FORCED_AXE_CHECKS.filter(({ axeRuleId }) =>
+          baseline.violations.some((violation) => violation.id === axeRuleId),
         ).map(({ checkId }) => checkId);
         expect(leaked).toEqual([]);
-        // Trigger validity: every dormant check fires when its rule is forced.
-        const forced = await runAxeOnPage(page, {
-          runOnly: DORMANT_AXE_CHECKS.map(({ axeRuleId }) => axeRuleId),
-        });
-        const forcedFired = axeCheckIds([forced]);
-        const dead = DORMANT_AXE_CHECKS.filter(
-          ({ checkId }) => !forcedFired.has(checkId),
+        const forced = (await axeForcedRuleResults(page)).violations;
+        const dead = FORCED_AXE_CHECKS.filter(
+          ({ axeRuleId }) =>
+            !forced.some((violation) => violation.id === axeRuleId),
         ).map(({ checkId }) => checkId);
         expect(dead).toEqual([]);
       });

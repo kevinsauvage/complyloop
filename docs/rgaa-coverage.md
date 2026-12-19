@@ -1,0 +1,134 @@
+# RGAA 4.1.2 coverage
+
+Source of the criteria and tests: https://accessibilite.numerique.gouv.fr/methode/criteres-et-tests/
+(106 criteria, 258 tests). All 106 criteria exist in the catalog (guarded by `official-criteria.test.ts`).
+
+**This table is per criterion; the truth about tests is in [rgaa-test-coverage.md](./rgaa-test-coverage.md).**
+"Automated" means a check evaluates at least part of the criterion. For the 59 criteria so
+first classified, only 17 of their 130 official tests are fully covered and 89 partially; the rest are
+not checked. Plan to raise this: [rgaa-coverage-plan.md](./rgaa-coverage-plan.md).
+
+Phase 3 (2026-12-18): 16 of the manual controls (1.3, 1.4, 1.7, 2.2, 3.1, 4.9, 5.2, 5.5, 8.6, 10.2, 10.9, 10.10, 11.2,
+11.7, 11.9, 12.3) can get an AI-drafted review that a person accepts or rejects. They stay "manual" in the table below:
+the AI never decides, and a draft changes nothing until accepted.
+
+State after Phase 0 (2026-12-18): 7.5, 8.10 and 13.3 are heuristic (their checks emit warnings only). 10.8 is manual
+(its only check, axe `hidden-content`, was retired). 12.10 is manual too: `no-accesskey` and `no-autofocus` were
+retired because WCAG 2.1.4 and 3.2.1 do not ask for what they flagged. 13.9 is automated: `css-orientation-lock` now runs in a dedicated
+axe pass. Heuristic AST checks (`media-controls-present`, `table-summary`, `cryptic-content-alt`) can no longer fail a
+requirement.
+
+| Class     | Criteria | Meaning                                                                |
+| --------- | -------- | ---------------------------------------------------------------------- |
+| automated | 55       | a deterministic check (code and/or live page) can fail the criterion   |
+| heuristic | 25       | a check only flags something for human review; it should never fail it |
+| manual    | 26       | no check; a person decides                                             |
+
+| Criterion | Official tests | Checks                                                                                                                      | How                                                       | Class     |
+| --------- | -------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------- |
+| 1.1       | 8              | img-alt, svg-name                                                                                                           | code + live page                                          | automated |
+| 1.2       | 6              | decorative-ignored                                                                                                          | code + live page                                          | automated |
+| 1.3       | 9              | -                                                                                                                           | manual                                                    | manual    |
+| 1.4       | 7              | -                                                                                                                           | manual                                                    | manual    |
+| 1.5       | 2              | captcha-alternative                                                                                                         | heuristic (flags for review)                              | heuristic |
+| 1.6       | 10             | image-detailed-description                                                                                                  | heuristic (flags for review)                              | heuristic |
+| 1.7       | 6              | -                                                                                                                           | manual                                                    | manual    |
+| 1.8       | 6              | -                                                                                                                           | manual                                                    | manual    |
+| 1.9       | 5              | figure-caption                                                                                                              | code + live page                                          | automated |
+| 2.1       | 1              | iframe-title                                                                                                                | code + live page                                          | automated |
+| 2.2       | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 3.1       | 6              | -                                                                                                                           | manual                                                    | manual    |
+| 3.2       | 5              | color-contrast                                                                                                              | live page                                                 | automated |
+| 3.3       | 4              | non-text-contrast, -                                                                                                        | heuristic (flags for review); manual                      | heuristic |
+| 4.1       | 3              | audio-caption                                                                                                               | code, only on routes the live page did not render         | automated |
+| 4.2       | 3              | -                                                                                                                           | manual                                                    | manual    |
+| 4.3       | 2              | video-caption                                                                                                               | live page                                                 | automated |
+| 4.4       | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 4.5       | 2              | audio-description-track                                                                                                     | heuristic (flags for review)                              | heuristic |
+| 4.6       | 2              | -                                                                                                                           | manual                                                    | manual    |
+| 4.7       | 1              | media-identification                                                                                                        | heuristic (flags for review)                              | heuristic |
+| 4.8       | 2              | nontemporal-media-alt                                                                                                       | code + live page                                          | automated |
+| 4.9       | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 4.10      | 1              | autoplay-media                                                                                                              | code + live page                                          | automated |
+| 4.11      | 3              | media-controls-present, media-keyboard                                                                                      | heuristic (flags for review)                              | heuristic |
+| 4.12      | 2              | media-keyboard-static                                                                                                       | code + live page                                          | automated |
+| 4.13      | 2              | -                                                                                                                           | manual                                                    | manual    |
+| 5.1       | 1              | table-summary                                                                                                               | heuristic (flags for review)                              | heuristic |
+| 5.2       | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 5.3       | 1              | layout-table-linearization                                                                                                  | heuristic (flags for review)                              | heuristic |
+| 5.4       | 1              | table-caption                                                                                                               | code + live page                                          | automated |
+| 5.5       | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 5.6       | 4              | empty-th, table-header-cells                                                                                                | code + live page                                          | automated |
+| 5.7       | 5              | table-headers, th-scope                                                                                                     | live page; code + live page                               | automated |
+| 5.8       | 1              | layout-table-markup                                                                                                         | code + live page                                          | automated |
+| 6.1       | 5              | link-explicit-heuristic                                                                                                     | heuristic (flags for review)                              | heuristic |
+| 6.2       | 1              | anchor-name, broken-link                                                                                                    | code + live page; live page                               | automated |
+| 7.1       | 3              | aria-role, aria-props, aria-required-attr, aria-roledescription, dialog-name, tab-name, summary-name, aria-activedescendant | code + live page; live page                               | automated |
+| 7.2       | 2              | -                                                                                                                           | manual                                                    | manual    |
+| 7.3       | 2              | keyboard-interaction, dialog-keyboard, tabs-keyboard, disclosure-keyboard, menu-keyboard, frame-keyboard                    | code + live page; heuristic (flags for review); live page | automated |
+| 7.4       | 1              | -, -                                                                                                                        | manual                                                    | manual    |
+| 7.5       | 3              | status-live, live-region-updates                                                                                            | code (warnings only); heuristic (flags for review)        | heuristic |
+| 8.1       | 3              | doctype                                                                                                                     | live page                                                 | automated |
+| 8.2       | 1              | duplicate-id, markup-nesting                                                                                                | code + live page; live page                               | automated |
+| 8.3       | 1              | html-lang, consistent-lang                                                                                                  | code + live page; several pages                           | automated |
+| 8.4       | 1              | html-lang-valid, lang-mismatch                                                                                              | live page                                                 | automated |
+| 8.5       | 1              | document-title                                                                                                              | live page                                                 | automated |
+| 8.6       | 1              | -, duplicate-page-title                                                                                                     | manual; several pages                                     | automated |
+| 8.7       | 1              | lang-change                                                                                                                 | heuristic (flags for review)                              | heuristic |
+| 8.8       | 1              | lang-parts, lang-parts-mismatch                                                                                             | live page                                                 | automated |
+| 8.9       | 1              | aria-hidden-focusable, nested-interactive, presentation-role, redundant-role                                                | code + live page; live page                               | automated |
+| 8.10      | 2              | dir-change                                                                                                                  | code (warnings only)                                      | heuristic |
+| 9.1       | 3              | heading-order, empty-heading, p-as-heading, consistent-page-heading                                                         | code + live page; several pages                           | automated |
+| 9.2       | 1              | page-heading, content-region                                                                                                | live page                                                 | automated |
+| 9.3       | 3              | list-structure, fake-list                                                                                                   | code + live page                                          | automated |
+| 9.4       | 2              | blockquote-cite                                                                                                             | code + live page                                          | automated |
+| 10.1      | 3              | css-for-presentation                                                                                                        | live page                                                 | automated |
+| 10.2      | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 10.3      | 1              | css-off-understandable                                                                                                      | live page                                                 | automated |
+| 10.4      | 2              | meta-viewport, text-zoom                                                                                                    | code + live page                                          | automated |
+| 10.5      | 3              | css-color-background                                                                                                        | live page (style sheets)                                  | heuristic |
+| 10.6      | 1              | use-of-color                                                                                                                | live page                                                 | automated |
+| 10.7      | 1              | focus-visible, -                                                                                                            | live page; manual                                         | automated |
+| 10.8      | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 10.9      | 4              | -                                                                                                                           | manual                                                    | manual    |
+| 10.10     | 4              | -                                                                                                                           | manual                                                    | manual    |
+| 10.11     | 2              | reflow                                                                                                                      | live page                                                 | automated |
+| 10.12     | 1              | text-spacing, text-spacing-runtime                                                                                          | code + live page; live page                               | automated |
+| 10.13     | 3              | hover-content                                                                                                               | heuristic (flags for review)                              | heuristic |
+| 10.14     | 2              | css-hover-reveal                                                                                                            | live page (style sheets)                                  | heuristic |
+| 11.1      | 3              | input-label                                                                                                                 | code + live page                                          | automated |
+| 11.2      | 6              | -                                                                                                                           | manual                                                    | manual    |
+| 11.3      | 2              | consistent-labels                                                                                                           | several pages                                             | automated |
+| 11.4      | 3              | label-position                                                                                                              | live page (geometry)                                      | heuristic |
+| 11.5      | 1              | field-grouping                                                                                                              | code + live page                                          | automated |
+| 11.6      | 1              | fieldset-legend                                                                                                             | code + live page                                          | automated |
+| 11.7      | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 11.8      | 3              | optgroup                                                                                                                    | code + live page                                          | automated |
+| 11.9      | 2              | button-name, -                                                                                                              | code + live page; manual                                  | automated |
+| 11.10     | 7              | form-error-association, required-field-marker, format-hint                                                                  | code + live page; manual                                  | automated |
+| 11.11     | 2              | -                                                                                                                           | manual                                                    | manual    |
+| 11.12     | 2              | error-prevention                                                                                                            | heuristic (flags for review)                              | heuristic |
+| 11.13     | 1              | autocomplete-valid, autocomplete-purpose                                                                                    | code + live page                                          | automated |
+| 12.1      | 1              | multiple-ways                                                                                                               | heuristic (flags for review)                              | heuristic |
+| 12.2      | 1              | consistent-nav                                                                                                              | several pages                                             | automated |
+| 12.3      | 3              | sitemap-links                                                                                                               | live page (link crawl)                                    | automated |
+| 12.4      | 3              | consistent-sitemap                                                                                                          | several pages                                             | automated |
+| 12.5      | 3              | consistent-search                                                                                                           | several pages                                             | automated |
+| 12.6      | 1              | landmark-one-main, landmark-unique, consistent-landmarks                                                                    | live page; several pages                                  | automated |
+| 12.7      | 2              | bypass                                                                                                                      | live page                                                 | automated |
+| 12.8      | 2              | positive-tabindex, noninteractive-tabindex, focus-order-logical                                                             | code + live page; live page                               | automated |
+| 12.9      | 1              | keyboard-trap                                                                                                               | heuristic (flags for review)                              | heuristic |
+| 12.10     | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 12.11     | 1              | supplementary-content-keyboard                                                                                              | heuristic (flags for review)                              | heuristic |
+| 13.1      | 4              | no-auto-refresh                                                                                                             | live page                                                 | automated |
+| 13.2      | 1              | new-window-onload                                                                                                           | code + live page                                          | automated |
+| 13.3      | 1              | -, office-docs-alt-present                                                                                                  | manual; code (warnings only)                              | heuristic |
+| 13.4      | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 13.5      | 1              | cryptic-content-alt                                                                                                         | heuristic (flags for review)                              | heuristic |
+| 13.6      | 1              | -                                                                                                                           | manual                                                    | manual    |
+| 13.7      | 3              | -                                                                                                                           | manual                                                    | manual    |
+| 13.8      | 2              | no-blink-marquee, css-animation                                                                                             | code + live page                                          | automated |
+| 13.9      | 1              | no-orientation-lock, orientation-content                                                                                    | live page (axe pass, two orientations)                    | automated |
+| 13.10     | 2              | pointer-gesture                                                                                                             | heuristic (flags for review)                              | heuristic |
+| 13.11     | 1              | pointer-cancellation                                                                                                        | heuristic (flags for review)                              | heuristic |
+| 13.12     | 3              | motion-actuation                                                                                                            | heuristic (flags for review)                              | heuristic |

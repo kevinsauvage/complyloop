@@ -33,6 +33,26 @@ export async function axeTargetSizeViolations(
   return axe.violations.filter((v) => v.id === TARGET_SIZE_AXE_RULE);
 }
 
+/** Experimental in axe 4.14: skipped by a default run, so they are run on their own. */
+export const FORCED_AXE_RULES = [
+  "css-orientation-lock",
+  "td-has-header",
+  "table-fake-caption",
+] as const;
+
+/** Violations and incompletes: a rule that could not read the page must reach review, not pass. */
+export async function axeForcedRuleResults(
+  page: Page,
+): Promise<{ violations: AxeViolationLike[]; incomplete: AxeViolationLike[] }> {
+  const axe = await runAxeOnPage(page, { runOnly: FORCED_AXE_RULES });
+  const forced = (v: AxeViolationLike) =>
+    (FORCED_AXE_RULES as readonly string[]).includes(v.id);
+  return {
+    violations: axe.violations.filter(forced),
+    incomplete: axe.incomplete.filter(forced),
+  };
+}
+
 async function axePresentOnPage(page: Page): Promise<boolean> {
   return page.evaluate(
     () =>
@@ -71,6 +91,7 @@ export async function runAxeOnPage(
 ): Promise<{
   violations: AxeViolationLike[];
   incomplete: AxeViolationLike[];
+  passes: Array<{ id: string; count: number }>;
 }> {
   await ensureAxeOnPage(page);
   // A banner measured mid-fade reports colors no visitor reads.
@@ -88,6 +109,7 @@ export async function runAxeOnPage(
     ): Promise<{
       violations: AxeViolationLike[];
       incomplete?: AxeViolationLike[];
+      passes: Array<{ id: string; count: number }>;
     }> => {
       const axe = (
         window as unknown as {
@@ -101,16 +123,25 @@ export async function runAxeOnPage(
             ) => Promise<{
               violations: AxeViolationLike[];
               incomplete?: AxeViolationLike[];
+              passes?: Array<{ id: string; nodes: unknown[] }>;
             }>;
           };
         }
       ).axe;
-      return axe.run(document, {
+      const run = await axe.run(document, {
         iframes: true,
         ...(rules && rules.length > 0
           ? { runOnly: { type: "rule", values: [...rules] } }
           : {}),
       });
+      return {
+        violations: run.violations,
+        incomplete: run.incomplete,
+        passes: (run.passes ?? []).map((rule) => ({
+          id: rule.id,
+          count: rule.nodes.length,
+        })),
+      };
     },
     runOnly ? [...runOnly] : undefined,
   );
@@ -121,5 +152,6 @@ export async function runAxeOnPage(
   return {
     violations: results.violations,
     incomplete: results.incomplete ?? [],
+    passes: results.passes,
   };
 }

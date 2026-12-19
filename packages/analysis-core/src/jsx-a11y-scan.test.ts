@@ -118,19 +118,6 @@ describe("jsx-a11y source scan", () => {
     expect(location.snippet).toContain('src="/hero.png"');
   });
 
-  it("proposes removing autoFocus", () => {
-    const source = "export const Field = () => <input autoFocus />;\n";
-    const findings = scanSnippet(source);
-    const finding = findings.find(
-      (candidate) => candidate.checkId === "no-autofocus",
-    );
-    expect(finding?.fix?.kind).toBe("remove_attribute");
-    if (finding?.fix?.kind !== "remove_attribute") return;
-    expect(source.slice(finding.fix.span.start, finding.fix.span.end)).toMatch(
-      /autoFocus/,
-    );
-  });
-
   it("matches nested source paths in the ESLint files glob", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "jsx-a11y-"));
     tempDirs.push(root);
@@ -148,33 +135,6 @@ describe("jsx-a11y source scan", () => {
 });
 
 describe("jsx-a11y fix fallbacks", () => {
-  it("removes both accesskey spellings", () => {
-    const cases = [
-      {
-        source:
-          "export const Save = () => <button accesskey='s'>Save</button>;\n",
-        checkId: "no-accesskey",
-        pattern: /accesskey=/,
-      },
-      {
-        source:
-          "export const Save = () => <button accessKey='s'>Save</button>;\n",
-        checkId: "no-accesskey",
-        pattern: /accessKey=/,
-      },
-    ] as const;
-    for (const { source, checkId, pattern } of cases) {
-      const finding = scanSnippet(source).find(
-        (candidate) => candidate.checkId === checkId,
-      );
-      expect(finding?.fix?.kind).toBe("remove_attribute");
-      if (finding?.fix?.kind !== "remove_attribute") continue;
-      expect(
-        source.slice(finding.fix.span.start, finding.fix.span.end),
-      ).toMatch(pattern);
-    }
-  });
-
   it("leaves redundant-alt findings without a fix when alt is present", () => {
     const findings = scanSnippet(
       `export const Hero = () => <img src="/cat.png" alt="picture of a cat" />;`,

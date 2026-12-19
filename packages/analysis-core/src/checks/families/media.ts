@@ -41,6 +41,11 @@ export const autoplayMediaCheck: AccessibilityCheck = {
       // Only a statically-true autoPlay is a violation; `autoPlay={false}`,
       // `autoPlay="false"`, and dynamic expressions are not proven enabled.
       if (booleanAttributeValue(autoPlay) !== true) return;
+      // RGAA 4.10 is about sound: a muted video, or one the user can pause or
+      // mute through native controls, is accepted.
+      if (booleanAttributeValue(getAttribute(node, "muted")) === true) return;
+      if (booleanAttributeValue(getAttribute(node, "controls")) === true)
+        return;
 
       findings.push({
         checkId: "autoplay-media",
@@ -245,7 +250,7 @@ export const mediaKeyboardStaticCheck: AccessibilityCheck = {
   },
 };
 
-const NON_TEMPORAL_MEDIA_TAGS = new Set(["object", "embed", "canvas"]);
+const NON_TEMPORAL_MEDIA_TAGS = new Set(["object", "embed"]);
 const IMAGE_MIME = /^image\//i;
 const TEMPORAL_MIME = /^(audio|video)\//i;
 const TEXT_ALTERNATIVE_HOSTS = new Set(["a", "button"]);
@@ -278,10 +283,6 @@ export const nontemporalMediaAltCheck: AccessibilityCheck = {
       if ((tag === "object" || tag === "embed") && isSkippedTypedMedia(node))
         return;
       if (hasAriaName(node)) return;
-      if (tag === "canvas") {
-        const element = jsxElementOf(node);
-        if (element && hasTextContent(element)) return;
-      }
       if (hasAdjacentAlternative(node)) return;
 
       findings.push({
@@ -290,6 +291,44 @@ export const nontemporalMediaAltCheck: AccessibilityCheck = {
         severity: "serious",
         confidence: "medium",
         reason: `<${tag}> does not expose a text alternative. Add an accessible name or an adjacent link/button alternative.`,
+        location: locationOf(source, node),
+        fix: null,
+      });
+    });
+    return findings;
+  },
+};
+
+function isEmbeddedImage(node: JsxTagNode): boolean {
+  const typeAttribute = getAttribute(node, "type");
+  const typeValue = typeAttribute ? stringValueOf(typeAttribute) : undefined;
+  return typeValue !== undefined && IMAGE_MIME.test(typeValue);
+}
+
+export const embedCanvasAltCheck: AccessibilityCheck = {
+  id: "embed-canvas-alt",
+  run(source) {
+    const findings: RawFinding[] = [];
+    visitJsxTags(source.sourceFile, (node) => {
+      const tag = tagNameOf(node);
+      if (tag !== "canvas" && !(tag === "embed" && isEmbeddedImage(node))) {
+        return;
+      }
+      if (isPropSpreadingHost(node)) return;
+      if (isDecorativeOrHidden(node)) return;
+      if (hasAriaName(node)) return;
+      if (tag === "canvas") {
+        const element = jsxElementOf(node);
+        if (element && hasTextContent(element)) return;
+      }
+      if (hasAdjacentAlternative(node)) return;
+
+      findings.push({
+        checkId: "embed-canvas-alt",
+        kind: "violation",
+        severity: "serious",
+        confidence: "medium",
+        reason: `<${tag}> is an image with no accessible name, fallback content or adjacent alternative, and is not marked decorative. Name it (role="img" with aria-label) or hide it (aria-hidden="true").`,
         location: locationOf(source, node),
         fix: null,
       });

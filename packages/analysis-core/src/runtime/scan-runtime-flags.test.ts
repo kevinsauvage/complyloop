@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { scanRuntime } from "./scan";
 import type { DnsLookup } from "./url-safety";
@@ -86,5 +86,25 @@ describe("scanRuntime engine flags", () => {
     expect(result.pagesScanned).toBe(0);
     expect(result.error).toBeDefined();
     expect(result.pageFailures).toHaveLength(1);
+  });
+
+  it("returns the same result when a progress listener throws", async () => {
+    const options = {
+      runtimeBaseUrl: "https://preview.example.com",
+      runtimeRoutes: ["/"],
+      lookup: publicLookup,
+      scanner: async () => ({
+        pages: [{ url: "https://preview.example.com/", violations: [] }],
+        pageFailures: [],
+      }),
+    };
+    const onProgress = vi.fn(() => {
+      throw new Error("listener");
+    });
+
+    const result = await scanRuntime({ ...options, onProgress });
+
+    expect(onProgress).toHaveBeenCalledWith({ kind: "site" });
+    expect(result).toEqual(await scanRuntime(options));
   });
 });

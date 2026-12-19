@@ -5,7 +5,7 @@ import type {
 
 export const rgaaFramework: Framework = {
   id: "fw-rgaa-4",
-  name: "RGAA 4 (French accessibility standard)",
+  name: "RGAA 4.1.2 (French accessibility standard)",
   version: "2026.3",
 };
 
@@ -218,17 +218,6 @@ export const rgaaControls: Control[] = [
       "An explicit ARIA role exposes every property that role requires (e.g. checkbox needs aria-checked).",
     checkId: "aria-required-attr",
     complianceWeight: 1.3,
-  },
-  {
-    id: "ctl-no-autofocus",
-    frameworkId: rgaaFramework.id,
-    code: "RGAA 13.2",
-    secondaryCode: "WCAG 3.2.1",
-    title: "Pages do not steal focus on load",
-    description:
-      "autoFocus is not used; keyboard and screen reader users keep control of where focus starts.",
-    checkId: "no-autofocus",
-    complianceWeight: 1.1,
   },
   {
     id: "ctl-keyboard-interaction",
@@ -460,17 +449,6 @@ export const rgaaControls: Control[] = [
       "Each lang attribute on a passage in another language uses a valid BCP 47 language tag.",
     checkId: "lang-parts",
     complianceWeight: 1.3,
-  },
-  {
-    id: "ctl-aria-roledescription",
-    frameworkId: rgaaFramework.id,
-    code: "RGAA 7.1",
-    secondaryCode: "WCAG 4.1.2",
-    title: "aria-roledescription values are valid",
-    description:
-      "Elements that use aria-roledescription provide a non-empty, meaningful value that does not duplicate the implicit role name.",
-    checkId: "aria-roledescription",
-    complianceWeight: 1.1,
   },
   {
     id: "ctl-presentation-role",
@@ -741,9 +719,9 @@ export const rgaaControls: Control[] = [
     frameworkId: rgaaFramework.id,
     code: "RGAA 8.1",
     secondaryCode: "WCAG 4.1.1",
-    title: "The page declares a document type",
+    title: "The page declares a valid document type",
     description:
-      "Each page has a doctype so browsers parse it in standards mode.",
+      "Each page has a valid doctype, placed before <html>, so browsers parse it in standards mode.",
     checkId: "doctype",
     complianceWeight: 1.1,
   },
@@ -770,15 +748,15 @@ export const rgaaControls: Control[] = [
     complianceWeight: 1.2,
   },
   {
-    id: "ctl-no-accesskey",
+    id: "ctl-single-key-shortcuts",
     frameworkId: rgaaFramework.id,
     code: "RGAA 12.10",
     secondaryCode: "WCAG 2.1.4",
-    title: "Single-key shortcuts are not hard-coded",
+    title: "Single-key shortcuts can be turned off or remapped",
     description:
-      "accessKey / single-character shortcuts are not used; they conflict with assistive technology and cannot be remapped.",
-    checkId: "no-accesskey",
-    complianceWeight: 1.3,
+      "Shortcuts that use a single character key can be disabled, remapped, or only work while the component has focus.",
+    checkId: null,
+    complianceWeight: 1.1,
   },
   {
     id: "ctl-optgroup",
@@ -902,6 +880,179 @@ export const rgaaControls: Control[] = [
     complianceWeight: 1.3,
   },
   {
+    id: "ctl-css-hover-reveal",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 10.14",
+    secondaryCode: "WCAG 1.4.13",
+    title: "Content revealed by CSS hover also shows on focus",
+    description:
+      "A :hover rule that reveals content has a matching :focus or :focus-within rule.",
+    checkId: "css-hover-reveal",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-css-color-background",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 10.5",
+    secondaryCode: "WCAG 1.4.3",
+    title: "Text colour and background are declared together",
+    description: "A declared text colour comes with a declared background.",
+    checkId: "css-color-background",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-css-animation",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 13.8",
+    secondaryCode: "WCAG 2.2.2",
+    title: "CSS animations that start on load last 5 seconds or less",
+    description:
+      "A CSS animation that starts by itself ends within 5 seconds or can be paused.",
+    checkId: "css-animation",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-table-header-cells",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 5.6",
+    secondaryCode: "WCAG 1.3.1",
+    title: "Header cells of data tables are header cells",
+    description:
+      "The header row or column of a data table uses th or a header role, not td.",
+    checkId: "table-header-cells",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-fake-list",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 9.3",
+    secondaryCode: "WCAG 1.3.1",
+    title: "Visual lists use list markup",
+    description:
+      "Lines that start with a bullet or a number are in ul, ol or li.",
+    checkId: "fake-list",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-required-field-marker",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 11.10",
+    secondaryCode: "WCAG 3.3.2",
+    title: "Required fields are marked before submit",
+    description: "A required field says so in its label or linked text.",
+    checkId: "required-field-marker",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-format-hint",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 11.10",
+    secondaryCode: "WCAG 3.3.2",
+    title: "Required data formats are stated before submit",
+    description:
+      "A field with a pattern shows the expected format in its label or linked text.",
+    checkId: "format-hint",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-label-position",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 11.4",
+    secondaryCode: "WCAG 3.3.2",
+    title: "Labels sit next to their field",
+    description:
+      "A label is above or before a text field, below or after a checkbox or radio.",
+    checkId: "label-position",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-lang-mismatch",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 8.4",
+    secondaryCode: "WCAG 3.1.1",
+    title: "The page language code matches its text",
+    description:
+      "The lang attribute of the page is the language the text is written in.",
+    checkId: "lang-mismatch",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-lang-parts-mismatch",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 8.8",
+    secondaryCode: "WCAG 3.1.2",
+    title: "Language codes on passages match their text",
+    description:
+      "Each lang attribute on a passage is the language that passage is written in.",
+    checkId: "lang-parts-mismatch",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-orientation-content",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 13.9",
+    secondaryCode: "WCAG 1.3.4",
+    title: "Content is the same in portrait and landscape",
+    description:
+      "The content and controls shown do not depend on the screen orientation.",
+    checkId: "orientation-content",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-text-zoom",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 10.4",
+    secondaryCode: "WCAG 1.4.4",
+    title: "Text enlarged to 200 % stays complete",
+    description: "No text is cut off when font sizes are doubled.",
+    checkId: "text-zoom",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-sitemap-links",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 12.3",
+    secondaryCode: "WCAG 2.4.5",
+    title: "Links on the sitemap page work",
+    description:
+      "Every same-origin link on the HTML sitemap page reaches a page that loads.",
+    checkId: "sitemap-links",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-vertical-reflow",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 10.11",
+    secondaryCode: "WCAG 1.4.10",
+    title: "Vertical text content reflows at 256 px of height",
+    description:
+      "Content read vertically stays usable at 256 CSS pixels of height without two-dimensional scrolling.",
+    checkId: "vertical-reflow",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-dir-value",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 8.10",
+    secondaryCode: "WCAG 1.3.2",
+    title: "Text direction attributes hold ltr or rtl",
+    description:
+      'Every dir attribute is "ltr" or "rtl"; "auto" is flagged for review.',
+    checkId: "dir-value",
+    complianceWeight: 1.1,
+  },
+  {
+    id: "ctl-focus-removed",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 7.3",
+    secondaryCode: "WCAG 3.2.1",
+    title: "Scripts do not take focus away from a focused element",
+    description:
+      "An element that receives focus keeps it: no script blurs it or moves focus to the page.",
+    checkId: "focus-removed",
+    complianceWeight: 1.1,
+  },
+  {
     id: "ctl-focus-visible",
     frameworkId: rgaaFramework.id,
     code: "RGAA 10.7",
@@ -966,7 +1117,7 @@ export const rgaaControls: Control[] = [
     title: "Links with the same name serve the same purpose",
     description:
       "When multiple links share an accessible name, they should lead to the same destination or equivalent action.",
-    checkId: "identical-links-purpose",
+    checkId: null,
     complianceWeight: 1.1,
   },
   {
@@ -1367,7 +1518,7 @@ export const rgaaControls: Control[] = [
     title: "Hidden content is meant to be ignored",
     description:
       "Content hidden from sighted users is also hidden from assistive technology.",
-    checkId: "hidden-content",
+    checkId: null,
     complianceWeight: 1.1,
   },
   {
@@ -1576,7 +1727,7 @@ export const rgaaControls: Control[] = [
     title: "Focus order matches the visual reading order",
     description:
       "Keyboard focus moves in a sequence that preserves meaning; CSS order must not invert the DOM order without cause.",
-    checkId: "focus-order-logical",
+    checkId: null,
     complianceWeight: 1.3,
   },
   {
@@ -1621,6 +1772,17 @@ export const rgaaControls: Control[] = [
     description:
       "When audio description is provided, it matches the visual information that is not in the soundtrack.",
     checkId: null,
+    complianceWeight: 1.2,
+  },
+  {
+    id: "ctl-embed-canvas-alt",
+    frameworkId: rgaaFramework.id,
+    code: "RGAA 1.1",
+    secondaryCode: "WCAG 1.1.1",
+    title: "Embedded images and canvas have a text alternative or are hidden",
+    description:
+      "An embed of an image type or a canvas exposes a name, fallback content or an adjacent alternative, or is marked decorative.",
+    checkId: "embed-canvas-alt",
     complianceWeight: 1.2,
   },
   {

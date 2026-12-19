@@ -11,6 +11,7 @@ export const RUNTIME_GOTO_TIMEOUT_MS = 30_000;
  * Animations are frozen in {@link gotoForRuntimeAudit} so a short settle is enough.
  */
 export const RUNTIME_POST_DOM_SETTLE_MS = 250;
+const RUNTIME_PRE_PROBE_LOAD_MS = 5_000;
 
 /** CSS injected before axe so fade-ins / transitions do not change the tree between runs. */
 export const RUNTIME_AUDIT_MOTION_FREEZE_CSS = `*, *::before, *::after {
@@ -40,14 +41,32 @@ export function runtimePageMatchesAuditedUrl(
   }
 }
 
+/**
+ * `beforeMotionFreeze` runs once the page has loaded and before animations are
+ * frozen: the only moment a probe can still see them. It must not throw.
+ */
 export async function gotoForRuntimeAudit(
   page: Page,
   url: string,
+  beforeMotionFreeze?: (page: Page) => Promise<void>,
 ): Promise<void> {
   const response = await page.goto(url, {
     waitUntil: "domcontentloaded",
     timeout: RUNTIME_GOTO_TIMEOUT_MS,
   });
+  if (beforeMotionFreeze) {
+    // Animations started by hydration or fonts only exist after the page settles.
+    await page
+      .waitForLoadState("load", { timeout: RUNTIME_PRE_PROBE_LOAD_MS })
+      .catch(() => undefined);
+    await page
+      .evaluate(async () => {
+        if (document.fonts?.ready) await document.fonts.ready;
+      })
+      .catch(() => undefined);
+    await page.waitForTimeout(RUNTIME_POST_DOM_SETTLE_MS);
+    await beforeMotionFreeze(page);
+  }
   // Portfolio/marketing pages often mount with opacity-0 + CSS fade-ins. Without
   // freezing motion, axe sees a different set of contrast nodes every run.
   // Best-effort: addStyleTag shares Playwright's CSP-error race with

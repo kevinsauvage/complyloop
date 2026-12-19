@@ -3,6 +3,12 @@ import type { CheckRegistration } from "../check-registry.ts";
 /** Standard-authority checks: an empty AST scan passes the control. */
 export const STANDARD_CHECKS = [
   {
+    id: "audio-caption",
+    authority: "standard",
+    analyzers: ["ast"],
+    catalogControlId: "ctl-audio-caption",
+  },
+  {
     id: "img-alt",
     authority: "standard",
     packageTwinSource: true,
@@ -75,9 +81,8 @@ export const STANDARD_CHECKS = [
   {
     id: "duplicate-id",
     authority: "standard",
-    compositionSensitive: true,
     crossFile: true,
-    analyzers: ["ast", "axe"],
+    analyzers: ["ast", "axe", "html-validate"],
     catalogControlId: "ctl-duplicate-id",
   },
   {
@@ -116,16 +121,8 @@ export const STANDARD_CHECKS = [
     catalogControlId: "ctl-aria-required-attr",
   },
   {
-    id: "no-autofocus",
-    authority: "standard",
-    packageTwinSource: true,
-    analyzers: ["jsx-a11y"],
-    catalogControlId: "ctl-no-autofocus",
-  },
-  {
     id: "keyboard-interaction",
     authority: "standard",
-    packageTwinSource: true,
     analyzers: ["jsx-a11y", "axe"],
     catalogControlId: "ctl-keyboard-interaction",
   },
@@ -208,13 +205,6 @@ export const STANDARD_CHECKS = [
     catalogControlId: "ctl-autocomplete-purpose",
   },
   {
-    id: "no-accesskey",
-    authority: "standard",
-    packageTwinSource: true,
-    analyzers: ["jsx-a11y", "axe"],
-    catalogControlId: "ctl-no-accesskey",
-  },
-  {
     id: "optgroup",
     authority: "standard",
     analyzers: ["ast"],
@@ -223,13 +213,13 @@ export const STANDARD_CHECKS = [
   {
     id: "table-caption",
     authority: "standard",
+    advisory: true,
     analyzers: ["ast", "axe"],
     catalogControlId: "ctl-table-caption",
   },
   {
     id: "th-scope",
     authority: "standard",
-    packageTwinSource: true,
     analyzers: ["jsx-a11y"],
     catalogControlId: "ctl-th-scope",
   },
@@ -254,21 +244,18 @@ export const STANDARD_CHECKS = [
   {
     id: "redundant-role",
     authority: "standard",
-    packageTwinSource: true,
     analyzers: ["jsx-a11y"],
     catalogControlId: "ctl-redundant-role",
   },
   {
     id: "noninteractive-tabindex",
     authority: "standard",
-    packageTwinSource: true,
     analyzers: ["jsx-a11y"],
     catalogControlId: "ctl-noninteractive-tabindex",
   },
   {
     id: "aria-activedescendant",
     authority: "standard",
-    packageTwinSource: true,
     analyzers: ["jsx-a11y"],
     catalogControlId: "ctl-aria-activedescendant",
   },
@@ -299,6 +286,7 @@ export const STANDARD_CHECKS = [
   {
     id: "blockquote-cite",
     authority: "standard",
+    advisory: true,
     analyzers: ["ast"],
     catalogControlId: "ctl-blockquote-cite",
   },
@@ -321,6 +309,12 @@ export const STANDARD_CHECKS = [
     catalogControlId: "ctl-nontemporal-media-alt",
   },
   {
+    id: "embed-canvas-alt",
+    authority: "standard",
+    analyzers: ["ast"],
+    catalogControlId: "ctl-embed-canvas-alt",
+  },
+  {
     id: "field-grouping",
     authority: "standard",
     analyzers: ["ast"],
@@ -335,6 +329,7 @@ export const STANDARD_CHECKS = [
   {
     id: "media-keyboard-static",
     authority: "standard",
+    advisory: true,
     analyzers: ["ast"],
     catalogControlId: "ctl-media-keyboard-static",
   },

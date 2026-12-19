@@ -11,6 +11,7 @@ import {
   captchaProbeBootstrap,
 } from "./custom-checks/captcha-candidates.ts";
 import { IS_LAYOUT_TABLE_SRC } from "./custom-checks/layout-table-linearization.ts";
+import { HAS_VERTICAL_TEXT_SRC } from "./custom-checks/vertical-reflow.ts";
 
 export interface ApplicabilityObservation {
   checkId: CheckId;
@@ -34,6 +35,14 @@ const CAPTCHA_CHECK_IDS = [
   "captcha-alternative",
 ] as const satisfies readonly CheckId[];
 
+const VERTICAL_TEXT_CHECK_IDS = [
+  "vertical-reflow",
+] as const satisfies readonly CheckId[];
+
+const SITEMAP_CHECK_IDS = [
+  "sitemap-links",
+] as const satisfies readonly CheckId[];
+
 const LAYOUT_TABLE_CHECK_IDS = [
   "layout-table-linearization",
 ] as const satisfies readonly CheckId[];
@@ -43,6 +52,8 @@ export const APPLICABILITY_OBSERVABLE_CHECK_IDS = [
   ...NONTEMPORAL_MEDIA_CHECK_IDS,
   ...CAPTCHA_CHECK_IDS,
   ...LAYOUT_TABLE_CHECK_IDS,
+  ...VERTICAL_TEXT_CHECK_IDS,
+  ...SITEMAP_CHECK_IDS,
 ] as const satisfies readonly CheckId[];
 
 const APPLICABILITY_OBSERVABLE = new Set<string>(
@@ -58,6 +69,7 @@ interface PageApplicabilityAbsent {
   nontemporalMedia: boolean;
   captcha: boolean;
   layoutTable: boolean;
+  verticalText: boolean;
 }
 
 /**
@@ -75,8 +87,12 @@ export async function applicabilityObservationsForPage(
       collectSrc,
       matchSrc,
       isLayoutTableSrc,
+      verticalTextSrc,
       probeSrc,
     }) => {
+      const hasVerticalText = new Function(
+        `return (${verticalTextSrc})`,
+      )() as () => boolean;
       const { matchesPattern, collectCandidates, elementLooksLikeCaptcha } =
         new Function(`return (${probeSrc})`)()(
           matchesSrc,
@@ -120,6 +136,7 @@ export async function applicabilityObservationsForPage(
         nontemporalMedia: !hasNontemporalMedia(),
         captcha: !hasCaptcha(),
         layoutTable: !hasLayoutTable(),
+        verticalText: !hasVerticalText(),
       } satisfies PageApplicabilityAbsent;
     },
     {
@@ -128,6 +145,7 @@ export async function applicabilityObservationsForPage(
       collectSrc: BROWSER_COLLECT_CAPTCHA_SRC,
       matchSrc: BROWSER_CAPTCHA_MATCH_SRC,
       isLayoutTableSrc: IS_LAYOUT_TABLE_SRC,
+      verticalTextSrc: HAS_VERTICAL_TEXT_SRC,
       probeSrc: captchaProbeBootstrap.toString(),
     },
   );
@@ -157,6 +175,14 @@ export async function applicabilityObservationsForPage(
     observations.push({
       checkId: "layout-table-linearization",
       fact: "No layout table without headers in audited DOM.",
+      url,
+    });
+  }
+
+  if (absent.verticalText) {
+    observations.push({
+      checkId: "vertical-reflow",
+      fact: "No text with a vertical reading direction in audited DOM.",
       url,
     });
   }

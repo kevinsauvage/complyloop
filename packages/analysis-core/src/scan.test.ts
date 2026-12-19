@@ -4,7 +4,12 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { scanChangedFiles, scanFile, scanProject } from "./scan";
+import {
+  downgradeInferredFinding,
+  scanChangedFiles,
+  scanFile,
+  scanProject,
+} from "./scan";
 
 const tempDirs: string[] = [];
 
@@ -79,5 +84,43 @@ describe("scanChangedFiles", () => {
     expect(
       result.findings.some((finding) => finding.checkId === "img-alt"),
     ).toBe(true);
+  });
+});
+
+describe("downgradeInferredFinding", () => {
+  const finding = (checkId: string, kind: "violation" | "warning") =>
+    ({
+      checkId,
+      kind,
+      severity: "serious",
+      confidence: "high",
+      reason: "x",
+      location: { kind: "source", filePath: "a.tsx", line: 1, column: 1 },
+      fix: null,
+    }) as never;
+
+  it("turns a heuristic check's violation into a warning", () => {
+    const result = downgradeInferredFinding(
+      finding("media-controls-present", "violation"),
+    );
+    expect(result.kind).toBe("warning");
+  });
+
+  it("leaves deterministic checks untouched", () => {
+    expect(downgradeInferredFinding(finding("img-alt", "violation")).kind).toBe(
+      "violation",
+    );
+  });
+
+  it("never emits a violation from a heuristic check on real source", () => {
+    const root = makeTempTree({
+      "Video.tsx":
+        'export const V = () => <div><video src="a.mp4" /><table><tr><td>1</td></tr><tr><td>2</td></tr></table></div>;',
+    });
+    const kinds = scanFile(root, "Video.tsx")
+      .filter((f) => f.checkId === "media-controls-present")
+      .map((f) => f.kind);
+    expect(kinds.length).toBeGreaterThan(0);
+    expect(kinds).not.toContain("violation");
   });
 });

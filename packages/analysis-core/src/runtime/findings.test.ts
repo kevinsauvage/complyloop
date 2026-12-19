@@ -16,13 +16,6 @@ describe("axe rule mapping", () => {
     expect(checkIdForAxeRule("video-caption")).toBe("video-caption");
     expect(checkIdForAxeRule("html-has-doctype")).toBe("doctype");
     expect(checkIdForAxeRule("aria-roles")).toBe("aria-role");
-    expect(checkIdForAxeRule("focus-order-semantics")).toBe(
-      "focus-order-logical",
-    );
-    expect(checkIdForAxeRule("identical-links-same-purpose")).toBe(
-      "identical-links-purpose",
-    );
-    expect(checkIdForAxeRule("hidden-content")).toBe("hidden-content");
     expect(checkIdForAxeRule("html-lang-valid")).toBe("html-lang-valid");
     expect(checkIdForAxeRule("unknown-rule")).toBeUndefined();
   });

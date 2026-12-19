@@ -25,6 +25,16 @@ const declaredIdsFor = (analyzer: AnalyzerId): string[] =>
   );
 
 describe("check registry", () => {
+  it("only drops a check's code findings on rendered pages when a runtime analyzer can emit it", () => {
+    const orphaned = CHECK_REGISTRY.filter(
+      (entry) =>
+        "packageTwinSource" in entry &&
+        entry.packageTwinSource === true &&
+        !declared(entry.id).some((analyzer) => analyzer !== "jsx-a11y"),
+    ).map((entry) => entry.id);
+    expect(orphaned).toEqual([]);
+  });
+
   it("lists every check id exactly once", () => {
     const ids = CHECK_REGISTRY.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -53,12 +63,14 @@ describe("check registry", () => {
     }
   });
 
-  it("declares site-level only for site_level authority and linkinator only for broken-link", () => {
+  it("declares site-level only for site_level authority and linkinator only for the link-check ids", () => {
     for (const entry of CHECK_REGISTRY) {
       const isSiteLevel = declared(entry.id).includes("site-level");
       expect(isSiteLevel, entry.id).toBe(entry.authority === "site_level");
       const isLinkinator = declared(entry.id).includes("linkinator");
-      expect(isLinkinator, entry.id).toBe(entry.id === "broken-link");
+      expect(isLinkinator, entry.id).toBe(
+        entry.id === "broken-link" || entry.id === "sitemap-links",
+      );
     }
   });
 

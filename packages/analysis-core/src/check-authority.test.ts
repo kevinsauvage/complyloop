@@ -34,7 +34,6 @@ const COMPOSITION_SENSITIVE = [
   "heading-order",
   "empty-heading",
   "aria-hidden-focusable",
-  "duplicate-id",
   "text-spacing",
 ] as const;
 
@@ -82,7 +81,7 @@ describe("check authority", () => {
     }
     expect(isRuntimeOnlyCheck("img-alt")).toBe(false);
     expect(isRuntimeOnlyCheck("input-label")).toBe(false);
-    expect(RUNTIME_ONLY_CHECK_IDS.length).toBeGreaterThan(45);
+    expect(RUNTIME_ONLY_CHECK_IDS.length).toBeGreaterThan(40);
   });
 
   it("keeps runtime findings open only for authority-gated ids", () => {
@@ -147,7 +146,7 @@ describe("check authority", () => {
     expect(isHeuristicCheck("reflow")).toBe(false);
     expect(authorityForCheck("reflow")).toBe("runtime_only");
     expect(authorityForCheck("video-caption")).toBe("runtime_only");
-    expect(authorityForCheck("audio-caption")).toBe("runtime_only");
+    expect(authorityForCheck("audio-caption")).toBe("standard");
     expect(authorityForCheck("media-controls-present")).toBe("heuristic");
 
     expect(authorityForCheck("color-contrast")).toBe("runtime_only");

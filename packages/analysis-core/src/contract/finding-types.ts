@@ -13,7 +13,8 @@ export type AnalyzerId =
   | "html-validate"
   | "playwright-custom"
   | "site-level"
-  | "linkinator";
+  | "linkinator"
+  | "human-review";
 
 export interface AnalyzerContribution {
   analyzerId: AnalyzerId;
@@ -78,6 +79,7 @@ export const ANALYZER_META: Record<
   "playwright-custom": { engine: "runtime", priority: 2 },
   "site-level": { engine: "runtime", priority: 3 },
   linkinator: { engine: "runtime", priority: 4 },
+  "human-review": { engine: "runtime", priority: 7 },
   ast: { engine: "ast", priority: 5 },
   "jsx-a11y": { engine: "ast", priority: 6 },
 };

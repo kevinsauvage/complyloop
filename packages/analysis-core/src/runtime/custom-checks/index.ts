@@ -12,6 +12,7 @@ import { accessibleAuthEnhancedViolation } from "./accessible-auth-enhanced.ts";
 import { captchaAlternativeViolation } from "./captcha-alternative.ts";
 import { cssOffUnderstandableViolation } from "./css-off-understandable.ts";
 import { dialogFocusViolations } from "./dialog-focus.ts";
+import { dirValueViolations } from "./dir-value.ts";
 import { errorPreventionViolation } from "./error-prevention.ts";
 import { focusCustomViolations } from "./focus.ts";
 import { formErrorSubmitViolation } from "./form-error-submit.ts";
@@ -23,11 +24,19 @@ import { mediaKeyboardViolation } from "./media-keyboard.ts";
 import { nonTextContrastViolation } from "./non-text-contrast.ts";
 import { reducedMotionViolation } from "./reduced-motion.ts";
 import { reflowViolation } from "./reflow.ts";
+import {
+  REVIEW_MEASUREMENT_PROBES,
+  REVIEW_VIEWPORT_PROBES,
+} from "./review-probes.ts";
 import { supplementaryContentKeyboardViolation } from "./supplementary-content-keyboard.ts";
+import { tableHeaderOrientationViolation } from "./table-header-orientation.ts";
 import { targetSizeEnhancedViolation } from "./target-size-enhanced.ts";
 import { textSpacingRuntimeViolation } from "./text-spacing-runtime.ts";
 import type { CustomViolation } from "./types.ts";
+import { verticalReflowViolation } from "./vertical-reflow.ts";
 import { widgetKeyboardViolations } from "./widget-keyboard.ts";
+
+export const CSS_ANIMATION_PROBE_ID = "css-animation";
 
 export function findingsFromCustomViolations(
   pageUrl: string,
@@ -164,6 +173,12 @@ const MEASUREMENT_PROBES: readonly GuardedProbe[] = [
     id: "supplementary-content-keyboard",
     run: (page) => supplementaryContentKeyboardViolation(page),
   },
+  { id: "dir-value", run: (page) => dirValueViolations(page) },
+  {
+    id: "table-header-orientation",
+    run: (page) => tableHeaderOrientationViolation(page),
+  },
+  ...REVIEW_MEASUREMENT_PROBES,
 ];
 
 /**
@@ -191,9 +206,14 @@ const VIEWPORT_PROBES: readonly GuardedProbe[] = [
   { id: "reduced-motion", run: (page) => reducedMotionViolation(page) },
   { id: "reflow", run: (page) => reflowViolation(page) },
   {
+    id: "vertical-reflow",
+    run: (page) => verticalReflowViolation(page),
+  },
+  {
     id: "target-size-enhanced",
     run: (page) => targetSizeEnhancedViolation(page),
   },
+  ...REVIEW_VIEWPORT_PROBES,
 ];
 
 /**
@@ -209,6 +229,13 @@ async function restorePageAfterMutatingProbes(page: Page): Promise<void> {
   });
   await page.waitForTimeout(250);
 }
+
+export const RUNTIME_PROBE_IDS: readonly string[] = [
+  ...MEASUREMENT_PROBES,
+  ...INTERACTION_PROBES,
+  ...VIEWPORT_PROBES,
+  { id: CSS_ANIMATION_PROBE_ID },
+].map((probe) => probe.id);
 
 async function collectCustomViolations(
   page: Page,

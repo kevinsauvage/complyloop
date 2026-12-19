@@ -28,6 +28,7 @@ import {
   audioDescriptionTrackCheck,
   autoplayMediaCheck,
   captionsLiveCheck,
+  embedCanvasAltCheck,
   imageDetailedDescriptionCheck,
   mediaControlsPresentCheck,
   mediaKeyboardStaticCheck,
@@ -103,6 +104,7 @@ export const allChecks: AccessibilityCheck[] = [
   imageDetailedDescriptionCheck,
   mediaControlsPresentCheck,
   nontemporalMediaAltCheck,
+  embedCanvasAltCheck,
   fieldGroupingCheck,
   noAutoRefreshCheck,
   audioDescriptionTrackCheck,
@@ -138,7 +140,7 @@ export const allChecks: AccessibilityCheck[] = [
  * 2026.10.19.2: root <li> and <Link {...props}/> wrappers are not judged,
  * loading spinners and project-defined animate-* classes are not motion.
  */
-export const ANALYSIS_ENGINE_VERSION = "2026.10.20.1";
+export const ANALYSIS_ENGINE_VERSION = "2026.12.18.1";
 
 /**
  * Stable signature of the shipped AST engine: behavior version + check id set.

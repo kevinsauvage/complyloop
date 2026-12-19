@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { parseSource } from "../../parse.ts";
 import type { AccessibilityCheck } from "../../types.ts";
-import { newWindowOnloadCheck } from "./behavior.ts";
 import {
   captchaAlternativeCheck,
   formErrorAssociationCheck,
@@ -130,32 +129,6 @@ describe("captcha-alternative", () => {
       run(
         captchaAlternativeCheck,
         `const A = () => <ReCAPTCHA sitekey="x" />;`,
-      ),
-    ).toHaveLength(1);
-  });
-});
-
-describe("new-window-onload", () => {
-  it("accepts a link that references a shared new-tab hint", () => {
-    expect(
-      run(
-        newWindowOnloadCheck,
-        `const A = () => <a href="https://x.dev" target="_blank">Docs<NewTabHint /></a>;`,
-      ),
-    ).toHaveLength(0);
-    expect(
-      run(
-        newWindowOnloadCheck,
-        'const A = () => <a href="https://x.dev" target="_blank" aria-label={`Docs (${NEW_TAB_LABEL})`}>Docs</a>;',
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("still flags a _blank link with no warning at all", () => {
-    expect(
-      run(
-        newWindowOnloadCheck,
-        `const A = () => <a href="https://x.dev" target="_blank">Docs</a>;`,
       ),
     ).toHaveLength(1);
   });

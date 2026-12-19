@@ -1,13 +1,11 @@
 import { catalogControlIds } from "../catalog.ts";
 import type { FrameworkPreset } from "../registry.ts";
 import { rgaaControls } from "../rgaa/controls.ts";
+import { rgaaPresets } from "../rgaa/presets.ts";
 import { wcagFramework } from "./controls";
 
-/**
- * AAA / enhanced heuristics that must not leak into the AA assessment target.
- * Everything else in the catalog is AA unless listed in {@link WCAG_FULL_ONLY_IDS}.
- */
-const WCAG_EXTRA_ONLY_IDS = new Set(
+/** AAA criteria: every A and AA criterion must stay in the AA target. */
+const WCAG_AAA_IDS = new Set(
   catalogControlIds([
     "ctl-focus-not-obscured-enhanced",
     "ctl-focus-appearance",
@@ -15,14 +13,6 @@ const WCAG_EXTRA_ONLY_IDS = new Set(
     "ctl-color-contrast-enhanced",
     "ctl-target-size-enhanced",
     "ctl-reduced-motion",
-    "ctl-pointer-gesture",
-    "ctl-pointer-cancellation",
-    "ctl-motion-actuation",
-    "ctl-focus-context-change",
-    "ctl-input-context-change",
-    "ctl-sensory-characteristics",
-    "ctl-image-of-text",
-    "ctl-error-suggestion",
   ]),
 );
 
@@ -51,7 +41,6 @@ const WCAG_FULL_ONLY_IDS = new Set(
     "ctl-button-name-relevant",
     "ctl-validation-relevant",
     "ctl-office-docs-alt",
-    "ctl-flash-threshold",
     "ctl-consistent-lang",
     "ctl-consistent-page-heading",
   ]),
@@ -61,27 +50,20 @@ function wcagAaControlIds(): string[] {
   return rgaaControls
     .filter(
       (control) =>
-        !WCAG_EXTRA_ONLY_IDS.has(control.id) &&
-        !WCAG_FULL_ONLY_IDS.has(control.id),
+        !WCAG_AAA_IDS.has(control.id) && !WCAG_FULL_ONLY_IDS.has(control.id),
     )
     .map((control) => control.id);
 }
 
-function wcagExtraControlIds(): string[] {
-  return rgaaControls
-    .filter((control) => !WCAG_FULL_ONLY_IDS.has(control.id))
-    .map((control) => control.id);
+function rgaaAndWcagAaControlIds(): string[] {
+  const ids = new Set([
+    ...rgaaPresets.flatMap((preset) => preset.controlIds),
+    ...wcagAaControlIds(),
+  ]);
+  return [...ids];
 }
 
 export const wcagPresets: FrameworkPreset[] = [
-  {
-    id: "preset-wcag-full",
-    name: "Full WCAG 2.2",
-    description:
-      "Every catalog control for WCAG (automated and human-reviewed)",
-    frameworkId: wcagFramework.id,
-    controlIds: rgaaControls.map((control) => control.id),
-  },
   {
     id: "preset-wcag-aa",
     name: "WCAG 2.2 AA",
@@ -90,10 +72,18 @@ export const wcagPresets: FrameworkPreset[] = [
     controlIds: wcagAaControlIds(),
   },
   {
-    id: "preset-wcag-aaa",
-    name: "WCAG 2.2 extra checks",
-    description: "AA plus extra heuristic checks; not WCAG AAA",
+    id: "preset-rgaa-wcag-aa",
+    name: "RGAA 4 + WCAG 2.2 AA",
+    description: "Every RGAA 4 control and every WCAG 2.2 AA control, no AAA",
     frameworkId: wcagFramework.id,
-    controlIds: wcagExtraControlIds(),
+    controlIds: rgaaAndWcagAaControlIds(),
+  },
+  {
+    id: "preset-wcag-full",
+    name: "Everything: RGAA 4 + WCAG 2.2, with AAA",
+    description:
+      "Every control ComplyLoop has: RGAA 4, WCAG 2.2 AA and its six AAA criteria",
+    frameworkId: wcagFramework.id,
+    controlIds: rgaaControls.map((control) => control.id),
   },
 ];

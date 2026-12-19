@@ -197,6 +197,33 @@ describe("focusCustomViolations", () => {
   );
 
   it.skipIf(!chromiumExecutableAvailable())(
+    "focus-not-obscured judges the settled scroll position under smooth scrolling",
+    async () => {
+      await withProbePage(
+        `
+        <!doctype html><html lang="fr"><head><style>
+          html { scroll-behavior: smooth; scroll-padding-bottom: 100px; }
+          button:focus-visible { outline: 3px solid #005fcc; }
+          #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 100px; background: #fff; }
+          body { height: 3000px; margin: 0; }
+          #go { position: absolute; top: 640px; left: 20px; width: 120px; height: 40px; }
+        </style></head><body>
+          <div id="bar">Banner</div>
+          <button id="go">Go</button>
+        </body></html>
+      `,
+        async (page) => {
+          const violations = await focusCustomViolations(page);
+          expect(violations.find((v) => v.id === "focus-not-obscured")).toBe(
+            undefined,
+          );
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
     "reports a truncated walk as an advisory instead of a clean pass",
     async () => {
       await withProbePage(
@@ -222,6 +249,24 @@ describe("focusCustomViolations", () => {
           expect(advisories[0]!.nodes[0]!.failureSummary).toContain(
             "Focus walk stopped after 3 Tab stops",
           );
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "focus-removed flags a script that blurs an element on focus",
+    async () => {
+      await withProbePage(
+        `<!doctype html><html lang="en"><body>
+          <button id="bad" onfocus="this.blur()">Bad</button>
+          <button id="ok">Ok</button>
+        </body></html>`,
+        async (page) => {
+          const violations = await focusCustomViolations(page);
+          const removed = violations.find((v) => v.id === "focus-removed");
+          expect(removed?.nodes.map((n) => n.target[0])).toEqual(["#bad"]);
         },
       );
     },

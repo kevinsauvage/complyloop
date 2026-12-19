@@ -130,7 +130,7 @@ describe("html-validate rendered pass", () => {
         expect(f.every((x) => x.location.kind === "dom")).toBe(true);
         expect(f.some((x) => x.checkId === "landmark-one-main")).toBe(false);
         expect(f.some((x) => x.checkId === "css-for-presentation")).toBe(true);
-        expect(f.some((x) => x.checkId === "duplicate-id")).toBe(false);
+        expect(f.some((x) => x.checkId === "duplicate-id")).toBe(true);
         expect(f.some((x) => x.checkId === "nested-interactive")).toBe(false);
         const dom = f
           .filter((x) => x.location.kind === "dom")
@@ -143,12 +143,12 @@ describe("html-validate rendered pass", () => {
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );
 
-  it("does not emit duplicate-id (axe owns id uniqueness on the rendered DOM)", async () => {
+  it("emits duplicate-id for duplicate ids on the rendered DOM (axe 4.14 disabled its duplicate-id rule)", async () => {
     const s = serialized(
       `<html><body><span id="d"></span><span id="d"></span></body></html>`,
     );
     const f = await htmlValidateFindingsFromSerialized(s, URL);
-    expect(f.some((x) => x.checkId === "duplicate-id")).toBe(false);
+    expect(f.some((x) => x.checkId === "duplicate-id")).toBe(true);
   });
 
   it("does not emit form-error-association for broken idrefs (axe-owned)", async () => {
@@ -171,7 +171,7 @@ describe("html-validate rendered pass", () => {
     ).toBe(false);
   });
 
-  it("only emits markup-nesting and css-for-presentation", async () => {
+  it("only emits markup-nesting, css-for-presentation and duplicate-id", async () => {
     const s = serialized(
       `<html><body><main id="a"></main><main id="b"></main><label for="x">x</label><p align="center">y</p><span id="d"></span><span id="d"></span></body></html>`,
     );
@@ -179,7 +179,11 @@ describe("html-validate rendered pass", () => {
       (await htmlValidateFindingsFromSerialized(s, URL)).map((f) => f.checkId),
     );
     for (const id of checkIds) {
-      expect(["markup-nesting", "css-for-presentation"]).toContain(id);
+      expect([
+        "markup-nesting",
+        "css-for-presentation",
+        "duplicate-id",
+      ]).toContain(id);
     }
   });
 });
@@ -207,8 +211,8 @@ describe("checkIdForHtmlValidateRule", () => {
     );
   });
 
-  it("does not map duplicate-id, landmark, or idref rules", () => {
-    expect(checkIdForHtmlValidateRule("no-dup-id")).toBeUndefined();
+  it("maps duplicate ids but not landmark or idref rules", () => {
+    expect(checkIdForHtmlValidateRule("no-dup-id")).toBe("duplicate-id");
     expect(checkIdForHtmlValidateRule("no-multiple-main")).toBeUndefined();
     expect(checkIdForHtmlValidateRule("unique-landmark")).toBeUndefined();
     expect(checkIdForHtmlValidateRule("no-missing-references")).toBeUndefined();

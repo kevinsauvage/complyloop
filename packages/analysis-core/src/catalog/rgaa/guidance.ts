@@ -111,12 +111,6 @@ const guidance: Record<CheckId, CheckGuidance> = {
     howToFix:
       "Add every property the role requires (checkbox → aria-checked, combobox → aria-controls and aria-expanded, slider → aria-valuenow).",
   },
-  "no-autofocus": {
-    impact:
-      "Focus jumping to an unexpected field on load disorients keyboard and screen reader users and can skip page context.",
-    howToFix:
-      "Remove autoFocus. Let the user tab to the field, or move focus only after an explicit user action (opening a dialog).",
-  },
   "keyboard-interaction": {
     impact:
       "Pointer-only handlers leave keyboard users unable to activate the control or perceive hover-only information.",
@@ -237,12 +231,6 @@ const guidance: Record<CheckId, CheckGuidance> = {
     howToFix:
       'Add a lang attribute to the element wrapping the foreign-language passage, e.g. <span lang="es">…</span>.',
   },
-  "aria-roledescription": {
-    impact:
-      "An empty or vague aria-roledescription gives assistive technologies a meaningless role name in place of the real one (WCAG 4.1.2).",
-    howToFix:
-      "Provide a non-empty, concise roledescription that adds meaning; never leave it empty, and do not duplicate the implicit role name.",
-  },
   "presentation-role": {
     impact:
       "A focusable element inside role='presentation'/'none' is removed from the accessibility tree but still focusable, creating a silent, unusable control (WCAG 4.1.2).",
@@ -350,6 +338,106 @@ const guidance: Record<CheckId, CheckGuidance> = {
     howToFix:
       'Replace the styled <p> with the matching h1–h6, or add role="heading" and aria-level if a native heading is impossible.',
   },
+  "embed-canvas-alt": {
+    impact:
+      "A screen reader announces an unnamed canvas or image embed as nothing, or skips it, so its information is lost (RGAA 1.1).",
+    howToFix:
+      'Informative: add role="img" and aria-label, put fallback text inside the canvas, or place a link to a text version next to it. Decorative: add aria-hidden="true".',
+  },
+  "css-hover-reveal": {
+    impact:
+      "Keyboard users never see content that only appears on hover (RGAA 10.14).",
+    howToFix:
+      "Add the same rule for :focus or :focus-within, and keep the content visible while it is hovered or focused.",
+  },
+  "css-color-background": {
+    impact:
+      "A user stylesheet or forced colours can make text unreadable when only one of colour and background is set (RGAA 10.5).",
+    howToFix:
+      "Declare a background wherever you declare a text colour, and the other way round, at the same level or on an ancestor.",
+  },
+  "css-animation": {
+    impact:
+      "Moving content that never stops distracts users and makes reading hard (RGAA 13.8).",
+    howToFix:
+      "Stop the animation after 5 seconds, or give a visible control to pause it. Respect prefers-reduced-motion.",
+  },
+  "table-header-cells": {
+    impact:
+      "Without header cells, a screen reader cannot tell which header a data cell belongs to (RGAA 5.6).",
+    howToFix:
+      "Use th for header cells, with scope, instead of td with bold text.",
+  },
+  "fake-list": {
+    impact:
+      "A screen reader does not announce a list or its length when bullets are typed text (RGAA 9.3).",
+    howToFix: "Use ul and li, or ol and li, and style the bullets with CSS.",
+  },
+  "required-field-marker": {
+    impact:
+      "Users learn a field is required only after an error if the form never says so (RGAA 11.10).",
+    howToFix:
+      "Add the word required, or a * explained in a legend, to the label, next to the required attribute.",
+  },
+  "format-hint": {
+    impact:
+      "A user cannot guess a format that only appears in an error message (RGAA 11.10).",
+    howToFix:
+      "Show the format and an example in the label or in text linked with aria-describedby.",
+  },
+  "label-position": {
+    impact:
+      "A label far from its field is hard to find for users who zoom or use magnifiers (RGAA 11.4).",
+    howToFix:
+      "Place the label above or before text fields, and below or after checkboxes and radios.",
+  },
+  "lang-mismatch": {
+    impact:
+      "A wrong language code makes a screen reader read the page with the wrong voice (RGAA 8.4).",
+    howToFix:
+      "Set the lang attribute of <html> to the language of the page content.",
+  },
+  "lang-parts-mismatch": {
+    impact:
+      "A wrong lang on a passage makes a screen reader pronounce it with the wrong voice (RGAA 8.8).",
+    howToFix:
+      "Set lang on the passage to its own language, or remove it when it matches the page.",
+  },
+  "orientation-content": {
+    impact:
+      "Users who cannot rotate their device lose content that only shows in the other orientation (RGAA 13.9).",
+    howToFix: "Do not hide content or controls in an orientation media query.",
+  },
+  "text-zoom": {
+    impact:
+      "Low-vision users who enlarge text lose what a fixed-size box cuts off (RGAA 10.4).",
+    howToFix:
+      "Use min-height, rem and auto sizes on text containers instead of fixed heights with hidden overflow.",
+  },
+  "sitemap-links": {
+    impact:
+      "A sitemap with dead links leaves users without the overview it promises (RGAA 12.3).",
+    howToFix:
+      "Fix or remove the dead links on the sitemap page, and generate it from the site routes.",
+  },
+  "vertical-reflow": {
+    impact:
+      "Low-vision users of vertical scripts cannot enlarge the page without scrolling both ways (RGAA 10.11.2).",
+    howToFix:
+      "Let vertical-text blocks size to their container so the page does not need vertical scrolling at 256 px of height.",
+  },
+  "dir-value": {
+    impact:
+      "An invalid dir value is ignored by browsers, so mixed-direction text can render in the wrong order (RGAA 8.10).",
+    howToFix:
+      'Set dir to "ltr" or "rtl" on the element whose direction changes, with no spaces or other values.',
+  },
+  "focus-removed": {
+    impact:
+      "When a script moves focus away at once, keyboard users lose their place and cannot use the control (RGAA 7.3.2).",
+    howToFix:
+      "Remove the blur() call or the handler that moves focus on focus. Move focus only when the user triggers an action.",
+  },
   doctype: {
     impact:
       "Without a doctype, browsers may use quirks mode and assistive technologies can misread the tree (RGAA 8.1).",
@@ -367,12 +455,6 @@ const guidance: Record<CheckId, CheckGuidance> = {
       "Password managers and browsers cannot fill identity fields, which blocks users with cognitive disabilities (WCAG 1.3.5 / RGAA 11.13).",
     howToFix:
       'Add autoComplete with a token such as "email", "current-password", "name", or "tel" on identity fields.',
-  },
-  "no-accesskey": {
-    impact:
-      "Single-key accessKey shortcuts steal keystrokes from screen readers and cannot be turned off (WCAG 2.1.4 / RGAA 12.10).",
-    howToFix:
-      "Remove accessKey. If a shortcut is essential, require a modifier and provide a way to remap or disable it.",
   },
   optgroup: {
     impact:
@@ -667,24 +749,6 @@ const guidance: Record<CheckId, CheckGuidance> = {
       "Deaf and hard-of-hearing users cannot follow live audio in synchronized media without captions.",
     howToFix:
       'Provide live captions via <track kind="captions"> or the streaming platform’s caption service.',
-  },
-  "focus-order-logical": {
-    impact:
-      "When tab order jumps around the page, keyboard users lose their place and may activate the wrong control.",
-    howToFix:
-      "Match DOM tab order to the visual layout; avoid positive tabindex and CSS order inversions (WCAG 2.4.3).",
-  },
-  "identical-links-purpose": {
-    impact:
-      "Screen reader users hear duplicate link names but land on different destinations.",
-    howToFix:
-      "Give links unique names or ensure same-named links go to the same place (WCAG 2.4.9).",
-  },
-  "hidden-content": {
-    impact:
-      "Content hidden visually but exposed to assistive technology creates confusing navigation noise.",
-    howToFix:
-      "Use aria-hidden on decorative or off-screen content that sighted users cannot see.",
   },
   "css-for-presentation": {
     impact:

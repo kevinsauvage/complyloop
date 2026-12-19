@@ -54,6 +54,38 @@ describe("brokenLinkFindingsForUrls", () => {
     });
   });
 
+  it("seeds the sitemap page and reports its broken links as sitemap findings", async () => {
+    checkMock.mockResolvedValue({
+      passed: false,
+      links: [
+        {
+          url: "https://app.example/gone",
+          state: "BROKEN",
+          status: 404,
+          parent: "https://app.example/plan-du-site",
+        },
+      ],
+    });
+
+    const findings = await brokenLinkFindingsForUrls(["https://app.example/"], {
+      snapshots: [
+        {
+          url: "https://app.example/",
+          sitemapHref: "/plan-du-site#top",
+          elementIds: [],
+          fragmentLinks: [],
+        } as never,
+      ],
+    });
+    expect(checkMock.mock.calls[0]?.[0]).toMatchObject({
+      path: "https://app.example/plan-du-site",
+    });
+    expect(findings.map((finding) => finding.checkId).sort()).toEqual([
+      "broken-link",
+      "sitemap-links",
+    ]);
+  });
+
   it("flags broken same-page fragment links from snapshots", async () => {
     checkMock.mockResolvedValue({ passed: true, links: [] });
 
