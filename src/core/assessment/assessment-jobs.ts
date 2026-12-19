@@ -8,7 +8,7 @@ import {
 /**
  * Worker progress vocabulary: the pipeline stage a running job is in. Written
  * best-effort onto the job payload (see `updateAssessmentJobStage`) and
- * rendered by the Pipeline section — the status column stays the source of
+ * shown on the Assessments tab — the status column stays the source of
  * truth, this is only the "what is it doing" hint.
  */
 export const ASSESSMENT_JOB_STAGES = [
@@ -40,6 +40,8 @@ export const assessmentJobPayloadSchema = z.object({
   // should be re-audited. Carried on the payload (not a new column) so the
   // queue stays one table and the worker can resolve the finding itself.
   findingId: z.string().optional(),
+  // `review_requirement` jobs only: the AI review row the worker fills in.
+  reviewId: z.string().optional(),
   stage: assessmentJobStageSchema.optional(),
   stageStartedAt: z.string().optional(),
 });

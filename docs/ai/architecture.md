@@ -192,6 +192,13 @@ Chain per domain. `exists` = shipped, `evolves` = shipped but domain-blind today
 
 ## Persistence
 
+- **AI reviews of manual requirements** — `requirement_ai_reviews` holds one
+  row per draft (jsonb payload: page extracts, verdict, reasoning, model,
+  decision). The worker fills it (`review_requirement` job: Playwright cannot
+  run in an action); a person accepts or rejects it, which is the only thing
+  that ever changes a requirement. `looks_wrong` accepted becomes a finding with
+  `analyzerId: "human-review"` (not a registered check, so the orphan reconcile
+  skips it and automated verification refuses it).
 - **Tenancy** — orgs + RBAC (`src/core/rbac.ts`). Roles
   `owner|admin|member|viewer`; members triage and remediate, while
   compliance decisions (requirement exceptions, human passes) need
@@ -399,10 +406,14 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   a cancelled run saves nothing). Idempotency keys map to a fixed job id.
   The old `assessment_jobs` table is no longer used; drop it in a later
   migration once a release on pg-boss is live (expand, then contract).
+  **Run log** — `assessment_job_events` (stage, page and done rows, route
+  paths and check counts only) is written best-effort by the worker, read by
+  the run page and its `events` route, and pruned after 7 days. Nothing that
+  derives statuses reads it. Migrate before the worker runs new code.
   Two triggers, one queued topology, one job model:
   - **Manual** — `runAssessmentAction` enqueues (`queued`, `attempts: 0`)
     and schedules the drain in `after()`. The click resolves fast with
-    "queued" copy; progress lives in the Pipeline section (polls every 3s,
+    "queued" copy; progress lives on the Assessments tab (polls every 3s,
     refreshes on completion). A second click while a scan is live is refused;
     a click while a job is queued-due re-kicks the worker without enqueuing
     a duplicate — claims are serial per project.

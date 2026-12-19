@@ -16,6 +16,7 @@ test.describe("compliance loops", () => {
       }),
     ).toBeVisible();
 
+    await page.goto(projectPath("assessments"));
     await page.getByRole("button", { name: "Run assessment" }).click();
     await expect(
       page

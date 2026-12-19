@@ -16,17 +16,10 @@ function hasActiveJob(jobs: AssessmentJob[]): boolean {
   );
 }
 
-export function AssessmentJobStatusLive({
-  projectId,
-  initialJobs,
-  canRetry,
-  canCancel,
-}: {
-  projectId: string;
-  initialJobs: AssessmentJob[];
-  canRetry: boolean;
-  canCancel: boolean;
-}) {
+export function useLiveAssessmentJobs(
+  projectId: string,
+  initialJobs: AssessmentJob[],
+) {
   const router = useRouter();
   const [jobs, setJobs] = useState(initialJobs);
   const [pollError, setPollError] = useState<string | null>(null);
@@ -91,10 +84,28 @@ export function AssessmentJobStatusLive({
     };
   }, [polling, projectId, router]);
 
+  return { jobs, pollError };
+}
+
+export function AssessmentJobStatusLive({
+  projectId,
+  initialJobs,
+  canRetry,
+  canCancel,
+}: {
+  projectId: string;
+  initialJobs: AssessmentJob[];
+  canRetry: boolean;
+  canCancel: boolean;
+}) {
+  const { jobs, pollError } = useLiveAssessmentJobs(projectId, initialJobs);
   return (
     <AssessmentJobStatus
       projectId={projectId}
-      jobs={jobs}
+      // Polls return every recent job; finished runs live in the history.
+      jobs={jobs.filter(
+        (job) => job.status !== "succeeded" && job.status !== "cancelled",
+      )}
       canRetry={canRetry}
       canCancel={canCancel}
       pollError={pollError}

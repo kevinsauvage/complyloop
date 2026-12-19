@@ -9,6 +9,7 @@ import {
 } from "@complyloop/analysis-core/contract/entities";
 import type { AssessmentEngines } from "@complyloop/analysis-core/contract/finding-types";
 import { mergeRawFindings } from "@complyloop/analysis-core/merge-findings";
+import { checkIdsForFailedProbes } from "@complyloop/analysis-core/runtime/custom-checks/probe-checks";
 import type { RuntimeScanResult } from "@complyloop/analysis-core/runtime/findings";
 import { scanRuntime } from "@complyloop/analysis-core/runtime/scan";
 import { DEFAULT_THEME_CONDITIONS } from "@complyloop/analysis-core/runtime/theme-conditions";
@@ -37,6 +38,7 @@ interface RuntimeScanEngineInput {
   siteLevelChecksRan?: boolean;
   htmlValidateRan?: boolean;
   linkCheckRan?: boolean;
+  probeFailures?: readonly string[];
   error?: string;
 }
 
@@ -121,6 +123,8 @@ export interface AssessmentScanResult {
     failedRoutes: readonly string[];
     siteLevelChecksRan?: boolean;
     htmlValidateRan?: boolean;
+    /** Check ids whose runtime probe crashed or timed out on an audited page. */
+    failedCheckIds: ReadonlySet<string>;
     applicabilityFacts?: ReadonlyMap<string, string>;
     error?: string;
   };
@@ -290,6 +294,7 @@ export async function scanAssessment(
           browserConditions: DEFAULT_THEME_CONDITIONS,
           scanner: options.runtimeScanner,
           lookup: options.runtimeLookup,
+          onProgress: options.onRuntimeProgress,
         })
       : Promise.resolve<RuntimeScanResult>({
           findings: [],
@@ -382,6 +387,9 @@ export async function scanAssessment(
         .filter((route): route is string => route !== null),
       siteLevelChecksRan: runtimeResult.siteLevelChecksRan,
       htmlValidateRan: runtimeResult.htmlValidateRan,
+      failedCheckIds: checkIdsForFailedProbes(
+        runtimeResult.probeFailures ?? [],
+      ),
       applicabilityFacts: runtimeResult.applicabilityFacts,
       error: runtimeResult.error,
     },

@@ -338,8 +338,7 @@ describe("runAssessmentAction", () => {
 
     expect(result).toEqual({
       ok: true,
-      message:
-        "Assessment queued — the worker picks it up shortly. Track progress in the Pipeline below; you can leave this page.",
+      message: "Assessment queued — the worker picks it up shortly.",
     });
     expect(enqueueAssessmentJob).toHaveBeenCalledWith(
       {
@@ -394,7 +393,7 @@ describe("runAssessmentAction", () => {
     expect(result).toEqual({
       ok: true,
       message:
-        "The last assessment's worker stopped responding — restarting it. Track progress in the Pipeline below.",
+        "The last assessment's worker stopped responding — restarting it.",
     });
     expect(enqueueAssessmentJob).not.toHaveBeenCalled();
     expect(afterFn).toHaveBeenCalledTimes(1);
@@ -417,8 +416,7 @@ describe("runAssessmentAction", () => {
 
     expect(result).toEqual({
       ok: true,
-      message:
-        "An assessment is already running — track it in the Pipeline below.",
+      message: "An assessment is already running.",
     });
     expect(enqueueAssessmentJob).not.toHaveBeenCalled();
     expect(afterFn).not.toHaveBeenCalled();
@@ -442,7 +440,7 @@ describe("runAssessmentAction", () => {
     expect(result).toEqual({
       ok: true,
       message:
-        "An assessment is already queued — kicked the worker to pick it up. Track progress in the Pipeline below.",
+        "An assessment is already queued — kicked the worker to pick it up.",
     });
     expect(enqueueAssessmentJob).not.toHaveBeenCalled();
     expect(scheduleAssessmentDrain).not.toHaveBeenCalled();
@@ -466,8 +464,7 @@ describe("runAssessmentAction", () => {
 
     expect(result).toEqual({
       ok: true,
-      message:
-        "An assessment is already queued — track it in the Pipeline below.",
+      message: "An assessment is already queued.",
     });
     expect(enqueueAssessmentJob).not.toHaveBeenCalled();
     expect(afterFn).not.toHaveBeenCalled();
@@ -492,7 +489,11 @@ describe("cancelAssessmentJobAction", () => {
   it("cancels an active job and records evidence", async () => {
     const workspace = workspaceFor("member");
     mockProjectTx(workspace);
-    cancelAssessmentJob.mockResolvedValue({ id: "job-1", trigger: "manual" });
+    cancelAssessmentJob.mockResolvedValue({
+      id: "job-1",
+      trigger: "manual",
+      payload: {},
+    });
     const form = assessmentForm("p1", { jobId: "job-1" });
 
     const result = await cancelAssessmentJobAction(initialActionState, form);

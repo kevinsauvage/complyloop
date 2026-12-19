@@ -138,29 +138,30 @@ function tempRoot(source: string): string {
 
 describe("runAiFixOnCheckout", () => {
   it("prefers a safe deterministic fix without calling AI", async () => {
-    const source = "export const Footer = () => <input autoFocus />;\n";
-    const attributeStart = source.indexOf(" autoFocus");
+    const source =
+      'export const Footer = () => <video autoPlay src="/a.mp4" />;\n';
+    const attributeStart = source.indexOf(" autoPlay");
     const root = tempRoot(source);
     const propose = vi.fn();
     const deterministicFinding = finding({
       kind: "remove_attribute",
-      attribute: "autoFocus",
+      attribute: "autoPlay",
       span: {
         start: attributeStart,
-        end: attributeStart + " autoFocus".length,
+        end: attributeStart + " autoPlay".length,
       },
     });
-    deterministicFinding.checkId = "no-autofocus";
+    deterministicFinding.checkId = "autoplay-media";
     deterministicFinding.reason = "Avoid autofocus";
     deterministicFinding.location = {
       kind: "source",
       filePath: "Footer.tsx",
       line: 1,
-      column: 28,
+      column: 29,
       // Exact scanner snippet: source identity is snippet-first, so the
       // fixture must carry what scanFile emits (not just the element).
-      snippet: "export const Footer = () => <input autoFocus />;",
-      span: { start: source.indexOf("<input"), end: source.indexOf("/>") + 2 },
+      snippet: 'export const Footer = () => <video autoPlay src="/a.mp4" />;',
+      span: { start: source.indexOf("<video"), end: source.indexOf("/>") + 2 },
     };
 
     const result = await runAiFixOnCheckout(
@@ -172,10 +173,10 @@ describe("runAiFixOnCheckout", () => {
         scan: () =>
           fs
             .readFileSync(path.join(root, "Footer.tsx"), "utf8")
-            .includes("autoFocus")
+            .includes("autoPlay")
             ? [
                 {
-                  checkId: "no-autofocus",
+                  checkId: "autoplay-media",
                   kind: "violation",
                   severity: "serious",
                   confidence: "high",
@@ -184,10 +185,11 @@ describe("runAiFixOnCheckout", () => {
                     kind: "source",
                     filePath: "Footer.tsx",
                     line: 1,
-                    column: 28,
-                    snippet: "export const Footer = () => <input autoFocus />;",
+                    column: 29,
+                    snippet:
+                      'export const Footer = () => <video autoPlay src="/a.mp4" />;',
                     span: {
-                      start: source.indexOf("<input"),
+                      start: source.indexOf("<video"),
                       end: source.indexOf("/>") + 2,
                     },
                   },
@@ -200,7 +202,7 @@ describe("runAiFixOnCheckout", () => {
 
     expect(propose).not.toHaveBeenCalled();
     expect(result.provenance).toBe("deterministic");
-    expect(result.edits[0]?.newText).toContain("<input />");
+    expect(result.edits[0]?.newText).toContain('<video src="/a.mp4" />');
   });
 
   it("uses one AI proposal when no safe deterministic fix exists", async () => {
@@ -293,7 +295,8 @@ describe("runAiFixOnCheckout", () => {
 describe("generatePatchCandidateForFinding", () => {
   it("works on the finding's file without cloning the repository", async () => {
     const project = testProject();
-    const source = "export const Hero = () => <input autoFocus />;\n";
+    const source =
+      'export const Hero = () => <video autoPlay src="/a.mp4" />;\n';
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-fix-file-"));
     tempDirs.push(root);
     fs.writeFileSync(path.join(root, "Hero.tsx"), source, "utf8");
@@ -304,23 +307,23 @@ describe("generatePatchCandidateForFinding", () => {
         fn: (rootPath: string) => Promise<PatchCandidate>,
       ) => fn(root),
     );
-    const attributeStart = source.indexOf(" autoFocus");
+    const attributeStart = source.indexOf(" autoPlay");
     const target = finding({
       kind: "remove_attribute",
-      attribute: "autoFocus",
+      attribute: "autoPlay",
       span: {
         start: attributeStart,
-        end: attributeStart + " autoFocus".length,
+        end: attributeStart + " autoPlay".length,
       },
     });
-    target.checkId = "no-autofocus";
+    target.checkId = "autoplay-media";
     target.location = {
       kind: "source",
       filePath: "Hero.tsx",
       line: 1,
-      column: 1,
+      column: 27,
       snippet: source.trim(),
-      span: { start: source.indexOf("<input"), end: source.indexOf("/>") + 2 },
+      span: { start: source.indexOf("<video"), end: source.indexOf("/>") + 2 },
     };
 
     const result = await generatePatchCandidateForFinding(
@@ -333,7 +336,7 @@ describe("generatePatchCandidateForFinding", () => {
     expect(withProjectFileWorkspaceMock.mock.calls[0]?.[0]).toBe(project);
     expect(withProjectFileWorkspaceMock.mock.calls[0]?.[1]).toBe("Hero.tsx");
     expect(result.edits[0]?.path).toBe("Hero.tsx");
-    expect(result.edits[0]?.newText).toContain("<input />");
+    expect(result.edits[0]?.newText).toContain('<video src="/a.mp4" />');
   });
 });
 

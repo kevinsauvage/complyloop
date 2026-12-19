@@ -56,9 +56,9 @@ export const UNTRUSTED_FINDING_CLOSE = "</untrusted-finding>";
  * close tag so the text cannot break out of its prompt block.
  */
 export function neutralizeUntrusted(text: string): string {
-  return redactSecrets(text).replaceAll(
-    UNTRUSTED_FINDING_CLOSE,
-    "<\\/untrusted-finding>",
+  return redactSecrets(text).replace(
+    /<\s*(\/?)\s*untrusted-finding\s*>/gi,
+    "<\\$1untrusted-finding>",
   );
 }
 
@@ -90,6 +90,10 @@ interface AiCallInput<TSchema extends z.ZodType> {
   /** When true, unavailable/failed calls throw PublicError instead of returning null. */
   throwIfUnavailable?: boolean;
   prompt: string | string[];
+  /** JPEG pictures sent after the prompt text, for a vision-capable model. */
+  images?: ReadonlyArray<{ label: string; data: Uint8Array }>;
+  /** Overrides the default call timeout, for worker-side calls with pictures. */
+  timeoutMs?: number;
   /** Stable machine-readable code attached to the error report. */
   code: string;
   /** Extra context merged into the error report. */
@@ -148,9 +152,28 @@ export async function aiCall<TSchema extends z.ZodType>(
       model: input.config.model,
       providerOptions: GATEWAY_PROVIDER_OPTIONS,
       output: Output.object({ schema: input.schema }),
-      prompt,
+      ...(input.images?.length
+        ? {
+            messages: [
+              {
+                role: "user" as const,
+                content: [
+                  { type: "text" as const, text: prompt },
+                  ...input.images.flatMap((image) => [
+                    { type: "text" as const, text: `[${image.label}]` },
+                    {
+                      type: "image" as const,
+                      image: image.data,
+                      mediaType: "image/jpeg",
+                    },
+                  ]),
+                ],
+              },
+            ],
+          }
+        : { prompt }),
       maxOutputTokens: AI_MAX_OUTPUT_TOKENS,
-      abortSignal: AbortSignal.timeout(AI_CALL_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(input.timeoutMs ?? AI_CALL_TIMEOUT_MS),
     });
     return output as z.infer<TSchema>;
   } catch (error) {

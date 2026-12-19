@@ -45,6 +45,9 @@ const markImplementedInput = z.object({
 const SOURCE_VERIFY_MESSAGE =
   "Source findings are verified by merging the draft pull request and re-assessing.";
 
+const HUMAN_REVIEW_VERIFY_MESSAGE =
+  "A reviewer raised this finding, so no automated re-check applies. Fix the site, then request a new review or mark the requirement passed.";
+
 const VERIFY_REQUIRES_IMPLEMENTED_MESSAGE =
   "Verification requires status implemented.";
 
@@ -95,6 +98,9 @@ export async function verifyRemediationAction(
       }
       if (live.location.kind === "source") {
         throw new PublicError(SOURCE_VERIFY_MESSAGE);
+      }
+      if (live.analyzerId === "human-review") {
+        throw new PublicError(HUMAN_REVIEW_VERIFY_MESSAGE);
       }
       // Re-validate under the lock: a concurrent write may have dismissed
       // the finding since the preview read.

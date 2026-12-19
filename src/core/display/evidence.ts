@@ -39,6 +39,7 @@ const EVIDENCE_DISPLAY: Record<EvidenceKind, EvidenceDisplay> = {
     label: "Human pass cleared",
     tone: "default",
   },
+  requirement_ai_review: { label: "AI review", tone: "signal" },
   requirements_imported: { label: "Scope updated", tone: "default" },
   pull_request_prepared: { label: "Pull request prepared", tone: "signal" },
   monitoring_changes_detected: { label: "Repo changes detected", tone: "fail" },

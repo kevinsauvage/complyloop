@@ -198,7 +198,7 @@ beforeEach(() => {
   listAlertsForProject.mockResolvedValue([]);
   // Defaults for the apply path: a scan ran, fresh rows loaded, and reconcile
   // produced a run. Tests override these when they assert on the payload.
-  scanAssessment.mockResolvedValue(undefined);
+  scanAssessment.mockResolvedValue({ assessmentId: "a1" });
   reconcileAssessment.mockResolvedValue(
     assessmentRun({ id: "a1", projectId: "p1", sources: { gitHead: "abc" } }),
   );
@@ -626,6 +626,7 @@ describe("processNextAssessmentJob", () => {
         rootPath: "/tmp/checkout",
         authoritative: true,
         onStage: expect.any(Function),
+        onRuntimeProgress: expect.any(Function),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();
@@ -754,6 +755,7 @@ describe("processNextAssessmentJob", () => {
         rootPath: "/tmp/checkout",
         authoritative: true,
         onStage: expect.any(Function),
+        onRuntimeProgress: expect.any(Function),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalledWith(
@@ -1006,6 +1008,7 @@ describe("processNextAssessmentJob", () => {
         rootPath: "/tmp/checkout",
         authoritative: false,
         onStage: expect.any(Function),
+        onRuntimeProgress: expect.any(Function),
       },
     );
     expect(applyAssessmentPayload).not.toHaveBeenCalled();
@@ -1082,6 +1085,7 @@ describe("processNextAssessmentJob", () => {
         rootPath: "/tmp/checkout",
         authoritative: true,
         onStage: expect.any(Function),
+        onRuntimeProgress: expect.any(Function),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();

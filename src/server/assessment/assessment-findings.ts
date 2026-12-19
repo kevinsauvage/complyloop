@@ -109,19 +109,19 @@ export function mergeFix(
 
 /**
  * Re-locates this instance in the current source so fixes use current offsets.
- * Warnings carry no fix; DOM findings are not relocatable here.
+ * Matches any finding kind of the same check (an inferred finding is a warning
+ * that can still carry a fix); DOM findings are not relocatable here.
  */
-export function locateViolationInProject(
+export function locateFindingInProject(
   rootPath: string,
   finding: Pick<Finding, "checkId" | "location">,
 ): RawFinding | undefined {
   const location = finding.location;
   if (!isSourceLocation(location)) return undefined;
-  const violations = scanFile(rootPath, location.filePath).filter(
-    (candidate) =>
-      candidate.checkId === finding.checkId && candidate.kind === "violation",
+  const hits = scanFile(rootPath, location.filePath).filter(
+    (candidate) => candidate.checkId === finding.checkId,
   );
-  return violations.find((candidate) => {
+  return hits.find((candidate) => {
     if (!isSourceLocation(candidate.location)) return false;
     if (
       hasSnippet(location.snippet) &&
@@ -194,6 +194,8 @@ export interface ReconcileControlFindingsInput {
   runtimeRan: boolean;
   runtimeScannedRoutes?: ReadonlySet<string>;
   runtimeFailedRoutes?: ReadonlySet<string>;
+  /** The check's runtime probe failed: its absence of findings proves nothing. */
+  probeFailed?: boolean;
   /** Untied run: still closes its own origin's findings, never statuses. */
   untiedRuntimeOrigin?: string;
   fileTextCache?: FileTextCache;
@@ -238,8 +240,10 @@ export function shouldResolveOpenFinding(input: {
   untiedRuntimeOrigin?: string;
   runtimeScannedRoutes?: ReadonlySet<string>;
   runtimeFailedRoutes?: ReadonlySet<string>;
+  probeFailed?: boolean;
 }): boolean {
   if (isRuntimeOwnedFinding(input.finding)) {
+    if (input.probeFailed) return false;
     const route = isDomLocation(input.finding.location)
       ? pathnameOfLocation(input.finding)
       : null;
@@ -286,6 +290,7 @@ export function reconcileControlFindings(
     runtimeRan,
     runtimeScannedRoutes,
     runtimeFailedRoutes,
+    probeFailed,
     untiedRuntimeOrigin,
     fileTextCache,
     onFindingResolved,
@@ -380,6 +385,7 @@ export function reconcileControlFindings(
         runtimeRan,
         runtimeScannedRoutes,
         runtimeFailedRoutes,
+        probeFailed,
         untiedRuntimeOrigin,
       })
     ) {

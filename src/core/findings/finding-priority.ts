@@ -47,11 +47,12 @@ export type UnableToVerifyReason =
   | "needs_pertinence_review"
   | "needs_heuristic_review"
   | "runtime_only_pending"
+  | "runtime_not_tied"
   | "non_scorable";
 
 export function unableToVerifyReason(
   control: Pick<Control, "checkId">,
-  project: Pick<Project, "runtimeBaseUrl">,
+  project: Pick<Project, "runtimeBaseUrl" | "lastDeployment">,
   options: {
     isRuntimeOnlyCheck: boolean;
     isHeuristicCheck?: boolean;
@@ -77,7 +78,9 @@ export function unableToVerifyReason(
   }
 
   if (options.isRuntimeOnlyCheck && hasPreview) {
-    return "runtime_only_pending";
+    return project.lastDeployment?.sha
+      ? "runtime_only_pending"
+      : "runtime_not_tied";
   }
 
   return "non_scorable";
@@ -93,6 +96,8 @@ const UNABLE_TO_VERIFY_REASON_LABEL: Record<UnableToVerifyReason, string> = {
     "No suspicious pattern was found; that is not a pass of the criterion — a human still needs to review.",
   runtime_only_pending:
     "Live site URL is set — re-run assessment after the preview is reachable.",
+  runtime_not_tied:
+    "The live site is audited, but no deployment is linked to this project, so ComplyLoop cannot confirm the audited pages run the assessed commit. Runtime results stay advisory until a deployment is linked.",
   non_scorable:
     "Could not verify automatically — review manually or record an exception.",
 };

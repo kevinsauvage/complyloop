@@ -4,6 +4,7 @@ import { E2E_PROJECT_ID, projectPath } from "./constants";
 
 const routes: Array<{ path: string; heading: string | RegExp }> = [
   { path: projectPath("dashboard"), heading: "Dashboard" },
+  { path: projectPath("assessments"), heading: "Assessments" },
   { path: projectPath("requirements"), heading: "Requirements" },
   { path: projectPath("findings"), heading: "Findings" },
   { path: projectPath("evidence"), heading: "Evidence" },

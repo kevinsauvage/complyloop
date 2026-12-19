@@ -16,7 +16,7 @@ import {
 /** Why automation could not decide this control (card alert + "Copy for AI"). */
 export function controlUnverifiableReason(
   control: Pick<Control, "id" | "checkId">,
-  project: Pick<Project, "runtimeBaseUrl">,
+  project: Pick<Project, "runtimeBaseUrl" | "lastDeployment">,
 ): UnableToVerifyReason {
   return unableToVerifyReason(control, project, {
     isRuntimeOnlyCheck: control.checkId

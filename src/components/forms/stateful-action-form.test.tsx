@@ -62,6 +62,17 @@ describe("StatefulActionForm", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Saved.");
   });
 
+  it("keeps a success message out of the page when toastOnlySuccess", async () => {
+    const user = userEvent.setup();
+    const action = vi.fn(async () => ({ ok: true, message: "Queued." }));
+    render(
+      <StatefulActionForm action={action} submitLabel="Run" toastOnlySuccess />,
+    );
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("shows errors inline without a toast", async () => {
     const user = userEvent.setup();
     const action = vi.fn(async () => ({

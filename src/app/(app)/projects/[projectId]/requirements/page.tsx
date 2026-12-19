@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
 
+import { StatefulActionForm } from "@/components/forms/stateful-action-form";
 import { CopyTextButton } from "@/components/primitives/copy-text-button";
 import {
   EmptyState,
@@ -18,6 +19,7 @@ import {
 import { requirementsPageHref } from "@/core/filter-params/requirements";
 import { unableToVerifyReasonLabel } from "@/core/findings/finding-priority";
 import { projectPath } from "@/core/routes";
+import { requestOpenReviewsAction } from "@/server/actions/requirement-reviews";
 import { unableToVerifyHandoff } from "@/server/reporting/ai-handoff";
 import { loadRequirementsView } from "@/server/workspace/requirements-view";
 
@@ -125,14 +127,28 @@ export default async function RequirementsPage({
             }
             className="min-w-0 border-t-0 pt-0"
             action={
-              unverifiable.length > 0 ? (
-                <CopyTextButton
-                  label="Copy unable to verify for AI"
-                  icon="ai"
-                  description={`${unverifiable.length} requirement${unverifiable.length === 1 ? "" : "s"}`}
-                  text={unableToVerifyHandoff(project, unverifiable)}
-                />
-              ) : undefined
+              <div className="flex flex-wrap items-center gap-2">
+                {caps.canDecide &&
+                view.aiReviewsAvailable &&
+                project.runtimeBaseUrl?.trim() ? (
+                  <StatefulActionForm
+                    action={requestOpenReviewsAction.bind(null, projectId)}
+                    submitLabel="Draft all open AI reviews"
+                    pendingLabel="Queuing…"
+                    variant="outline"
+                    size="sm"
+                    refreshOnSuccess
+                  />
+                ) : null}
+                {unverifiable.length > 0 ? (
+                  <CopyTextButton
+                    label="Copy unable to verify for AI"
+                    icon="ai"
+                    description={`${unverifiable.length} requirement${unverifiable.length === 1 ? "" : "s"}`}
+                    text={unableToVerifyHandoff(project, unverifiable)}
+                  />
+                ) : null}
+              </div>
             }
           >
             {assessed.length > 0 ? (
@@ -174,8 +190,8 @@ export default async function RequirementsPage({
                 title="No requirements assessed yet"
                 variant="first-run"
                 action={
-                  <PageActionLink href={projectPath(projectId, "dashboard")}>
-                    Run assessment from dashboard
+                  <PageActionLink href={projectPath(projectId, "assessments")}>
+                    Go to Assessments
                   </PageActionLink>
                 }
               >
@@ -214,6 +230,8 @@ export default async function RequirementsPage({
                   frameworkId={frameworkId}
                   canDecide={caps.canDecide}
                   project={project}
+                  aiReviewsByControl={view.aiReviewsByControl}
+                  aiReviewsAvailable={view.aiReviewsAvailable}
                 />
                 <PaginationNav
                   page={page.page}

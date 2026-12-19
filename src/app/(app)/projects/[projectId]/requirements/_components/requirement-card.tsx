@@ -1,11 +1,15 @@
 import Link from "next/link";
 
+import { officialTestCounts } from "@complyloop/analysis-core/catalog/rgaa/official-tests";
+import { reviewCriterionFor } from "@complyloop/analysis-core/catalog/rgaa/review-criteria";
+import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import type { Requirement } from "@complyloop/analysis-core/contract/entities";
 import type {
   Control,
   Project,
 } from "@complyloop/analysis-core/contract/project-types";
 
+import { BadgeWithDescription } from "@/components/primitives/badge-with-description";
 import { RequirementStatusBadge } from "@/components/primitives/badges";
 import { CopyTextButton } from "@/components/primitives/copy-text-button";
 import { FormattedDateTime } from "@/components/primitives/formatted-datetime";
@@ -20,9 +24,18 @@ import { findingsListHref } from "@/core/filter-params/findings";
 import { unableToVerifyReasonLabel } from "@/core/findings/finding-priority";
 import { projectPath } from "@/core/routes";
 
+import { RequirementAiReviewPanel } from "./requirement-ai-review";
 import { RequirementRemediationActions } from "./requirement-remediation-actions";
 import { RequirementStatusAccent } from "./requirement-status-accent";
 import { controlUnverifiableReason } from "./unverifiable-reason";
+
+function rgaaCriterion(control: Control): string | null {
+  for (const code of [control.code, control.secondaryCode]) {
+    const match = code?.match(/^RGAA[ -]?(\d+\.\d+)$/);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
 
 export function RequirementCard({
   control,
@@ -32,7 +45,11 @@ export function RequirementCard({
   exceptionLapsed,
   canDecide,
   project,
+  aiReview,
+  aiReviewsAvailable,
 }: {
+  aiReview?: RequirementAiReview;
+  aiReviewsAvailable: boolean;
   control: Control;
   requirement: Requirement;
   openCount: number;
@@ -44,6 +61,12 @@ export function RequirementCard({
   const unverifiableReason =
     requirement.status === "unable_to_verify"
       ? controlUnverifiableReason(control, project)
+      : null;
+  const criterion = rgaaCriterion(control);
+  // Counts are per criterion: a manual control has no check, so it claims none.
+  const testCounts =
+    criterion && control.checkId !== null
+      ? officialTestCounts(criterion)
       : null;
   const openFindingsHref =
     openCount > 0
@@ -118,6 +141,16 @@ export function RequirementCard({
           )}{" "}
           · updated <FormattedDateTime iso={requirement.updatedAt} />
         </p>
+        {testCounts && testCounts.total > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            <BadgeWithDescription description="Not a full audit: the other official tests need a person to check them, so a pass here does not prove the criterion is met.">
+              <span>
+                Checks {testCounts.covered + testCounts.partial} of{" "}
+                {testCounts.total} official tests
+              </span>
+            </BadgeWithDescription>
+          </p>
+        ) : null}
       </CardHeader>
 
       <CardContent className="flex flex-col gap-3 pt-0 pl-5">
@@ -142,13 +175,16 @@ export function RequirementCard({
             <AlertDescription className="text-sm text-muted-foreground">
               {unableToVerifyReasonLabel(unverifiableReason)}
               {unverifiableReason === "needs_preview_url" ||
-              unverifiableReason === "runtime_only_pending" ? (
+              unverifiableReason === "runtime_only_pending" ||
+              unverifiableReason === "runtime_not_tied" ? (
                 <span className="mt-2 block">
                   <Link
                     href={projectPath(project.id, "settings")}
                     className="text-sm font-medium text-foreground underline underline-offset-4 hover:text-foreground"
                   >
-                    Set the Live site URL (runtime audit) in Settings
+                    {unverifiableReason === "runtime_not_tied"
+                      ? "Link a deployment in Settings"
+                      : "Set the Live site URL (runtime audit) in Settings"}
                   </Link>
                 </span>
               ) : null}
@@ -179,6 +215,17 @@ export function RequirementCard({
               ) : null}
             </AlertDescription>
           </Alert>
+        ) : null}
+
+        {reviewCriterionFor(control.id) ? (
+          <RequirementAiReviewPanel
+            control={control}
+            requirementId={requirement.id}
+            review={aiReview}
+            canDecide={canDecide}
+            available={aiReviewsAvailable}
+            hasLiveSite={Boolean(project.runtimeBaseUrl?.trim())}
+          />
         ) : null}
 
         <RequirementRemediationActions

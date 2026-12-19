@@ -18,7 +18,7 @@ import type { ProjectRows } from "../workspace/project-rows";
 import {
   buildSuggestion,
   createFinding,
-  locateViolationInProject,
+  locateFindingInProject,
   mergeFix,
   reconcileControlFindings,
   sameInstance,
@@ -570,6 +570,17 @@ describe("shouldResolveOpenFinding", () => {
     },
   });
 
+  it("keeps a runtime finding open when its probe failed", () => {
+    expect(
+      shouldResolveOpenFinding({
+        finding: domFinding,
+        scopedFileSet: null,
+        runtimeRan: true,
+        probeFailed: true,
+      }),
+    ).toBe(false);
+  });
+
   it("does not resolve a runtime finding when runtime did not run", () => {
     expect(
       shouldResolveOpenFinding({
@@ -1095,7 +1106,7 @@ describe("buildSuggestion", () => {
   });
 });
 
-describe("locateViolationInProject", () => {
+describe("locateFindingInProject", () => {
   it("re-locates a stored span that drifted after the finding was recorded", () => {
     const filePath = "Hero.tsx";
     const original = `export const Hero = () => <button></button>;\n`;
@@ -1107,7 +1118,7 @@ describe("locateViolationInProject", () => {
 
     // Prepend lines: the stored span offsets no longer point at the element.
     fs.writeFileSync(path.join(root, filePath), `/* banner */\n\n${original}`);
-    const match = locateViolationInProject(root, {
+    const match = locateFindingInProject(root, {
       checkId: raw.checkId,
       location: raw.location,
     });
@@ -1122,7 +1133,7 @@ describe("locateViolationInProject", () => {
 
   it("ignores a finding that is not a source finding", () => {
     expect(
-      locateViolationInProject("/tmp", {
+      locateFindingInProject("/tmp", {
         checkId: "img-alt",
         location: {
           kind: "dom",
@@ -1153,7 +1164,7 @@ describe("locateViolationInProject", () => {
     );
 
     expect(
-      locateViolationInProject(root, {
+      locateFindingInProject(root, {
         checkId: raw.checkId,
         location: raw.location,
       }),
@@ -1171,7 +1182,7 @@ describe("locateViolationInProject", () => {
       throw new Error("expected a source button-name finding");
     }
 
-    const match = locateViolationInProject(root, {
+    const match = locateFindingInProject(root, {
       checkId: raw.checkId,
       location: { ...raw.location, snippet: "  " },
     });

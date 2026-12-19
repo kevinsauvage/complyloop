@@ -22,6 +22,9 @@ import {
 } from "./secret-box";
 import type { AiStatus } from "./types";
 
+const AI_REVIEW_UNAVAILABLE_MESSAGE =
+  "AI reviews need your organization's own AI key. An organization admin can add it under Organization → AI.";
+
 const AI_KEY_UNREADABLE_MESSAGE =
   "Your organization's AI key can't be read. An admin must re-enter it under Organization → AI.";
 
@@ -71,6 +74,17 @@ export async function prepareAiCallForOrg(
     };
   }
   throw new PublicError(unavailableMessage, "ai_unavailable");
+}
+
+/**
+ * Reviews of manual requirements read customer page content, so they only run
+ * on the organization's own key: no operator fallback.
+ */
+export async function prepareOrgOwnAiCall(orgId: string): Promise<AiConfig> {
+  const row = await findOrgAiSettings(await getDrizzle(), orgId);
+  if (!row)
+    throw new PublicError(AI_REVIEW_UNAVAILABLE_MESSAGE, "ai_unavailable");
+  return orgAiConfig(row);
 }
 
 export async function loadOrgAiSettings(

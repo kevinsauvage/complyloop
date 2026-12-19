@@ -119,14 +119,27 @@ describe("unableToVerifyReason", () => {
     ).toBe("needs_heuristic_review");
   });
 
-  it("returns runtime_only_pending when a runtime-only check had a reachable preview", () => {
+  it("returns runtime_only_pending when a runtime-only check has a preview and a linked deployment", () => {
+    expect(
+      unableToVerifyReason(
+        { checkId: "color-contrast" },
+        {
+          runtimeBaseUrl: "https://app.example.com",
+          lastDeployment: { sha: "abc123" },
+        },
+        { isRuntimeOnlyCheck: true },
+      ),
+    ).toBe("runtime_only_pending");
+  });
+
+  it("returns runtime_not_tied when the preview is set but no deployment is linked", () => {
     expect(
       unableToVerifyReason(
         { checkId: "color-contrast" },
         { runtimeBaseUrl: "https://app.example.com" },
         { isRuntimeOnlyCheck: true },
       ),
-    ).toBe("runtime_only_pending");
+    ).toBe("runtime_not_tied");
   });
 
   it("returns non_scorable for a scorable check with no preview and no runtime requirement", () => {
@@ -146,6 +159,7 @@ describe("unableToVerifyReason", () => {
       "needs_pertinence_review",
       "needs_heuristic_review",
       "runtime_only_pending",
+      "runtime_not_tied",
       "non_scorable",
     ] as const;
     for (const reason of reasons) {

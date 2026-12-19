@@ -11,6 +11,7 @@ test.describe("viewer authorization", () => {
         name: /^Dashboard$|Welcome to ComplyLoop/i,
       }),
     ).toBeVisible();
+    await page.goto(projectPath("assessments"));
     await expect(
       page.getByRole("button", { name: "Run assessment" }),
     ).toHaveCount(0);

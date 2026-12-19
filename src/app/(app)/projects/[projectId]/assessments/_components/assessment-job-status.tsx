@@ -1,8 +1,10 @@
 import { RefreshCw } from "lucide-react";
+import Link from "next/link";
 
 import { StatefulActionForm } from "@/components/forms/stateful-action-form";
 import { FormattedDateTime } from "@/components/primitives/formatted-datetime";
 import type { AssessmentJobStage } from "@/core/assessment/assessment-jobs";
+import { assessmentRunPath } from "@/core/routes";
 import { cn } from "@/lib/utils";
 import {
   cancelAssessmentJobAction,
@@ -25,6 +27,17 @@ const statusIndicator: Record<AssessmentJob["status"], string> = {
   failed: "bg-status-failed",
   cancelled: "bg-muted-foreground/40",
 };
+
+const triggerLabels: Record<AssessmentJob["trigger"], string> = {
+  manual: "Manual assessment",
+  webhook: "Webhook assessment",
+  verify_remediation: "Fix verification",
+  review_requirement: "AI review draft",
+};
+
+function triggerLabel(trigger: AssessmentJob["trigger"]): string {
+  return triggerLabels[trigger];
+}
 
 const stageCopy: Record<AssessmentJobStage, string> = {
   checkout: "Checking out repository",
@@ -182,7 +195,7 @@ export function AssessmentJobStatus({
         {jobs.map((job) => (
           <li
             key={job.id}
-            className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-lg border border-border/50 bg-muted/15 px-3 py-2.5 text-sm"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border/50 bg-muted/15 px-3 py-2.5 text-sm"
           >
             <span className="flex min-w-0 items-start gap-2.5">
               <span
@@ -193,10 +206,16 @@ export function AssessmentJobStatus({
                 aria-hidden
               />
               <span>
-                <span className="font-medium">{statusCopy[job.status]}</span>
+                <Link
+                  href={assessmentRunPath(projectId, job.id)}
+                  className="font-medium underline underline-offset-4"
+                >
+                  {statusCopy[job.status]}
+                  <span className="sr-only">, view run</span>
+                </Link>
                 <span className="text-muted-foreground">
                   {" · "}
-                  {job.trigger === "webhook" ? "Webhook" : "Manual"} assessment
+                  {triggerLabel(job.trigger)}
                   {job.attempts > 1 ? ` · attempt ${job.attempts}` : ""}
                   {job.status === "running" && job.payload.stage
                     ? ` · ${stageCopy[job.payload.stage]}`
@@ -204,26 +223,26 @@ export function AssessmentJobStatus({
                 </span>
               </span>
             </span>
-            <FormattedDateTime
-              iso={job.createdAt}
-              className="font-mono text-xs text-muted-foreground"
-            />
-            {job.error ? (
-              <p className="basis-full pl-5 text-xs text-destructive">
-                {job.error}
-              </p>
-            ) : null}
-            {job.status === "queued" ? (
-              <p className="basis-full pl-5 text-xs text-muted-foreground">
-                {EXPECTED_START_COPY}
-              </p>
-            ) : null}
-            {job.status === "running" && job.startedAt ? (
-              <RunningAgeNote startedAt={job.startedAt} />
-            ) : null}
-            {canCancel &&
-            (job.status === "queued" || job.status === "running") ? (
-              <div className="basis-full pl-5 pt-1">
+            <div className="flex items-center gap-3">
+              <FormattedDateTime
+                iso={job.createdAt}
+                className="font-mono text-xs text-muted-foreground"
+              />
+              {canRetry &&
+              job.status === "failed" &&
+              job.trigger !== "review_requirement" ? (
+                <StatefulActionForm
+                  action={runAssessmentAction}
+                  submitLabel="Run assessment again"
+                  pendingLabel="Queuing…"
+                  variant="outline"
+                  size="sm"
+                >
+                  <input type="hidden" name="projectId" value={projectId} />
+                </StatefulActionForm>
+              ) : null}
+              {canCancel &&
+              (job.status === "queued" || job.status === "running") ? (
                 <StatefulActionForm
                   action={cancelAssessmentJobAction}
                   submitLabel="Cancel job"
@@ -236,20 +255,20 @@ export function AssessmentJobStatus({
                   <input type="hidden" name="projectId" value={projectId} />
                   <input type="hidden" name="jobId" value={job.id} />
                 </StatefulActionForm>
-              </div>
+              ) : null}
+            </div>
+            {job.error ? (
+              <p className="basis-full pl-5 text-xs text-destructive">
+                {job.error}
+              </p>
             ) : null}
-            {canRetry && job.status === "failed" ? (
-              <div className="basis-full pl-5 pt-1">
-                <StatefulActionForm
-                  action={runAssessmentAction}
-                  submitLabel="Run assessment again"
-                  pendingLabel="Queuing…"
-                  variant="outline"
-                  size="sm"
-                >
-                  <input type="hidden" name="projectId" value={projectId} />
-                </StatefulActionForm>
-              </div>
+            {job.status === "queued" ? (
+              <p className="basis-full pl-5 text-xs text-muted-foreground">
+                {EXPECTED_START_COPY}
+              </p>
+            ) : null}
+            {job.status === "running" && job.startedAt ? (
+              <RunningAgeNote startedAt={job.startedAt} />
             ) : null}
           </li>
         ))}

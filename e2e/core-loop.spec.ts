@@ -12,6 +12,7 @@ test.describe("compliance core loop", () => {
       }),
     ).toBeVisible();
 
+    await page.goto(projectPath("assessments"));
     await page.getByRole("button", { name: "Run assessment" }).click();
     // Success is toast-only (not inline under the form).
     await expect(

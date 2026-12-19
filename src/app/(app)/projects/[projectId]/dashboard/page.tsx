@@ -7,14 +7,13 @@ import {
   PageActionLink,
   PageSection,
 } from "@/components/primitives/page-primitives";
-import { PermissionNotice } from "@/components/primitives/permission-notice";
 import { hasPreviewUrl } from "@/core/assessment/assessment-helpers";
+import { projectPath } from "@/core/routes";
 import { displayControl } from "@/server/reporting/report";
 import { statusSummary } from "@/server/reporting/status-summary";
 import { requestOrigin } from "@/server/request-origin";
 import { loadDashboardView } from "@/server/workspace/dashboard-view";
 
-import { AssessmentRunForm } from "./_components/assessment-run-form";
 import { AssessmentTrend } from "./_components/assessment-trend";
 import {
   DashboardActivityFeed,
@@ -23,11 +22,8 @@ import {
   DashboardRegressionsBanner,
 } from "./_components/dashboard-activity-sections";
 import { DashboardAlertsCard } from "./_components/dashboard-alerts-card";
+import { DashboardAssessmentStatus } from "./_components/dashboard-assessment-status";
 import { DashboardOverview } from "./_components/dashboard-overview";
-import {
-  DashboardPipelineSection,
-  DashboardPipelineSkeleton,
-} from "./_components/dashboard-pipeline-section";
 import { DashboardStatusCounts } from "./_components/dashboard-status-counts";
 import {
   FirstAssessmentChecklist,
@@ -54,16 +50,6 @@ export default async function DashboardPage({
   const view = await loadDashboardView(projectId);
 
   const { caps } = view;
-  const assessAction = caps.canAssess ? (
-    <AssessmentRunForm
-      projectId={view.project.id}
-      changedCount={view.recentChanges.length}
-    />
-  ) : (
-    <PermissionNotice>
-      View-only role — you can browse results but not run assessments.
-    </PermissionNotice>
-  );
 
   const {
     project,
@@ -136,19 +122,21 @@ export default async function DashboardPage({
             />
           ) : null
         }
-        // The header owns Run assessment once results exist; before the first
-        // assessment the checklist below owns the CTA (no duplicates).
         actions={
           latestAssessment ? (
             <>
               {copySummary}
-              {caps.canAssess ? assessAction : null}
+              <PageActionLink href={projectPath(project.id, "assessments")}>
+                View assessments
+              </PageActionLink>
             </>
           ) : undefined
         }
       />
 
-      {!caps.canAssess ? assessAction : null}
+      <Suspense fallback={null}>
+        <DashboardAssessmentStatus projectId={project.id} />
+      </Suspense>
 
       {showFirstRun ? (
         <FirstAssessmentChecklist
@@ -156,20 +144,6 @@ export default async function DashboardPage({
           canAssess={caps.canAssess}
           canConnect={caps.canConnect}
         />
-      ) : null}
-
-      {/* The pipeline stays visible before the first assessment completes so
-          a queued/running first job is never invisible: without this the page
-          looks stuck on the checklist while the worker is working. It renders
-          nothing when no job needs attention. */}
-      {showFirstRun ? (
-        <Suspense fallback={<DashboardPipelineSkeleton />}>
-          <DashboardPipelineSection
-            projectId={project.id}
-            canRetry={caps.canAssess}
-            canCancel={caps.canAssess}
-          />
-        </Suspense>
       ) : null}
 
       {latestAssessment ? (
@@ -261,14 +235,6 @@ export default async function DashboardPage({
             </div>
 
             <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
-              <Suspense fallback={<DashboardPipelineSkeleton />}>
-                <DashboardPipelineSection
-                  projectId={project.id}
-                  canRetry={caps.canAssess}
-                  canCancel={caps.canAssess}
-                />
-              </Suspense>
-
               <DashboardActivityFeed
                 projectId={project.id}
                 recentVerified={recentVerified}

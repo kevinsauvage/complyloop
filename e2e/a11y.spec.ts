@@ -45,6 +45,7 @@ const pages = [
   { path: "/", name: "landing" },
   { path: "/projects", name: "portfolio" },
   { path: projectPath("dashboard"), name: "dashboard" },
+  { path: projectPath("assessments"), name: "assessments" },
   { path: projectPath("findings"), name: "findings" },
   { path: projectPath("evidence"), name: "evidence" },
   { path: projectPath("settings"), name: "settings" },

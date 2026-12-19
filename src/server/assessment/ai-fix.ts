@@ -45,7 +45,7 @@ import {
 
 import { reportError, reportWarning } from "../observability";
 import { redactSecrets } from "../redact";
-import { locateViolationInProject, mergeFix } from "./assessment-findings";
+import { locateFindingInProject, mergeFix } from "./assessment-findings";
 import { withProjectFileWorkspace } from "./single-file-source";
 
 export type PatchUiState =
@@ -68,7 +68,7 @@ function deterministicProposal(
   if (finding.fix.kind === "insert_attribute" && finding.fix.editable) {
     return null;
   }
-  const match = locateViolationInProject(rootPath, finding);
+  const match = locateFindingInProject(rootPath, finding);
   const fix = match?.fix ? mergeFix(finding.fix, match.fix) : null;
   if (!fix || match?.location.kind !== "source") return null;
   const path = match.location.filePath;

@@ -1,9 +1,23 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 
 import { ProjectNavSkeleton } from "@/components/shell/project-nav";
 import { ProjectNavBadges } from "@/components/shell/project-nav-badges";
 import { loadProjectPage } from "@/server/workspace/project-page";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}): Promise<Metadata> {
+  const { projectId } = await params;
+  const { project } = await loadProjectPage(projectId);
+  // Name first: browser tabs cut off the end of a title.
+  return {
+    title: { template: `${project.name} · %s`, default: project.name },
+  };
+}
 
 /**
  * Project chrome for every `/projects/[projectId]/…` page. Validating here means

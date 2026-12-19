@@ -12,6 +12,7 @@ import {
   refreshAssessmentJobLease,
   updateAssessmentJobStage,
 } from "./assessment-job-lease";
+import { createJobProgress } from "./assessment-job-progress";
 import {
   type AssessmentJob,
   AssessmentJobCancelledError,
@@ -104,9 +105,12 @@ async function runClaimedAssessmentJob(
       : null;
   if (heartbeat && typeof heartbeat.unref === "function") heartbeat.unref();
 
+  const progress = createJobProgress(job);
+
   try {
     const reportStage = (stage: AssessmentJobStage): void => {
       void updateAssessmentJobStage(job.id, stage);
+      progress.emit({ kind: "stage", detail: { stage } });
     };
     const checkoutStart = Date.now();
     let checkoutMs = 0;
@@ -124,6 +128,14 @@ async function runClaimedAssessmentJob(
           authoritative,
           deployedSha: job.payload.deployedSha,
           onStage: reportStage,
+          onRuntimeProgress: (event) => {
+            if (event.kind === "site") {
+              progress.emit({ kind: "site", detail: {} });
+              return;
+            }
+            const { kind, ...detail } = event;
+            progress.emit({ kind, detail });
+          },
         });
         scanMs = Date.now() - scanStart;
         const trigger = job.payload.eventName ?? "manual assessment";
@@ -139,6 +151,10 @@ async function runClaimedAssessmentJob(
               rootPath,
               collectAlerts: shouldCollectAlerts(job, project, scan),
               trigger,
+            });
+            progress.emit({
+              kind: "done",
+              detail: { assessmentId: scan.assessmentId },
             });
           } catch (error) {
             if (!(error instanceof AssessmentJobCancelledError)) throw error;
@@ -169,6 +185,8 @@ async function runClaimedAssessmentJob(
 
     return { cancelled: cancelledRemotely };
   } finally {
+    // Before the job is settled, so a finished run already has its whole log.
+    await progress.flush();
     if (heartbeat) clearInterval(heartbeat);
   }
 }
@@ -232,12 +250,49 @@ async function settleRunningVerifyJob(
   }
 }
 
+async function settleRunningReviewJob(
+  job: AssessmentJob,
+): Promise<RunningAssessmentJobResult> {
+  const reviewId = job.payload.reviewId;
+  if (!reviewId) {
+    await failAssessmentJob(job, new Error("Review job missing reviewId."));
+    return { kind: "failed", jobId: job.id };
+  }
+  try {
+    const { runRequirementReviewJob } =
+      await import("./requirement-review-worker");
+    await runRequirementReviewJob(reviewId);
+    await completeAssessmentJob(job);
+    return { kind: "succeeded", jobId: job.id };
+  } catch (error) {
+    const status = await failAssessmentJob(job, error);
+    if (status === "failed") {
+      const { failQueuedReview } = await import("./requirement-review-worker");
+      await failQueuedReview(reviewId);
+    }
+    reportError(error, {
+      code:
+        status === "failed"
+          ? "requirement_review_job_failed"
+          : "requirement_review_job_retrying",
+      jobId: job.id,
+      projectId: job.projectId,
+      reviewId,
+      attempts: job.attempts,
+    });
+    return { kind: status === "failed" ? "failed" : "retrying", jobId: job.id };
+  }
+}
+
 /** Runs an already-`running` job to a terminal state. */
 export async function settleRunningAssessmentJob(
   job: AssessmentJob,
 ): Promise<RunningAssessmentJobResult> {
   if (job.trigger === "verify_remediation") {
     return settleRunningVerifyJob(job);
+  }
+  if (job.trigger === "review_requirement") {
+    return settleRunningReviewJob(job);
   }
   reportEvent("assessment job claimed", {
     code: "assessment_job_claimed",

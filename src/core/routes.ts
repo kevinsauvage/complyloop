@@ -9,6 +9,7 @@ export const PROJECT_TABS = [
   "dashboard",
   "requirements",
   "findings",
+  "assessments",
   "evidence",
   "settings",
 ] as const;
@@ -39,6 +40,10 @@ export type ProjectHref =
 
 /** Any in-app link target: static routes plus the project-scoped ones. */
 export type AppHref = Route | ProjectHref | `${Route | ProjectHref}?${string}`;
+
+export function assessmentRunPath(projectId: string, jobId: string) {
+  return `/projects/${projectId}/assessments/${jobId}` as const;
+}
 
 export function projectPath(projectId: string, tab: ProjectTab): ProjectPath {
   return `/projects/${projectId}/${tab}`;

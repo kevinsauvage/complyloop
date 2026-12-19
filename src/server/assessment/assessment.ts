@@ -15,6 +15,7 @@ import {
 } from "@complyloop/analysis-core/contract/entities";
 import type { Control } from "@complyloop/analysis-core/contract/project-types";
 import { REQUIREMENT_STATUSES } from "@complyloop/analysis-core/contract/statuses";
+import type { ScanRuntimeOptions } from "@complyloop/analysis-core/runtime/scan";
 import { type RuntimePageScanner } from "@complyloop/analysis-core/runtime/scan";
 import type { DnsLookup } from "@complyloop/analysis-core/runtime/url-safety";
 import type { RawFinding } from "@complyloop/analysis-core/types";
@@ -59,6 +60,7 @@ export interface RunAssessmentOptions {
   controls?: readonly Control[];
   /** Best-effort progress hook; must never fail the run. */
   onStage?: (stage: AssessmentJobStage) => void;
+  onRuntimeProgress?: ScanRuntimeOptions["onProgress"];
 }
 
 export interface AssessmentRunResult {
@@ -160,6 +162,7 @@ export async function reconcileAssessment(
         runtimeRan: runtimeAuthoritative,
         runtimeScannedRoutes: new Set(runtime.scannedRoutes),
         runtimeFailedRoutes: new Set(runtime.failedRoutes),
+        probeFailed: runtime.failedCheckIds.has(checkId),
         untiedRuntimeOrigin: runtime.tied ? undefined : runtime.auditedOrigin,
         fileTextCache,
         onFindingResolved:
@@ -187,7 +190,9 @@ export async function reconcileAssessment(
         continue;
       }
       const controlScoped = scopedControlIds.has(finding.controlId);
-      const checkRegistered = isRegisteredCheck(finding.checkId);
+      const checkRegistered =
+        finding.analyzerId === "human-review" ||
+        isRegisteredCheck(finding.checkId);
       if (controlScoped && checkRegistered) continue;
       const retired = !checkRegistered;
       finding.status = "resolved";
@@ -219,6 +224,7 @@ export async function reconcileAssessment(
       htmlValidateRan: runtimeAuthoritative
         ? runtime.htmlValidateRan
         : undefined,
+      failedCheckIds: runtimeAuthoritative ? runtime.failedCheckIds : undefined,
       applicabilityFacts: runtimeAuthoritative
         ? runtime.applicabilityFacts
         : undefined,

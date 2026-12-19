@@ -125,8 +125,8 @@ export default async function EvidencePage({
             title="No evidence yet"
             variant="first-run"
             action={
-              <PageActionLink href={projectPath(projectId, "dashboard")}>
-                Run assessment from dashboard
+              <PageActionLink href={projectPath(projectId, "assessments")}>
+                Go to Assessments
               </PageActionLink>
             }
           >

@@ -16,6 +16,7 @@ export const COMPLIANCE_LOOP_ROUTES = [
   // unread regressions, last assessment), so a triage write stales it too.
   "/projects",
   "/projects/[projectId]/dashboard",
+  "/projects/[projectId]/assessments",
   "/projects/[projectId]/findings",
   "/projects/[projectId]/requirements",
   "/projects/[projectId]/evidence",

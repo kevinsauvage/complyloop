@@ -120,6 +120,15 @@ function runtimeAct(input: FindingActInput): FindingActView {
           : "After you ship the call-site fix, mark it implemented.",
       };
     case "implemented":
+      if (input.finding.analyzerId === "human-review") {
+        return {
+          ...chrome(input),
+          beat: "view_only",
+          title: "Confirm with a new review",
+          description:
+            "A person confirmed this finding after an AI draft, so no automated re-check can clear it. After you ship the fix, request a new AI review on the Requirements page, or mark the requirement passed yourself.",
+        };
+      }
       return {
         ...chrome(input),
         beat: "runtime_verify",

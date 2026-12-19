@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
+import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import type {
   Alert,
   Finding,
@@ -21,6 +22,7 @@ import { getFindingById } from "@complyloop/db/repo/findings";
 import { listMembershipsForOrgs } from "@complyloop/db/repo/orgs";
 import { getProjectById } from "@complyloop/db/repo/projects";
 import { getRemediationByFindingId } from "@complyloop/db/repo/remediations";
+import { getAiReviewById } from "@complyloop/db/repo/requirement-ai-reviews";
 import { getRequirementById } from "@complyloop/db/repo/requirements";
 import type { WorkspaceSlice } from "@complyloop/db/types";
 import { loadTenancyDb } from "@complyloop/db/workspace-load";
@@ -223,6 +225,15 @@ export const requireRequirement = cache(
     );
     if (!requirement) throw new PublicError("Unknown requirement.");
     return requirement;
+  },
+);
+
+/** Request-path AI review load (action previews). Memoized per request. */
+export const requireAiReview = cache(
+  async (reviewId: string): Promise<RequirementAiReview> => {
+    const review = await getAiReviewById(await getDrizzle(), reviewId);
+    if (!review) throw new PublicError("Unknown review.");
+    return review;
   },
 );
 

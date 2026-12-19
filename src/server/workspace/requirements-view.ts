@@ -7,6 +7,8 @@ import {
   presetById,
   projectDefaultPresetId,
 } from "@complyloop/analysis-core/catalog/registry";
+import { reviewCriterionFor } from "@complyloop/analysis-core/catalog/rgaa/review-criteria";
+import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import type { Requirement } from "@complyloop/analysis-core/contract/entities";
 import type {
   Control,
@@ -18,6 +20,7 @@ import {
   countOpenFindingsByControlForProject,
   countsOfOpenFindingsDetectedAfterForControls,
 } from "@complyloop/db/repo/findings";
+import { latestAiReviewsByControl } from "@complyloop/db/repo/requirement-ai-reviews";
 
 import { countByStatus } from "@/core/assessment/assessment-helpers";
 import {
@@ -34,6 +37,8 @@ import { exceptionHasLapsed } from "@/core/requirements/requirement-human-determ
 import type { ProjectCapabilities } from "@/server/workspace/project-capabilities";
 import { loadProjectPage } from "@/server/workspace/project-page";
 import { getProjectRuntime } from "@/server/workspace/project-runtime";
+
+import { aiStatusForOrg } from "../ai/ai-config";
 
 function controlsForPreset(
   controls: readonly Control[],
@@ -66,6 +71,10 @@ export interface RequirementsView {
   pageRequirements: Requirement[];
   paginationQuery: Record<string, string>;
   targetLabel: string;
+  /** Latest AI review per manual control on this page. */
+  aiReviewsByControl: Map<string, RequirementAiReview>;
+  /** The org has its own AI key, so reviews can be drafted. */
+  aiReviewsAvailable: boolean;
 }
 
 /**
@@ -182,7 +191,17 @@ export async function loadRequirementsView(
 
   const targetLabel = selectedPreset?.name ?? "all catalog controls";
 
+  const reviewableIds = page.items
+    .map((control) => control.id)
+    .filter((id) => reviewCriterionFor(id));
+  const [aiReviewsByControl, aiStatus] = await Promise.all([
+    latestAiReviewsByControl(drizzle, project.id, reviewableIds),
+    aiStatusForOrg(project.orgId),
+  ]);
+
   return {
+    aiReviewsByControl,
+    aiReviewsAvailable: aiStatus.available && aiStatus.source === "org",
     project,
     caps,
     statusFilter,

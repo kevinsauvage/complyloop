@@ -16,6 +16,11 @@ vi.mock("@/server/actions/requirements", () => ({
   markRequirementPassedAction: vi.fn(),
 }));
 
+vi.mock("@/server/actions/requirement-reviews", () => ({
+  decideRequirementReviewAction: vi.fn(),
+  requestRequirementReviewAction: vi.fn(),
+}));
+
 afterEach(() => {
   cleanup();
 });
@@ -51,6 +56,35 @@ function requirement(overrides: Partial<Requirement> = {}): Requirement {
 }
 
 describe("RequirementCard", () => {
+  it("shows how many official tests the checks cover, with a not-a-full-audit hint", () => {
+    renderCard({
+      control,
+      requirement: requirement(),
+      openCount: 0,
+      maskedOpenCount: 0,
+      exceptionLapsed: false,
+      canDecide: false,
+      aiReviewsAvailable: false,
+      project: { id: "p1", runtimeBaseUrl: undefined },
+    });
+    expect(screen.getByText("Checks 8 of 8 official tests")).toBeTruthy();
+    expect(screen.getByText(/Not a full audit/)).toBeTruthy();
+  });
+
+  it("omits the test count for a non-RGAA control", () => {
+    renderCard({
+      control: { ...control, secondaryCode: "WCAG 1.1.1" },
+      requirement: requirement(),
+      openCount: 0,
+      maskedOpenCount: 0,
+      exceptionLapsed: false,
+      canDecide: false,
+      aiReviewsAvailable: false,
+      project: { id: "p1", runtimeBaseUrl: undefined },
+    });
+    expect(screen.queryByText(/official tests/)).toBeNull();
+  });
+
   it("links open findings to the findings list filtered by control", () => {
     renderCard({
       control,
@@ -59,6 +93,7 @@ describe("RequirementCard", () => {
       maskedOpenCount: 0,
       exceptionLapsed: false,
       canDecide: false,
+      aiReviewsAvailable: false,
       project: { id: "p1", runtimeBaseUrl: undefined },
     });
 
@@ -77,6 +112,7 @@ describe("RequirementCard", () => {
       maskedOpenCount: 0,
       exceptionLapsed: false,
       canDecide: false,
+      aiReviewsAvailable: false,
       project: { id: "p1", runtimeBaseUrl: undefined },
     });
 
@@ -92,6 +128,7 @@ describe("RequirementCard", () => {
       maskedOpenCount: 0,
       exceptionLapsed: false,
       canDecide: false,
+      aiReviewsAvailable: false,
       project: { id: "p1", runtimeBaseUrl: undefined },
     });
 
@@ -122,6 +159,7 @@ describe("RequirementCard", () => {
       maskedOpenCount: 0,
       exceptionLapsed: false,
       canDecide: false,
+      aiReviewsAvailable: false,
       project: { id: "p1", runtimeBaseUrl: undefined },
     });
 

@@ -282,6 +282,28 @@ describe("refreshRequirementStatuses runtime-only", () => {
     ).toBe("unable_to_verify");
   });
 
+  it("does not pass a runtime control whose probe failed", () => {
+    const db = emptyWorkspaceSlice();
+    db.projects.push({
+      id: "p1",
+      name: "App",
+      source: "github",
+      orgId: "org-test",
+      createdAt: new Date().toISOString(),
+    });
+
+    applyRefresh(db, "p1", {
+      runtimeRan: true,
+      failedCheckIds: new Set(["color-contrast"]),
+    });
+
+    const status = (controlId: string) =>
+      db.requirements.find((requirement) => requirement.controlId === controlId)
+        ?.status;
+    expect(status("ctl-color-contrast")).toBe("unable_to_verify");
+    expect(status("ctl-table-headers")).toBe("passed");
+  });
+
   it("passes axe-only controls when runtime ran and there are no findings", () => {
     const db = emptyWorkspaceSlice();
     db.projects.push({
@@ -530,5 +552,80 @@ describe("assertAssessableCatalog", () => {
     expect(() => assertAssessableCatalog(project, [])).toThrow(
       /Compliance catalog is unavailable/,
     );
+  });
+});
+
+describe("refreshRequirementStatuses (manual controls)", () => {
+  const manual = testControl({ id: "ctl-manual", checkId: null });
+  const requirement = (partial: Partial<Requirement> = {}): Requirement => ({
+    id: "r1",
+    projectId: "p1",
+    controlId: "ctl-manual",
+    status: "unable_to_verify",
+    determination: "automated",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  });
+  const refresh = (requirements: Requirement[], findings: Finding[]) =>
+    refreshRequirementStatuses({
+      project: project({ id: "p1" }),
+      findings,
+      requirements,
+      controlIds: ["ctl-manual"],
+      options: { controls: [manual] },
+    });
+  const humanFinding = (partial: Partial<Finding> = {}) =>
+    testFinding({
+      projectId: "p1",
+      controlId: "ctl-manual",
+      checkId: "human-review",
+      analyzerId: "human-review",
+      ...partial,
+    });
+
+  it("stays unable_to_verify with no finding", () => {
+    expect(refresh([requirement()], []).requirements).toEqual([]);
+  });
+
+  it("fails on an open human-review violation", () => {
+    const [updated] = refresh([requirement()], [humanFinding()]).requirements;
+    expect(updated?.status).toBe("failed");
+  });
+
+  it("asks for review on an open human-review warning", () => {
+    const [updated] = refresh(
+      [requirement()],
+      [humanFinding({ kind: "warning" })],
+    ).requirements;
+    expect(updated?.status).toBe("needs_review");
+  });
+
+  it("re-arms a human pass given before the finding", () => {
+    const [updated] = refresh(
+      [
+        requirement({
+          status: "passed",
+          determination: "human_review",
+          humanPass: { note: "ok", at: "2025-12-01T00:00:00.000Z" },
+        }),
+      ],
+      [humanFinding({ detectedAt: "2026-02-01T00:00:00.000Z" })],
+    ).requirements;
+    expect(updated?.status).toBe("failed");
+  });
+
+  it("keeps a human pass given after the finding", () => {
+    expect(
+      refresh(
+        [
+          requirement({
+            status: "passed",
+            determination: "human_review",
+            humanPass: { note: "ok", at: "2026-03-01T00:00:00.000Z" },
+          }),
+        ],
+        [humanFinding({ detectedAt: "2026-02-01T00:00:00.000Z" })],
+      ).requirements,
+    ).toEqual([]);
   });
 });

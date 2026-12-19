@@ -105,6 +105,10 @@ export interface RefreshRequirementStatusesOptions {
   siteLevelChecksRan?: boolean;
   /** html-validate structural pass succeeded on at least one page. */
   htmlValidateRan?: boolean;
+  /** Check ids whose runtime probe crashed or timed out: they cannot pass. */
+  failedCheckIds?: ReadonlySet<string>;
+  /** A one-page re-check cannot clear "unable to verify" into a pass. */
+  holdUnableToVerify?: boolean;
   /** Check ids confirmed not applicable on every audited page (checkId → fact). */
   applicabilityFacts?: ReadonlyMap<string, string>;
   /** Number of source files scanned during AST analysis. */
@@ -136,38 +140,17 @@ export function upsertRequirementsById(
 type TrackRequirement = (requirement: Requirement) => void;
 
 /**
- * Manual / custom controls (no checkId) stay `unable_to_verify` unless a sticky
- * human decision already applies.
+ * A manual control (no check) is `unable_to_verify` until a person decides, or
+ * until a human-review finding is open: a violation fails it, a warning asks
+ * for review. Nothing else ever derives a verdict for it.
  */
-function refreshManualControl(
-  existing: Requirement | undefined,
-  projectId: string,
-  controlId: string,
-  now: string,
-  track: TrackRequirement,
-): void {
-  if (requirementIsSticky(existing)) {
-    return;
+function deriveManualStatus(
+  openFindings: readonly Finding[],
+): RequirementStatus {
+  if (openFindings.some((finding) => finding.kind === "violation")) {
+    return "failed";
   }
-  if (!existing) {
-    track({
-      id: crypto.randomUUID(),
-      projectId,
-      controlId,
-      status: "unable_to_verify",
-      determination: "automated",
-      updatedAt: now,
-    });
-    return;
-  }
-  if (existing.status !== "unable_to_verify") {
-    track({
-      ...existing,
-      status: "unable_to_verify",
-      determination: "automated",
-      updatedAt: now,
-    });
-  }
+  return openFindings.length > 0 ? "needs_review" : "unable_to_verify";
 }
 
 /** Apply a newly derived status; record evidence when the status actually changes. */
@@ -308,6 +291,8 @@ function refreshRequirementForControl(
     runtimeRan,
     siteLevelChecksRan,
     htmlValidateRan,
+    failedCheckIds,
+    holdUnableToVerify,
     applicabilityFacts,
     filesScanned,
     now,
@@ -317,17 +302,6 @@ function refreshRequirementForControl(
     workingByControlId.set(requirement.controlId, requirement);
     touchedById.set(requirement.id, requirement);
   };
-
-  if (control.checkId === null) {
-    refreshManualControl(
-      workingByControlId.get(control.id),
-      projectId,
-      control.id,
-      now,
-      track,
-    );
-    return;
-  }
 
   let existing = workingByControlId.get(control.id);
   const openFindings = openFindingsByControlId.get(control.id) ?? [];
@@ -350,13 +324,23 @@ function refreshRequirementForControl(
     });
   }
 
-  const status = deriveStatusForCheck(control.checkId, openFindings, {
-    runtimeRan,
-    siteLevelChecksRan,
-    htmlValidateRan,
-    applicabilityFacts,
-    filesScanned,
-  });
+  const derived =
+    control.checkId === null
+      ? deriveManualStatus(openFindings)
+      : deriveStatusForCheck(control.checkId, openFindings, {
+          runtimeRan,
+          siteLevelChecksRan,
+          htmlValidateRan,
+          failedCheckIds,
+          applicabilityFacts,
+          filesScanned,
+        });
+  const status =
+    holdUnableToVerify === true &&
+    existing?.status === "unable_to_verify" &&
+    derived === "passed"
+      ? "unable_to_verify"
+      : derived;
 
   if (!existing) {
     track({

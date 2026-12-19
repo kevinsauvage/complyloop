@@ -53,6 +53,7 @@ export function StatefulActionForm({
   refreshOnSuccess = false,
   onSuccess,
   feedbackId,
+  toastOnlySuccess = false,
 }: {
   action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
   submitLabel: string;
@@ -80,6 +81,8 @@ export function StatefulActionForm({
   onSuccess?: () => void;
   /** Id for the inline feedback message, so fields can reference it. */
   feedbackId?: string;
+  /** Skips the inline success line where the page already shows the result. */
+  toastOnlySuccess?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const formId = useId();
@@ -119,7 +122,7 @@ export function StatefulActionForm({
           disabled={disabled}
           {...(confirmMessage ? { confirmMessage, confirmTitle } : {})}
         />
-        {!pending && state.message ? (
+        {!pending && state.message && !(toastOnlySuccess && state.ok) ? (
           <p
             id={feedbackId}
             role={feedbackRole}

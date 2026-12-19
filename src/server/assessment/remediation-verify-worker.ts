@@ -305,6 +305,7 @@ async function applyStillFailing(
       runtimeRan: verdict.audit.runtimeRan,
       siteLevelChecksRan: verdict.audit.siteLevelChecksRan,
       htmlValidateRan: verdict.audit.htmlValidateRan,
+      holdUnableToVerify: true,
     },
   );
   await upsertRequirements(tx, refreshed.requirements);
@@ -372,6 +373,7 @@ async function applyVerified(
       runtimeRan: verdict.audit.runtimeRan,
       siteLevelChecksRan: verdict.audit.siteLevelChecksRan,
       htmlValidateRan: verdict.audit.htmlValidateRan,
+      holdUnableToVerify: true,
     },
   );
   await upsertRequirements(tx, refreshed.requirements);

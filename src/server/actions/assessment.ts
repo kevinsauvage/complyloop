@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import { insertEvidence } from "@complyloop/db/repo/evidence";
+import { getAiReviewById } from "@complyloop/db/repo/requirement-ai-reviews";
 
 import type { ActionState } from "@/core/actions/action-state";
 import {
@@ -25,6 +26,7 @@ import {
   scheduleAssessmentDrain,
   shouldDrainAssessmentJobsInline,
 } from "../assessment/assessment-scheduler";
+import { failReviewInTx } from "../assessment/review-state";
 import { assertAssessRateLimit } from "../rate-limit";
 import { withProjectTx } from "../workspace/workspace-write";
 import { COMPLIANCE_LOOP_ROUTES } from "./refresh-routes";
@@ -76,7 +78,7 @@ function isDueForDispatch(job: AssessmentJob, now: number): boolean {
  *
  * The scan therefore runs *outside* the project write lock — holding
  * `project-write:{id}` for minutes would deadlock the apply that takes the
- * same lock. Progress is visible in the dashboard Pipeline section, which
+ * same lock. Progress is visible in the Assessments tab, which
  * polls `queued`/`running` jobs every 3s and refreshes on completion.
  *
  * Webhooks share this queued path: GitHub requires a 2xx in seconds, so
@@ -130,14 +132,14 @@ export async function runAssessmentAction(
       refresh(...COMPLIANCE_LOOP_ROUTES);
       const now = Date.now();
       if (hasLiveLease(alreadyActive, now)) {
-        return "An assessment is already running — track it in the Pipeline below.";
+        return "An assessment is already running.";
       }
       if (isDueForDispatch(alreadyActive, now)) {
         // Dispatchable but idle: the first kick failed or the lease was just
         // recovered above. Re-kick instead of returning silently — no second
         // job is enqueued, so scans cannot stack behind the serial claim.
         after(() => scheduleAssessmentDrain());
-        return "An assessment is already queued — kicked the worker to pick it up. Track progress in the Pipeline below.";
+        return "An assessment is already queued — kicked the worker to pick it up.";
       }
       if (alreadyActive.status === "running") {
         // Dead worker: hand its job back to the queue and kick a drain now
@@ -146,26 +148,29 @@ export async function runAssessmentAction(
           await superviseAssessmentQueue();
           await scheduleAssessmentDrain();
         });
-        return "The last assessment's worker stopped responding — restarting it. Track progress in the Pipeline below.";
+        return "The last assessment's worker stopped responding — restarting it.";
       }
-      return "An assessment is already queued — track it in the Pipeline below.";
+      return "An assessment is already queued.";
     }
 
     const job = context.job;
     if (!job) throw new PublicError("Could not queue the assessment.");
-    if (shouldDrainAssessmentJobsInline()) {
-      // Dev/e2e: no function timeout and a local browser, so drain now and
-      // report the real outcome like before.
+    // Dev drains in `after()` below, so the page can show the run while it runs.
+    if (
+      shouldDrainAssessmentJobsInline() &&
+      process.env.NODE_ENV !== "development"
+    ) {
+      // e2e: wait, and report the real outcome.
       const message = await scheduleAssessmentDrain();
       refresh(...COMPLIANCE_LOOP_ROUTES);
       return message ?? "Assessment complete.";
     }
-    // Production: kick the worker after responding. Never throws — a failed
+    // Kick the worker (in dev: scan) after responding. Never throws — a failed
     // dispatch leaves the job queued for the executor's 15-min schedule,
     // which reclaims it via lease recovery.
     after(() => scheduleAssessmentDrain());
     refresh(...COMPLIANCE_LOOP_ROUTES);
-    return "Assessment queued — the worker picks it up shortly. Track progress in the Pipeline below; you can leave this page.";
+    return "Assessment queued — the worker picks it up shortly.";
   });
 }
 
@@ -193,6 +198,18 @@ export async function cancelAssessmentJobAction(
       );
       if (!cancelled) {
         throw new PublicError("That assessment job already finished.");
+      }
+      const reviewId = cancelled.payload.reviewId;
+      if (cancelled.trigger === "review_requirement" && reviewId) {
+        const review = await getAiReviewById(ctx.tx, reviewId, {
+          forUpdate: true,
+        });
+        if (
+          review?.projectId === ctx.project.id &&
+          review.status === "queued"
+        ) {
+          await failReviewInTx(ctx.tx, review, "The review was cancelled.");
+        }
       }
       await insertEvidence(ctx.tx, {
         kind: "assessment_job",

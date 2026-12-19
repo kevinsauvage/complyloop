@@ -2,6 +2,7 @@ import {
   controlDisplayCodes,
   groupControlsByTheme,
 } from "@complyloop/analysis-core/catalog/control-theme";
+import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import type { Requirement } from "@complyloop/analysis-core/contract/entities";
 import type {
   Control,
@@ -19,7 +20,11 @@ export function AssessedRequirementList({
   frameworkId,
   canDecide,
   project,
+  aiReviewsByControl,
+  aiReviewsAvailable,
 }: {
+  aiReviewsByControl: ReadonlyMap<string, RequirementAiReview>;
+  aiReviewsAvailable: boolean;
   controls: Control[];
   requirements: Requirement[];
   openFindingCounts: Map<string, number>;
@@ -61,6 +66,8 @@ export function AssessedRequirementList({
                 exceptionLapsed={lapsedExceptionControlIds.has(control.id)}
                 canDecide={canDecide}
                 project={project}
+                aiReview={aiReviewsByControl.get(control.id)}
+                aiReviewsAvailable={aiReviewsAvailable}
               />
             );
           })}

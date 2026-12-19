@@ -20,7 +20,7 @@ import { parseEntityId } from "@/core/actions/validate";
 import { refreshSuggestion } from "@/core/requirements/remediation-lifecycle";
 
 import { runAction } from "../action-state";
-import { prepareAiCallForOrg } from "../ai/ai-config";
+import { prepareAiCallForOrg, prepareOrgOwnAiCall } from "../ai/ai-config";
 import { getSession } from "../auth-session";
 import { reportError } from "../observability";
 import { assertAiOrgRateLimit, assertAiRateLimit } from "../rate-limit";
@@ -81,6 +81,12 @@ function assertRefinable<R extends Pick<Remediation, "status">>(
   }
 }
 
+function prepareFindingConfig(orgId: string, finding: Finding) {
+  return finding.analyzerId === "human-review"
+    ? prepareOrgOwnAiCall(orgId)
+    : prepareAiCallForOrg(orgId);
+}
+
 export async function generateAiExplanationAction(
   findingIdRaw: string,
   _previous: ActionState,
@@ -91,7 +97,7 @@ export async function generateAiExplanationAction(
   return runAction(async () => {
     const { findingId, previewFinding, project, control } =
       await prepareFindingAiCall(findingIdRaw);
-    const config = await prepareAiCallForOrg(project.orgId);
+    const config = await prepareFindingConfig(project.orgId, previewFinding);
 
     const explanation = await generateAiExplanation(
       previewFinding,
@@ -146,7 +152,7 @@ export async function generateAiRemediationAction(
       await requireRemediationForFinding(findingId),
     );
 
-    const config = await prepareAiCallForOrg(project.orgId);
+    const config = await prepareFindingConfig(project.orgId, previewFinding);
     const result = await generateAiRemediation(
       previewFinding,
       control,

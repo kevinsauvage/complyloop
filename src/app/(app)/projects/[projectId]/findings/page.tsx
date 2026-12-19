@@ -102,8 +102,8 @@ export default async function FindingsPage({
           title="No accessibility findings yet"
           variant="first-run"
           action={
-            <PageActionLink href={projectPath(projectId, "dashboard")}>
-              Run assessment from dashboard
+            <PageActionLink href={projectPath(projectId, "assessments")}>
+              Go to Assessments
             </PageActionLink>
           }
         >
@@ -205,7 +205,7 @@ export default async function FindingsPage({
                       Review open findings
                     </PageActionLink>
                     <Button variant="outline" size="sm" asChild>
-                      <Link href={projectPath(projectId, "dashboard")}>
+                      <Link href={projectPath(projectId, "assessments")}>
                         Run assessment
                       </Link>
                     </Button>

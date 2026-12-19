@@ -4,6 +4,7 @@ import {
   ChevronRight,
   FileSearch,
   FolderGit2,
+  History,
   LayoutDashboard,
   ListChecks,
   ScrollText,
@@ -35,6 +36,7 @@ const TAB_META: Record<ProjectTab, ProjectTabMeta> = {
     icon: FileSearch,
     badgeKey: "openFindings",
   },
+  assessments: { label: "Assessments", icon: History },
   evidence: { label: "Evidence", icon: ScrollText },
   settings: { label: "Settings", icon: Settings },
 };

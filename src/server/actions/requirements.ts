@@ -31,6 +31,7 @@ import {
 } from "@/core/requirements/requirement-human-determination";
 
 import { refreshRequirementsForControls } from "../assessment/assessment-status";
+import { resolveOpenHumanReviewFindings } from "../assessment/human-review-findings";
 import { assertRequirementsRateLimit } from "../rate-limit";
 import { stampEvidenceActor } from "../workspace/project-rows";
 import { controlById } from "../workspace/workspace";
@@ -248,6 +249,13 @@ export async function markRequirementPassedAction(
         );
       }
 
+      await resolveOpenHumanReviewFindings(
+        ctx.tx,
+        ctx.project.id,
+        requirement.controlId,
+        `Closed by a human pass: ${note}`,
+        ctx.actor,
+      );
       const { updated, previous } = setRequirementHumanDetermination(
         requirement,
         {

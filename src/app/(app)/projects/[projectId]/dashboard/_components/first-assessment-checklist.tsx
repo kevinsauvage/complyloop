@@ -5,6 +5,7 @@ import { maxRuntimePages } from "@complyloop/analysis-core/contract/assessment-l
 import type { Project } from "@complyloop/analysis-core/contract/project-types";
 
 import { RuntimeAuditForm } from "@/components/forms/runtime-audit-form";
+import { PageActionLink } from "@/components/primitives/page-primitives";
 import { PermissionNotice } from "@/components/primitives/permission-notice";
 import {
   Card,
@@ -15,8 +16,6 @@ import {
 } from "@/components/ui/card";
 import { projectPath } from "@/core/routes";
 import { cn } from "@/lib/utils";
-
-import { AssessmentRunForm } from "./assessment-run-form";
 
 function StepIndicator({
   done,
@@ -60,14 +59,6 @@ export function FirstAssessmentChecklist({
   canConnect: boolean;
 }) {
   const previewDone = Boolean(project.runtimeBaseUrl?.trim());
-
-  const assessAction = canAssess ? (
-    <AssessmentRunForm projectId={project.id} />
-  ) : (
-    <PermissionNotice>
-      View-only role — you can browse results but not run assessments.
-    </PermissionNotice>
-  );
 
   return (
     <Card className="border-border/70 shadow-none">
@@ -135,13 +126,22 @@ export function FirstAssessmentChecklist({
               <p className="text-sm font-medium">Run assessment</p>
               <p className="text-sm text-muted-foreground">
                 Scan the connected repository for compliance gaps. The run
-                queues and the worker picks it up — progress appears in the
-                Pipeline below.
+                queues and the worker picks it up — follow it on the Assessments
+                tab.
                 {previewDone
                   ? " Code and live-page checks will both run."
                   : " Code checks run now; add a live site URL above to unlock live-page checks."}
               </p>
-              {assessAction}
+              {canAssess ? (
+                <PageActionLink href={projectPath(project.id, "assessments")}>
+                  Go to Assessments
+                </PageActionLink>
+              ) : (
+                <PermissionNotice>
+                  View-only role — you can browse results but not run
+                  assessments.
+                </PermissionNotice>
+              )}
             </div>
           </li>
         </ol>

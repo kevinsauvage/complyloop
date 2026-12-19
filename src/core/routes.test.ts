@@ -12,6 +12,7 @@ import {
 describe("PROJECT_TABS", () => {
   it("lists every project tab exactly once", () => {
     expect([...PROJECT_TABS].sort()).toEqual([
+      "assessments",
       "dashboard",
       "evidence",
       "findings",

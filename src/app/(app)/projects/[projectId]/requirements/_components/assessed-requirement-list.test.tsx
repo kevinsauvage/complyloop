@@ -47,6 +47,8 @@ describe("AssessedRequirementList", () => {
         lapsedExceptionControlIds={new Set()}
         frameworkId={rgaaFramework.id}
         canDecide={false}
+        aiReviewsByControl={new Map()}
+        aiReviewsAvailable={false}
         project={{ id: "p1", runtimeBaseUrl: undefined }}
       />,
     );
