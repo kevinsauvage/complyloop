@@ -82,6 +82,7 @@ describe.skipIf(!enabled)("pipeline retention", () => {
       const result = await prunePipelineRetention(drizzle, {
         assessmentsPerProject: 2,
         abandonedAssessmentDays: 30,
+        aiReviewDays: 30,
         batchSize: 10,
         maxBatches: 5,
         // The decoy project is out of scope on purpose: the pass must rank per

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   boolean,
   check,
   index,
@@ -9,8 +10,11 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
+import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
+import { AI_REVIEW_STATUSES } from "@complyloop/analysis-core/contract/ai-review";
 import type {
   Alert,
   Assessment,
@@ -299,6 +303,36 @@ export const alerts = pgTable(
   ],
 );
 
+/** AI-drafted reviews of manual requirements; a person decides each one. */
+export const requirementAiReviews = pgTable(
+  "requirement_ai_reviews",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    requirementId: text("requirement_id").notNull(),
+    controlId: text("control_id").notNull(),
+    status: text("status").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "string",
+    }).notNull(),
+    payload: jsonb("payload").$type<RequirementAiReview>().notNull(),
+  },
+  (table) => [
+    index("requirement_ai_reviews_requirement_idx").on(
+      table.projectId,
+      table.requirementId,
+      table.createdAt.desc(),
+    ),
+    check(
+      "requirement_ai_reviews_status_check",
+      sqlIn(sql`${table.status}`, AI_REVIEW_STATUSES),
+    ),
+  ],
+);
+
 /** Append-only audit trail — application code must never UPDATE or DELETE. */
 export const evidence = pgTable(
   "evidence",
@@ -427,6 +461,30 @@ export const orgAiSettingsEvents = pgTable(
     check(
       "org_ai_settings_events_action_check",
       sqlIn(sql`${table.action}`, ["configured", "removed"]),
+    ),
+  ],
+);
+
+export const assessmentJobEvents = pgTable(
+  "assessment_job_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    jobId: uuid("job_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    at: timestamp("at", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    index("assessment_job_events_job_idx").on(table.jobId, table.id),
+    index("assessment_job_events_project_kind_idx").on(
+      table.projectId,
+      table.kind,
     ),
   ],
 );

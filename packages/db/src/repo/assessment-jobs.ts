@@ -202,14 +202,14 @@ export async function findNewestAssessmentJob(
   return row;
 }
 
-/** The project's oldest `queued`/`running` job. */
+/** The project's oldest `queued`/`running` assessment job; AI review jobs do not count. */
 export async function findOldestActiveAssessmentJob(
   drizzle: DrizzleDb,
   projectId: string,
 ): Promise<AssessmentJobRow | undefined> {
   const [row] = await selectJobs(
     drizzle,
-    sql`${projectIs(projectId)} AND state IN ${ACTIVE_STATES}`,
+    sql`${projectIs(projectId)} AND state IN ${ACTIVE_STATES} AND data->>'trigger' IS DISTINCT FROM 'review_requirement'`,
     sql`ORDER BY created_on ASC LIMIT 1`,
   );
   return row;

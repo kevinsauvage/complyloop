@@ -23,6 +23,8 @@ export interface RetentionOptions {
   assessmentsPerProject: number;
   /** Never-completed assessments older than this go (abandoned rows). */
   abandonedAssessmentDays: number;
+  /** Drafts that were replaced, rejected or failed go after this many days. */
+  aiReviewDays: number;
   /** Rows per DELETE, so a big backlog never becomes one long lock. */
   batchSize: number;
   /** DELETEs per table per tick. */
@@ -37,6 +39,7 @@ export interface RetentionOptions {
 export const RETENTION_DEFAULTS: RetentionOptions = {
   assessmentsPerProject: 30,
   abandonedAssessmentDays: 30,
+  aiReviewDays: 30,
   batchSize: 1_000,
   maxBatches: 5,
 };
@@ -131,6 +134,42 @@ export async function prunePipelineRetention(
               WHERE findings.project_id = a.project_id
                 AND findings.assessment_id = a.id
             )
+          LIMIT ${limit}
+        )
+        RETURNING id
+      `),
+  );
+
+  await deleteInBatches(
+    db,
+    options.batchSize,
+    options.maxBatches,
+    async (limit) =>
+      db.execute(sql`
+        DELETE FROM assessment_job_events
+        WHERE id IN (
+          SELECT e.id FROM assessment_job_events e
+          WHERE e.at < now() - interval '7 days'
+            ${scopeClause(options, "e.project_id")}
+          LIMIT ${limit}
+        )
+        RETURNING id
+      `),
+  );
+
+  // Accepted drafts stay: they are the record behind a human pass or finding.
+  await deleteInBatches(
+    db,
+    options.batchSize,
+    options.maxBatches,
+    async (limit) =>
+      db.execute(sql`
+        DELETE FROM requirement_ai_reviews
+        WHERE id IN (
+          SELECT r.id FROM requirement_ai_reviews r
+          WHERE r.status IN ('superseded', 'rejected', 'failed')
+            AND r.created_at < now() - (${options.aiReviewDays} * interval '1 day')
+            ${scopeClause(options, "r.project_id")}
           LIMIT ${limit}
         )
         RETURNING id
