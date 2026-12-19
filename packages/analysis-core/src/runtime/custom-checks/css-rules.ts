@@ -87,11 +87,18 @@ export async function cssHoverRevealViolation(
       });
     }
     function isDecorative(el: Element): boolean {
-      return (
-        el.closest('[aria-hidden="true"]') !== null &&
-        (el.textContent ?? "").trim() === "" &&
+      if ((el.textContent ?? "").trim() !== "") return false;
+      if (
         el.querySelector(
           "a[href], button, input, select, textarea, [tabindex]",
+        ) !== null
+      ) {
+        return false;
+      }
+      if (el.closest('[aria-hidden="true"]') !== null) return true;
+      return (
+        el.querySelector(
+          '[aria-label], [aria-labelledby], [role="img"]:not([aria-hidden="true"]), img:not([alt=""]):not([aria-hidden="true"]), svg:not([aria-hidden="true"])',
         ) === null
       );
     }

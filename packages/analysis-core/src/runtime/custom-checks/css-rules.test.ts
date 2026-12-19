@@ -69,6 +69,34 @@ describe("cssHoverRevealViolation", () => {
   );
 
   it.skipIf(!chromiumExecutableAvailable())(
+    "ignores a hover-revealed icon that only wraps an aria-hidden glyph but flags a named one",
+    async () => {
+      const style = `.o{opacity:0}.g:hover .o{opacity:1}`;
+      await withProbePage(
+        doc(
+          style,
+          `<button class="g"><span class="sr-only">Open</span><span class="o"><svg aria-hidden="true" width="8" height="8"></svg></span></button>`,
+        ),
+        async (page) => {
+          expect(await cssHoverRevealViolation(page)).toBeNull();
+        },
+      );
+      await withProbePage(
+        doc(
+          style,
+          `<div class="g" tabindex="0"><span class="o"><svg role="img" aria-label="Sale" width="8" height="8"></svg></span></div>`,
+        ),
+        async (page) => {
+          expect((await cssHoverRevealViolation(page))?.id).toBe(
+            "css-hover-reveal",
+          );
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
     "ignores an empty aria-hidden decorative overlay but flags a revealed label",
     async () => {
       const style = `.o{opacity:0}.g:hover .o{opacity:1}`;
