@@ -113,6 +113,12 @@ export default async function FindingsPage({
     );
   }
 
+  const controlCode = (id: string) =>
+    controls.find((control) => control.id === id)?.code ?? id;
+  const hiddenRuleLabels = Object.fromEntries(
+    (listParams.hide ?? []).map((id) => [id, controlCode(id)]),
+  );
+
   function filteredEmptyState(tabLabel: string) {
     return (
       <EmptyState
@@ -212,6 +218,7 @@ export default async function FindingsPage({
                   </div>
                 }
                 filteredEmptyState={filteredEmptyState("resolved")}
+                hiddenRuleLabels={hiddenRuleLabels}
                 paginationQuery={paginationQuery}
                 paginationLabel="Resolved findings pagination"
                 resultCount={resolvedSlice.total}
@@ -234,6 +241,7 @@ export default async function FindingsPage({
                   </PageActionLink>
                 }
                 filteredEmptyState={filteredEmptyState("dismissed")}
+                hiddenRuleLabels={hiddenRuleLabels}
                 paginationQuery={paginationQuery}
                 paginationLabel="Dismissed findings pagination"
                 resultCount={dismissedSlice.total}
@@ -244,11 +252,10 @@ export default async function FindingsPage({
                 <FindingsFilterBar
                   projectId={projectId}
                   params={{ ...listParams, tab: "open" }}
+                  hiddenRuleLabels={hiddenRuleLabels}
                   controlLabel={
                     listParams.control
-                      ? controls.find(
-                          (control) => control.id === listParams.control,
-                        )?.code
+                      ? controlCode(listParams.control)
                       : undefined
                   }
                 />

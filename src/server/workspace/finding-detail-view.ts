@@ -31,13 +31,11 @@ import {
 import { buildDeveloperHandoff } from "@/server/assessment/handoff";
 import { listEvidenceForFindingScoped } from "@/server/reporting/evidence-queries";
 import { displayControl } from "@/server/reporting/report";
+import { findingSqlFilters } from "@/server/workspace/findings-view";
 import type { ProjectCapabilities } from "@/server/workspace/project-capabilities";
 import { loadProjectPage } from "@/server/workspace/project-page";
 import { getProjectRuntime } from "@/server/workspace/project-runtime";
-import {
-  findingsInScope,
-  scopedControlIds,
-} from "@/server/workspace/project-scope";
+import { findingsInScope } from "@/server/workspace/project-scope";
 import {
   requireFinding,
   requireRemediationForFinding,
@@ -199,13 +197,8 @@ async function loadFindingQueueIds(
       context,
     );
   }
-  const scoped = scopedControlIds(project);
   return listFindingIdsForQueue(await getDrizzle(), project.id, {
     statuses: [listParams.tab],
-    severity: listParams.severity,
-    controlId: listParams.control,
-    ...(scoped ? { controlIds: [...scoped] } : {}),
-    engine: listParams.engine,
-    remediation: listParams.remediation,
+    ...findingSqlFilters(project, listParams),
   });
 }

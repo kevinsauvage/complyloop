@@ -28,6 +28,7 @@ export function FindingsTabPanel({
   paginationLabel,
   resultCount,
   resultLabel,
+  hiddenRuleLabels,
 }: {
   projectId: string;
   tab: Extract<FindingsTab, "resolved" | "dismissed">;
@@ -42,12 +43,14 @@ export function FindingsTabPanel({
   paginationLabel: string;
   resultCount: number;
   resultLabel: string;
+  hiddenRuleLabels?: Record<string, string>;
 }) {
   return (
     <div className="flex flex-col gap-4">
       <FindingsFilterBar
         projectId={projectId}
         params={{ ...listParams, tab }}
+        hiddenRuleLabels={hiddenRuleLabels}
       />
       <h2
         id="findings-results"

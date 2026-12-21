@@ -25,6 +25,7 @@ import {
 import {
   findingDetailHref,
   type FindingListParams,
+  findingsListHref,
 } from "@/core/filter-params/findings";
 import { canBulkApproveRemediation } from "@/core/requirements/remediation-lifecycle";
 import { cn } from "@/lib/utils";
@@ -121,6 +122,18 @@ function FindingsBulkRowContent({
         <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">
           {formatLocationRef(finding.location)} · {engineLabel}
         </span>
+      </Link>
+      <Link
+        href={findingsListHref(projectId, {
+          ...listParams,
+          page: 1,
+          hide: [...(listParams.hide ?? []), finding.controlId],
+        })}
+        prefetch={false}
+        className="shrink-0 self-start rounded-md px-2 py-1 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Hide rule ${control.code} from this list`}
+      >
+        Hide rule
       </Link>
     </div>
   );

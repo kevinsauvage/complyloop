@@ -93,6 +93,19 @@ describe.skipIf(!enabled)("findings pagination and bounded loads", () => {
       );
       expect(control.total).toBe(6);
 
+      const hidden = await listFindingsPageForProject(
+        drizzle,
+        fixture.projectId,
+        { statuses: ["open"], excludeControlIds: [fixture.controlId] },
+      );
+      expect(hidden.total).toBe(0);
+      const hiddenCounts = await countFindingsByStatusForList(
+        drizzle,
+        fixture.projectId,
+        { excludeControlIds: [fixture.controlId] },
+      );
+      expect(hiddenCounts).toMatchObject({ open: 0, resolved: 0 });
+
       const runtime = await listFindingsPageForProject(
         drizzle,
         fixture.projectId,

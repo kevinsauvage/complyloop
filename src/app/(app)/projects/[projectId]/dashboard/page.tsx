@@ -205,7 +205,7 @@ export default async function DashboardPage({
                 <div
                   className={
                     trend.length >= 2
-                      ? "p-4 sm:p-5 lg:col-span-7"
+                      ? "p-4 sm:p-5 lg:col-span-6"
                       : "p-4 sm:p-5 lg:col-span-12"
                   }
                 >
@@ -215,7 +215,7 @@ export default async function DashboardPage({
                   />
                 </div>
                 {trend.length >= 2 ? (
-                  <div className="p-4 sm:p-5 lg:col-span-5">
+                  <div className="p-4 sm:p-5 lg:col-span-6">
                     <AssessmentTrend trend={trend} />
                   </div>
                 ) : null}
@@ -224,7 +224,7 @@ export default async function DashboardPage({
           </PageSection>
 
           <div className="grid items-start gap-4 lg:grid-cols-12">
-            <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+            <div className="flex min-w-0 flex-col gap-4 lg:col-span-6">
               <DashboardFindingsQueue
                 projectId={project.id}
                 openFindings={openFindings}
@@ -234,7 +234,7 @@ export default async function DashboardPage({
               <DashboardChangesCard recentChanges={recentChanges} />
             </div>
 
-            <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+            <div className="flex min-w-0 flex-col gap-4 lg:col-span-6">
               <DashboardActivityFeed
                 projectId={project.id}
                 recentVerified={recentVerified}

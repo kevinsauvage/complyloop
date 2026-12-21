@@ -36,6 +36,7 @@ export interface FindingListParams {
   engine?: AssessmentEngine;
   remediation?: RemediationStatus;
   control?: string;
+  hide?: string[];
   tab: FindingsTab;
   page: number;
 }
@@ -43,7 +44,7 @@ export interface FindingListParams {
 /** Filter params that are preserved on pagination links (excludes `tab` and `page`). */
 export type FindingListFilters = Pick<
   FindingListParams,
-  "q" | "severity" | "engine" | "remediation" | "control"
+  "q" | "severity" | "engine" | "remediation" | "control" | "hide"
 >;
 
 const ENGINE_VALUES = ["ast", "runtime"] as const;
@@ -56,6 +57,14 @@ export function parseFindingListParams(
   const engine = firstParam(raw.engine);
   const remediation = firstParam(raw.remediation);
   const control = firstParam(raw.control);
+  const hide = [
+    ...new Set(
+      (firstParam(raw.hide) ?? "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ];
   const tab = firstParam(raw.tab);
   return {
     q: q?.trim() || undefined,
@@ -65,6 +74,7 @@ export function parseFindingListParams(
       ? remediation
       : undefined,
     control: control || undefined,
+    hide: hide.length > 0 ? hide : undefined,
     // Unknown tabs (including the removed `by_cause`) fall back to `open`,
     // so old bookmarks and dashboard links keep working.
     tab: isOneOf(FINDINGS_TABS, tab) ? tab : "open",
@@ -78,7 +88,8 @@ export function hasActiveFindingFilters(params: FindingListFilters): boolean {
     params.severity ||
     params.engine ||
     params.remediation ||
-    params.control,
+    params.control ||
+    params.hide?.length,
   );
 }
 
@@ -102,6 +113,7 @@ export function findingListPaginationQuery(
   if (params.engine) query.engine = params.engine;
   if (params.remediation) query.remediation = params.remediation;
   if (params.control) query.control = params.control;
+  if (params.hide?.length) query.hide = params.hide.join(",");
   if (params.tab !== "open") query.tab = params.tab;
   return query;
 }
@@ -139,6 +151,11 @@ export function filterFindings(
 
   if (params.control) {
     result = result.filter((finding) => finding.controlId === params.control);
+  }
+
+  if (params.hide?.length) {
+    const hidden = new Set(params.hide);
+    result = result.filter((finding) => !hidden.has(finding.controlId));
   }
 
   if (params.severity) {

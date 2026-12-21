@@ -7,6 +7,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  notInArray,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -93,6 +94,7 @@ export interface FindingsPageFilters {
   controlId?: string;
   /** Restrict to these controls (project preset scope). */
   controlIds?: readonly string[];
+  excludeControlIds?: readonly string[];
   engine?: AssessmentEngine;
   remediation?: RemediationStatus;
 }
@@ -107,6 +109,11 @@ function findingsPageWhere(
   }
   if (filters.controlIds) {
     conditions.push(inArray(findings.controlId, [...filters.controlIds]));
+  }
+  if (filters.excludeControlIds?.length) {
+    conditions.push(
+      notInArray(findings.controlId, [...filters.excludeControlIds]),
+    );
   }
   if (filters.severity) {
     conditions.push(eq(findings.severityRank, SEVERITY_RANK[filters.severity]));
@@ -183,7 +190,12 @@ export async function countFindingsByStatusForList(
   projectId: string,
   filters: Pick<
     FindingsPageFilters,
-    "severity" | "controlId" | "controlIds" | "engine" | "remediation"
+    | "severity"
+    | "controlId"
+    | "controlIds"
+    | "excludeControlIds"
+    | "engine"
+    | "remediation"
   > = {},
 ): Promise<Record<FindingStatus, number>> {
   const rows = await drizzle

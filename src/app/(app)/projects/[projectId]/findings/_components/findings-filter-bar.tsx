@@ -44,11 +44,13 @@ export function FindingsFilterBar({
   projectId,
   params,
   controlLabel,
+  hiddenRuleLabels,
 }: {
   projectId: string;
   params: FindingListParams;
   /** Human-readable control code for the active control filter, when set. */
   controlLabel?: string;
+  hiddenRuleLabels?: Record<string, string>;
 }) {
   const clearedHref = (overrides: Partial<FindingListParams>) =>
     findingsListHref(projectId, { ...params, page: 1, ...overrides });
@@ -110,6 +112,20 @@ export function FindingsFilterBar({
     );
   }
 
+  for (const id of params.hide ?? []) {
+    const label = hiddenRuleLabels?.[id] ?? id;
+    const rest = (params.hide ?? []).filter((other) => other !== id);
+    chips.push(
+      <ActiveFilterChip
+        key={`hide-${id}`}
+        href={clearedHref({ hide: rest.length > 0 ? rest : undefined })}
+        clearLabel={`Show rule ${label} again`}
+      >
+        Hidden: {label}
+      </ActiveFilterChip>,
+    );
+  }
+
   return (
     <SearchFilterBar
       action={projectPath(projectId, "findings")}
@@ -120,6 +136,7 @@ export function FindingsFilterBar({
       hiddenFields={{
         tab: params.tab !== "open" ? params.tab : undefined,
         control: params.control,
+        hide: params.hide?.join(","),
       }}
       activeChips={chips}
       resetHref={findingsListHref(projectId, { tab: params.tab })}

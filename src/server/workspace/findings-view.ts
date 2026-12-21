@@ -196,6 +196,21 @@ export async function loadFindingsView(
   };
 }
 
+export function findingSqlFilters(
+  project: Project,
+  listParams: FindingListParams,
+) {
+  const scoped = scopedControlIds(project);
+  return {
+    severity: listParams.severity,
+    controlId: listParams.control,
+    excludeControlIds: listParams.hide,
+    ...(scoped ? { controlIds: [...scoped] } : {}),
+    engine: listParams.engine,
+    remediation: listParams.remediation,
+  };
+}
+
 /**
  * SQL fast path: the active tab's page plus exact totals come straight from
  * the database — no full loads. Only status/severity/control filters are
@@ -209,14 +224,7 @@ async function loadFindingsViewFast(
   activeTab: FindingsTab,
 ): Promise<FindingsView> {
   const statusForTab: FindingStatus = activeTab;
-  const scoped = scopedControlIds(project);
-  const sqlFilters = {
-    severity: listParams.severity,
-    controlId: listParams.control,
-    ...(scoped ? { controlIds: [...scoped] } : {}),
-    engine: listParams.engine,
-    remediation: listParams.remediation,
-  };
+  const sqlFilters = findingSqlFilters(project, listParams);
   const drizzle = await getDrizzle();
   const [statusCounts, filteredCounts, page, latestAssessments] =
     await Promise.all([
