@@ -37,7 +37,11 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  const config = { model: gatewayModel(apiKey, modelId), modelId };
+  const config = {
+    model: gatewayModel(apiKey, modelId),
+    modelId,
+    providerOptions: { openai: { strictJsonSchema: false } },
+  };
   const controls = new Map(
     shippedCatalog().controls.map((control) => [control.id, control]),
   );
@@ -82,6 +86,15 @@ async function main(): Promise<void> {
     console.log(
       `${fixture.controlId} · ${fixture.name}: expected ${fixture.expected}, got ${result?.verdict ?? "no answer"}`,
     );
+  }
+  const allFailed = [...tallies.values()].every(
+    (t) => t.agree + t.disagree + t.unsure === 0,
+  );
+  if (allFailed) {
+    console.error(
+      `\nEvery call to ${modelId} failed, so there is no agreement rate. Check the key, credit and model access above.`,
+    );
+    process.exit(1);
   }
   console.log(`\nModel: ${modelId}`);
   for (const [controlId, t] of tallies) {

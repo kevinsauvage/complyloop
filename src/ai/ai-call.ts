@@ -150,7 +150,7 @@ export async function aiCall<TSchema extends z.ZodType>(
   try {
     const { output } = await generateText({
       model: input.config.model,
-      providerOptions: GATEWAY_PROVIDER_OPTIONS,
+      providerOptions: input.config.providerOptions ?? GATEWAY_PROVIDER_OPTIONS,
       output: Output.object({ schema: input.schema }),
       ...(input.images?.length
         ? {

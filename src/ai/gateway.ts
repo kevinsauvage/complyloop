@@ -1,6 +1,6 @@
 import { createGateway, type generateText, type LanguageModel } from "ai";
 
-type AiProviderOptions = NonNullable<
+export type AiProviderOptions = NonNullable<
   Parameters<typeof generateText>[0]["providerOptions"]
 >;
 

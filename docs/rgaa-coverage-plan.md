@@ -248,4 +248,13 @@ All four phases are built. The ask-first parts of Phase 3 (migration `0013`, con
   review; accept `looks_wrong` creates a human-review finding (analyzer `human-review`, site location) and the manual
   requirement derives `failed` from it; reject only closes the draft. An `unsure` draft can only be rejected. A later
   human pass, or an accepted `looks_ok`, closes the open human-review findings.
-- **Not done:** the agreement-rate fixture eval needs an AI key and is not run; retention of old review rows.
+- **Fixture sanity check (2026-12-21, by Claude reading the fixtures, not a model run):** all 16 expected verdicts in
+  `scripts/review-eval-fixtures.ts` match what a careful reviewer would give (8 controls, one ok and one wrong each).
+  This is not the agreement-rate gate: it tests the fixtures, not the configured model or the prompt. Gaps: the
+  fixtures cover 8 of the 16 review controls (none for `ctl-captcha-alt`, `ctl-css-disabled-content`,
+  `ctl-image-description-relevant`, `ctl-info-not-color-only`, `ctl-nontemporal-media-alt-relevant`,
+  `ctl-sensory-rule-relevant`, `ctl-sitemap-relevant`, `ctl-table-summary-relevant`), only one uses an image, and every
+  pair is clear-cut, so none sits near a verdict boundary.
+- **Not done:** the agreement-rate eval (`npm run review:eval`) has no result. Free gateway models fail it (no
+  structured output, or too slow); it needs a paid model with vision, such as `anthropic/claude-haiku-5.5`. Retention
+  of old review rows.
