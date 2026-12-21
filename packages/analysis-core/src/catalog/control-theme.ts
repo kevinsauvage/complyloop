@@ -25,7 +25,6 @@ const WCAG_PRINCIPLES = [
   { id: "robust", label: "Robust", criterion: 4 },
 ] as const;
 
-/** Label for the cross-framework reference column in audit reports. */
 export function secondaryReferenceLabel(secondaryCode: string): string {
   if (secondaryCode.startsWith("WCAG")) return "WCAG";
   if (secondaryCode.startsWith("RGAA")) return "RGAA";
@@ -45,13 +44,7 @@ export function controlDisplayCodes(
   return { code: control.code, secondaryCode: control.secondaryCode };
 }
 
-/**
- * Returns a copy of `control` with `code`/`secondaryCode` resolved to read as
- * the given framework's primary reference. UI that renders a control inside a
- * framework context (finding pages, dashboard, lists) should use this rather
- * than reading `control.code` raw, which can be a secondary-framework label
- * (e.g. a WCAG-coded control shown in an RGAA project).
- */
+/** Use this, not `control.code`, which can hold a secondary framework's code. */
 export function controlForDisplay(
   control: Control,
   frameworkId: string,

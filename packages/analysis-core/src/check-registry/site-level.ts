@@ -1,11 +1,9 @@
 import type { CheckRegistration } from "../check-registry.ts";
 
-/** Site-level checks: need a runtime audit over at least two routes. */
 export const SITE_LEVEL_CHECKS = [
   {
     id: "multiple-ways",
     authority: "site_level",
-    // site_level ∩ runtime-only exception — see CheckRegistration.runtimeOnly
     runtimeOnly: true,
     advisory: true,
     analyzers: ["site-level"],

@@ -37,10 +37,6 @@ export const metadata: Metadata = {
     "Compliance snapshot, pipeline activity, and next actions for this project.",
 };
 
-// Manual runs only enqueue (see `runAssessmentAction`): the click resolves
-// fast and the scan drains through the GitHub Actions worker queue, so this
-// segment needs no extended timeout.
-
 export default async function DashboardPage({
   params,
 }: {
@@ -68,9 +64,6 @@ export default async function DashboardPage({
     trend,
   } = view;
   const controlById = (controlId: string) => displayControl(controlId, project);
-  // Alerts, regressions and the findings queue already carry their own next
-  // step, and the loader's next action restates one of them. Only the
-  // preview-URL gap has no other home on this page.
   const showNextAction =
     Boolean(nextAction) && unreadAlerts.length === 0 && openCount === 0;
 
@@ -98,7 +91,6 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-col gap-6">
       <DashboardOverview
-        // The project header above names the project and its repository.
         title="Dashboard"
         description={
           latestAssessment ? (
@@ -199,8 +191,6 @@ export default async function DashboardPage({
               runtimeError={latestAssessment.engines?.runtimeError}
             />
             <div className="surface-panel overflow-hidden rounded-xl">
-              {/* The trend needs two runs; until then the counts take the
-                  full width instead of leaving an empty column. */}
               <div className="grid divide-y divide-border/60 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
                 <div
                   className={

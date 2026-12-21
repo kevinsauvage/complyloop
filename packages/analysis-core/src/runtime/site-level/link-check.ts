@@ -6,17 +6,10 @@ import type { RuntimePageSnapshot } from "./types.ts";
 
 const SKIP_LINK_SCHEMES = /^(mailto:|tel:|javascript:|data:)/i;
 
-/**
- * Per-request ceiling for the crawl. Linkinator only aborts a hanging request
- * when `timeout` is set — without it one slow preview page stalls the whole
- * scan until the serverless function is killed.
- */
+/** Linkinator aborts a hanging request only when `timeout` is set. */
 const LINK_REQUEST_TIMEOUT_MS = 15_000;
 
-/**
- * Bounded fetch pool. Linkinator defaults to 100 concurrent requests, which
- * bursts a small preview deployment and skews its response times.
- */
+/** Linkinator's default of 100 concurrent requests bursts a small preview deployment. */
 const LINK_CHECK_CONCURRENCY = 10;
 
 function isSameOrigin(base: URL, target: string): boolean {
@@ -69,7 +62,6 @@ function brokenLinkFinding(
 
 export interface BrokenLinkCheckOptions {
   lookup?: DnsLookup;
-  /** When true, follow same-origin links up to `maxUrls`. */
   recurse?: boolean;
   maxUrls?: number;
   snapshots?: ReadonlyArray<RuntimePageSnapshot>;
@@ -129,7 +121,6 @@ function fragmentFindingsFromSnapshots(
   return findings;
 }
 
-/** Same-origin sitemap pages the audited routes link to (RGAA 12.3). */
 export function sitemapPageUrls(
   snapshots: ReadonlyArray<RuntimePageSnapshot>,
 ): string[] {
@@ -149,7 +140,6 @@ export function sitemapPageUrls(
   return [...urls];
 }
 
-/** RGAA 12.3.2: a broken link found on a sitemap page is also a sitemap finding. */
 export function sitemapLinkFindings(
   linkFindings: ReadonlyArray<RawFinding>,
   sitemapUrls: ReadonlyArray<string>,
@@ -165,10 +155,7 @@ export function sitemapLinkFindings(
     .map((finding) => ({ ...finding, checkId: "sitemap-links" }));
 }
 
-/**
- * Validates same-origin links on each preview route with linkinator.
- * External, unsafe, and non-http(s) targets are skipped (SSRF policy).
- */
+/** External, unsafe and non-http(s) targets are skipped (SSRF policy). */
 export async function brokenLinkFindingsForUrls(
   urls: ReadonlyArray<string>,
   options?: BrokenLinkCheckOptions,
@@ -179,10 +166,7 @@ export async function brokenLinkFindingsForUrls(
   const findings: RawFinding[] = [];
   const seen = new Set<string>();
   const maxUrls = options?.maxUrls ?? maxRuntimePages();
-  // Crawl-wide budget: `linksToSkip` decides every URL before it is queued,
-  // so counting accepted URLs here is what actually caps a recursive crawl.
-  // (The old per-seed counter never incremented mid-crawl, letting one seed
-  // page pull the entire same-origin site with no timeout.)
+  // `linksToSkip` sees every URL before it is queued, so counting here caps a recursive crawl.
   let acceptedUrls = 0;
   const { check, LinkState } = await import("linkinator");
 
@@ -202,8 +186,6 @@ export async function brokenLinkFindingsForUrls(
 
     await assertSafeRuntimeUrl(pageUrl, lookupOptions);
     const pageOrigin = new URL(pageUrl);
-    // Seed marker with the query stripped: the crawl resolves only at the
-    // end, so this names the seed when the check itself is the stall.
     console.info(
       `[progress] link crawl started seed=${pageUrl.replace(/\?[^\s"'<>]*/g, "")} quota=${maxUrls}`,
     );

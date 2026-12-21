@@ -11,10 +11,7 @@ import { useActionToast } from "@/hooks/use-action-toast";
 import { saveOrgAiConfigAction } from "@/server/actions/org-ai";
 import type { AiStatus } from "@/server/ai/types";
 
-/**
- * Gateway key + model form. Never pre-fills the key: the stored one is shown
- * only by its last four characters, and leaving the field blank keeps it.
- */
+/** Never pre-fills the key: only its last four characters are shown, and blank keeps it. */
 export function OrgAiSettingsForm({
   orgId,
   status,

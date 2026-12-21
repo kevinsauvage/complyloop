@@ -2,18 +2,12 @@ import type { Page } from "playwright-core";
 
 import { PublicError } from "../contract/public-error.ts";
 
-/** Max time to wait for DOMContentLoaded on a preview route. */
 export const RUNTIME_GOTO_TIMEOUT_MS = 30_000;
 
-/**
- * Brief settle after DOMContentLoaded so client-mounted widgets can attach.
- * Do not use `networkidle` — SPAs with analytics or HMR often never reach it.
- * Animations are frozen in {@link gotoForRuntimeAudit} so a short settle is enough.
- */
+/** Not `networkidle`: SPAs with analytics or HMR never reach it. */
 export const RUNTIME_POST_DOM_SETTLE_MS = 250;
 const RUNTIME_PRE_PROBE_LOAD_MS = 5_000;
 
-/** CSS injected before axe so fade-ins / transitions do not change the tree between runs. */
 export const RUNTIME_AUDIT_MOTION_FREEZE_CSS = `*, *::before, *::after {
   animation: none !important;
   transition: none !important;
@@ -41,10 +35,7 @@ export function runtimePageMatchesAuditedUrl(
   }
 }
 
-/**
- * `beforeMotionFreeze` runs once the page has loaded and before animations are
- * frozen: the only moment a probe can still see them. It must not throw.
- */
+/** `beforeMotionFreeze` is the only moment a probe still sees animations; it must not throw. */
 export async function gotoForRuntimeAudit(
   page: Page,
   url: string,
@@ -67,17 +58,11 @@ export async function gotoForRuntimeAudit(
     await page.waitForTimeout(RUNTIME_POST_DOM_SETTLE_MS);
     await beforeMotionFreeze(page);
   }
-  // Portfolio/marketing pages often mount with opacity-0 + CSS fade-ins. Without
-  // freezing motion, axe sees a different set of contrast nodes every run.
-  // Best-effort: addStyleTag shares Playwright's CSP-error race with
-  // addScriptTag, so page script noise can reject it — and a restrictive
-  // style-src can block it outright. Either failure only costs determinism,
-  // never evidence, so it must not fail the scan.
+  // Without frozen motion, axe sees different contrast nodes every run. Best-effort: CSP can block
+  // the style tag, which costs determinism, never evidence.
   try {
     await page.addStyleTag({ content: RUNTIME_AUDIT_MOTION_FREEZE_CSS });
-  } catch {
-    // Motion not frozen; axe still runs on the live tree.
-  }
+  } catch {}
   await page.evaluate(async () => {
     if (document.fonts?.ready) await document.fonts.ready;
   });

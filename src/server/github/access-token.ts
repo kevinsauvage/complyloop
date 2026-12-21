@@ -15,12 +15,7 @@ import {
   refreshGitHubToken,
 } from "@/server/github/github-tokens";
 
-/**
- * Token-state signal for repair UI. `revoked` (grant revoked/expired at
- * GitHub) wants a "reconnect" banner; `missing` (no row, transient refresh
- * failure, or undecryptable row) wants the generic sign-in hint. The stored
- * row is cleared only on `revoked` — transient failures keep it for retry.
- */
+/** The stored row is cleared only on `revoked`; transient failures keep it for retry. */
 export type GitHubTokenState =
   | { state: "valid"; token: string }
   | { state: "revoked" }
@@ -69,15 +64,7 @@ export async function getGitHubAccessTokenState(): Promise<GitHubTokenState> {
   return { state: "valid", token: stored.accessToken };
 }
 
-/**
- * Reads the GitHub OAuth access token from encrypted server-side storage.
- * Server-only — never pass the result into client components.
- *
- * Returns null when the user has no stored token. Throws a PublicError with
- * code `github_token_unreadable` when a stored row exists but cannot be
- * decrypted — callers should surface that message (it tells the user to
- * reconnect) rather than treating it as "not connected".
- */
+/** Server-only. An undecryptable row throws `github_token_unreadable`; it is not "not connected". */
 export async function getGitHubAccessToken(): Promise<string | null> {
   const state = await getGitHubAccessTokenState();
   return state.state === "valid" ? state.token : null;

@@ -1,17 +1,8 @@
 import type { Page } from "playwright-core";
 
 /**
- * Probes that submit forms must never change state on the audited site: an
- * unrequired field passes native validation, so "submit empty" can reach a
- * real newsletter or contact endpoint.
- *
- * The guard lives in the page, not in Playwright routing. The scan already
- * owns a context-level route (SSRF / redirect guard); stacking a page-level
- * route on top of it raced ("Route is already handled!") and, uncaught,
- * killed the whole worker process. In-page, non-read `fetch` / XHR /
- * `sendBeacon` calls fail, and any form submission has its native navigation
- * cancelled after the page's own submit handlers have run. The audit reloads
- * the page after mutating probes, which drops the guard.
+ * Form probes must not change state on the audited site. In-page, not a Playwright route: a second
+ * route on top of the SSRF guard raced ("Route is already handled!") and killed the worker.
  */
 function installWriteGuard(): void {
   const guarded = window as unknown as { __complyloopWriteGuard?: boolean };
@@ -57,8 +48,7 @@ function installWriteGuard(): void {
 
   navigator.sendBeacon = () => false;
 
-  // Bubble phase on `window`: runs after every handler the page attached to
-  // the form, so its own validation / preventDefault logic still executes.
+  // Bubble phase on `window`: the page's own submit handlers run first.
   window.addEventListener("submit", (event) => event.preventDefault());
 }
 

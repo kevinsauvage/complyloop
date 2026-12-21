@@ -197,9 +197,6 @@ export default async function SettingsPage({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {/* Empty-state hint — code-only projects leave every
-                  runtime-only criterion unable_to_verify until a live site URL
-                  is set. */}
               {!project.runtimeBaseUrl && !runtimeError ? (
                 <p className="text-sm text-muted-foreground">
                   {runtimeOnlyCheckCount} criteria need a runtime audit.{" "}

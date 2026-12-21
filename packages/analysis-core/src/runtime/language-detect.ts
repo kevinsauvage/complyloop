@@ -9,11 +9,7 @@ export interface LanguageMismatch {
   detected: string;
 }
 
-/**
- * Flag-only language check (RGAA 8.4.1, 8.8.1): the declared code is not the
- * one the text reads as. Short text and languages the detector does not know
- * are never judged.
- */
+/** Short text and languages the detector does not know are never judged. */
 export function languageMismatch(
   text: string,
   declaredTag: string,

@@ -1,8 +1,3 @@
-/**
- * Runtime orchestration: SSRF-safe navigation → axe + custom probes +
- * html-validate + link checks. Engine internals stay behind `scanRuntime`.
- */
-
 import type { Page } from "playwright-core";
 
 import { maxRuntimePages } from "../contract/assessment-limits.ts";
@@ -109,7 +104,6 @@ export type RuntimePageScanner = (urls: ReadonlyArray<string>) => Promise<{
   pageFailures: RuntimePageFailure[];
 }>;
 
-/** Playwright + axe scanner with DNS/redirect SSRF checks on every request. */
 function createPlaywrightAxeScanner(options?: {
   lookup?: DnsLookup;
   browserConditions?: ReadonlyArray<BrowserCondition>;
@@ -235,8 +229,7 @@ function createPlaywrightAxeScanner(options?: {
             );
             pageHtmlValidateRan = true;
           } catch (error) {
-            // Non-fatal, but loud: a silent skip turns RGAA 8.2/10.1 into
-            // `unable_to_verify` with no trace.
+            // Loud: a silent skip turns RGAA 8.2/10.1 into `unable_to_verify` with no trace.
             console.warn(
               `[warning] html-validate skipped for ${url.replace(/\?[^\s"'<>]*/g, "")}: ${
                 error instanceof Error ? error.message : String(error)
@@ -332,8 +325,7 @@ function createPlaywrightAxeScanner(options?: {
             skippedProbes: result.probeFailures?.length ?? 0,
           });
         } catch (error) {
-          // Contained per page: siblings keep their findings. A total outage
-          // still fails through `pageFailures` below, never a silent pass.
+          // Contained per page; a total outage still fails through `pageFailures`, never a silent pass.
           const message =
             error instanceof Error ? error.message : String(error);
           pageFailures.push({ url, error: message });
@@ -378,7 +370,6 @@ function scannedRouteOf(url: string): string | null {
   }
 }
 
-/** Audits configured routes; an unreachable URL yields empty findings + error. */
 export async function scanRuntime(
   options: ScanRuntimeOptions,
 ): Promise<RuntimeScanResult> {
@@ -429,8 +420,7 @@ export async function scanRuntime(
     const scanStart = Date.now();
     const { pages, pageFailures } = await scanner(urls);
     const pagesMs = Date.now() - scanStart;
-    // Total outage: surface the first failure so authority degrades to
-    // `unable_to_verify` like a thrown scan.
+    // Total outage: surface the first failure so authority degrades to `unable_to_verify`.
     if (pages.length === 0 && pageFailures.length > 0) {
       const first = pageFailures[0] as RuntimePageFailure;
       return {
@@ -486,8 +476,7 @@ export async function scanRuntime(
       pageFailures,
     };
   } catch (error) {
-    // The only place the unclassified cause is visible: callers get the safe
-    // classification and the job does not fail. Query strings stripped.
+    // The only place the unclassified cause is visible; query strings stripped.
     const raw = error instanceof Error ? error.message : String(error);
     // Keep the raw markers: the next generic failure names where it died.
     const stage =
@@ -597,10 +586,7 @@ export interface RuntimeViolationVerdict {
   conclusive: boolean;
 }
 
-/**
- * `present` fails closed when the page cannot be shown to render cleanly;
- * `conclusive` separates "seen" from "could not check".
- */
+/** `present` fails closed when the page cannot be shown to render cleanly. */
 export async function runtimeViolationVerification(
   finding: Pick<RawFinding, "checkId" | "location">,
   scanner?: RuntimePageScanner,

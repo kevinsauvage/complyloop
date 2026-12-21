@@ -12,16 +12,10 @@ import {
 } from "@complyloop/db/repo/apply";
 import { newEvidenceRecord } from "@complyloop/db/repo/mappers";
 
-/**
- * Working copy of project-scoped rows for one assessment run.
- * Same filter as {@link ProjectSlice}; evidence starts empty and is appended
- * during the run. Alerts are collected separately by the worker.
- */
 export type ProjectRows = Omit<ProjectSlice, "alerts"> & {
   evidence: EvidenceRecord[];
 };
 
-/** Clone project-scoped findings/remediations/requirements; evidence starts empty. */
 export function cloneProjectRows(
   findings: ReadonlyArray<Finding>,
   remediations: ReadonlyArray<Remediation>,
@@ -42,7 +36,6 @@ export function cloneProjectRows(
   };
 }
 
-/** Append one evidence row onto a scratch container or write payload. */
 export function appendEvidence(
   target: { evidence?: EvidenceRecord[] },
   entry: Omit<EvidenceRecord, "id" | "at">,
@@ -56,10 +49,7 @@ export function appendEvidence(
   return record;
 }
 
-/**
- * Stamp user-initiated evidence with its author. Worker/system rows keep
- * `actor` unset (read as "System"). `??=` preserves an explicitly set actor.
- */
+/** System rows keep `actor` unset (read as "System"). */
 export function stampEvidenceActor(
   records: readonly EvidenceRecord[] | undefined,
   actor: string | null | undefined,

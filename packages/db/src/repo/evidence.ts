@@ -24,20 +24,11 @@ import type { DrizzleDb } from "../postgres.ts";
 import { evidence } from "../schema.ts";
 import { evidenceToRow, newEvidenceRecord, rowToEvidence } from "./mappers.ts";
 
-/** Newest-first evidence rows kept in the workspace read snapshot. */
 export const WORKSPACE_EVIDENCE_LIMIT = 100;
 
-/**
- * Newest rows included in JSON / report exports. Decision records stay in the
- * DB forever (append-only); this only bounds the download, not the table.
- */
+/** Bounds the download only; rows stay forever (append-only). */
 export const EVIDENCE_EXPORT_LIMIT = 5_000;
 
-/**
- * Safety cap on per-finding evidence reads (finding detail timeline). Real
- * timelines hold dozens of rows (decisions, scan refs, AI suggestions); the
- * cap only bounds pathological growth. Served by `evidence_finding_at_idx`.
- */
 export const FINDING_EVIDENCE_LIMIT = 500;
 
 export function evidenceExportWindow(
@@ -47,7 +38,6 @@ export function evidenceExportWindow(
   return { take: Math.min(total, limit), truncated: total > limit };
 }
 
-/** Zero-based OFFSET for a 1-based UI page. */
 export function sqlPageOffset(page: number, pageSize: number): number {
   const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
   return (safePage - 1) * pageSize;
@@ -71,12 +61,8 @@ export async function insertEvidenceRecords(
 }
 
 /**
- * Tenant erasure: deletes every evidence row for an org's projects. The
- * append-only trigger forbids DELETE unless the transaction-scoped
- * `complyloop.allow_evidence_erase` flag is set — this helper is the only
- * writer allowed to set it (SET LOCAL, so the bypass dies with the
- * transaction). Callers must be owner-gated (org deletion); project
- * disconnect and all other paths keep audit retention.
+ * The append-only trigger forbids DELETE unless `complyloop.allow_evidence_erase` is set; this is
+ * the only writer allowed to set it (SET LOCAL). Callers must be owner-gated (org deletion).
  */
 export async function deleteEvidenceForOrg(
   tx: DrizzleDb,
@@ -85,8 +71,7 @@ export async function deleteEvidenceForOrg(
   await tx.execute(
     sql`SELECT set_config('complyloop.allow_evidence_erase', 'on', true)`,
   );
-  // A disconnected project's row is gone but its evidence is retained, so the
-  // org link survives only as `detail.orgId` on its connect/disconnect rows.
+  // A disconnected project's evidence is retained; its org link survives only as `detail.orgId`.
   const deleted = await tx.execute(sql`
     DELETE FROM evidence
     WHERE project_id IN (SELECT id FROM projects WHERE org_id = ${orgId})
@@ -101,16 +86,11 @@ export async function deleteEvidenceForOrg(
   return Array.isArray(deleted) ? deleted.length : 0;
 }
 
-/** Text/date/author narrowing for the evidence page. */
 export interface EvidenceFilter {
   kind?: EvidenceKind;
-  /** Case-insensitive substring match on `summary`. */
   q?: string;
-  /** Inclusive `YYYY-MM-DD` lower bound on `at` (UTC). */
   from?: string;
-  /** Inclusive `YYYY-MM-DD` upper bound on `at` (UTC). */
   to?: string;
-  /** Case-insensitive substring match on `actor` (unset = automated). */
   actor?: string;
 }
 
@@ -119,7 +99,6 @@ export function escapeLikeLiteral(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
-/** Pure — unit-testable without a database. */
 export function evidenceFilterConditions(
   projectId: string,
   filter: EvidenceFilter = {},
@@ -139,8 +118,7 @@ export function evidenceFilterConditions(
     conditions.push(lte(evidence.at, `${filter.to}T23:59:59.999Z`));
   }
   if (filter.actor) {
-    // Rows with no actor render as "System" in the UI; `ilike` never matches
-    // NULL, so searching "System" must include unset actors.
+    // No actor renders as "System"; `ilike` never matches NULL, so "System" must include unset actors.
     if (filter.actor.trim().toLowerCase() === "system") {
       conditions.push(
         or(
@@ -173,7 +151,6 @@ export async function countEvidenceForProject(
   return Number(row?.value ?? 0);
 }
 
-/** Per-kind counts for filter chips on the evidence page. */
 export async function countEvidenceKindsForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -192,7 +169,6 @@ export async function countEvidenceKindsForProject(
   return counts;
 }
 
-/** Newest-first page of evidence for a project (matches the evidence UI). */
 export async function listEvidencePageForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -217,7 +193,6 @@ export interface EvidenceExportPage {
   limit: number;
 }
 
-/** Newest `limit` evidence rows, returned oldest-first, with a truncation flag. */
 export async function listEvidenceForExport(
   drizzle: DrizzleDb,
   projectId: string,
@@ -243,20 +218,13 @@ export async function listEvidenceForExport(
 }
 
 export interface OrgEvidenceExport {
-  /** Oldest-first across the org (each project's window is oldest-first). */
   records: EvidenceRecord[];
   total: number;
   limitPerProject: number;
-  /** Project ids whose evidence exceeded the per-project cap. */
   truncatedProjectIds: string[];
 }
 
-/**
- * Bounded evidence for org exports: the per-project newest-`limit` window
- * (same semantics as the single-project export), merged oldest-first. The
- * previous unlimited loader could materialize hundreds of MB for long-lived
- * orgs; callers surface `truncatedProjectIds` in the export payload.
- */
+/** Per-project newest window, merged oldest-first; callers surface `truncatedProjectIds`. */
 export async function listEvidenceForExportForProjects(
   drizzle: DrizzleDb,
   projectIds: readonly string[],

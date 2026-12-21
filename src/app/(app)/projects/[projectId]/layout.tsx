@@ -13,17 +13,12 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { projectId } = await params;
   const { project } = await loadProjectPage(projectId);
-  // Name first: browser tabs cut off the end of a title.
   return {
     title: { template: `${project.name} · %s`, default: project.name },
   };
 }
 
-/**
- * Project chrome for every `/projects/[projectId]/…` page. Validating here means
- * an unknown or invisible project id 404s the whole segment, so no child page
- * can render another tenant's data.
- */
+/** Validating here 404s the whole segment for an unknown or invisible project id. */
 export default async function ProjectLayout({
   children,
   params,

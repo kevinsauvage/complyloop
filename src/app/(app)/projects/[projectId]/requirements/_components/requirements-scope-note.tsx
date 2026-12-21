@@ -2,10 +2,6 @@ import Link from "next/link";
 
 import { projectPath } from "@/core/routes";
 
-/**
- * The framework scope is chosen once, in Settings — this page only reports
- * which one the list below is scored against.
- */
 export function RequirementsScopeNote({
   projectId,
   scopeName,

@@ -24,11 +24,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-/**
- * Modal surfaces own the keyboard while open: j/k must not navigate the page
- * behind a dialog, sheet, menu or listbox (WCAG 2.1.4 — single-key shortcuts
- * need to be scoped and escapable).
- */
+/** j/k must not navigate behind a dialog, sheet, menu or listbox (WCAG 2.1.4). */
 function isInsideModalSurface(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
@@ -38,10 +34,7 @@ function isInsideModalSurface(target: EventTarget | null): boolean {
   );
 }
 
-/**
- * WCAG 2.1.4 (RGAA 12.10): single-key shortcuts must be possible to turn off
- * (speech input types letters too). On by default, remembered per browser.
- */
+/** WCAG 2.1.4: single-key shortcuts must be possible to turn off (speech input types letters). */
 const SHORTCUTS_STORAGE_KEY = "complyloop:finding-queue-shortcuts";
 const SHORTCUTS_CHANGED_EVENT = "complyloop:finding-queue-shortcuts-changed";
 
@@ -53,7 +46,6 @@ function readShortcutsEnabled(): boolean {
       shortcutsEnabled =
         window.localStorage.getItem(SHORTCUTS_STORAGE_KEY) !== "off";
     } catch {
-      // Storage blocked (private mode, policy): default on for this page.
       shortcutsEnabled = true;
     }
   }
@@ -64,9 +56,7 @@ function writeShortcutsEnabled(enabled: boolean): void {
   shortcutsEnabled = enabled;
   try {
     window.localStorage.setItem(SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
-  } catch {
-    // Storage blocked: the choice still holds until the page reloads.
-  }
+  } catch {}
   window.dispatchEvent(new Event(SHORTCUTS_CHANGED_EVENT));
 }
 
@@ -193,7 +183,6 @@ export function FindingQueueNav({
             </span>
           ) : null}
         </p>
-        {/* j/k shortcuts need a keyboard: the toggle is noise on phones. */}
         <label className="hidden min-h-6 cursor-pointer items-center gap-1.5 sm:inline-flex">
           <input
             type="checkbox"

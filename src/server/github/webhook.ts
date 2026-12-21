@@ -17,9 +17,15 @@ import {
   enqueueAssessmentJob,
   latestWebhookJobRef,
 } from "../assessment/assessment-jobs";
+import { isE2EHarnessEnabled } from "../e2e-harness";
 import { githubWebhookSecret } from "../env";
 import { reportWarning } from "../observability";
 import { assertRateLimit } from "../rate-limit";
+import { createOctokit } from "./github";
+import {
+  createInstallationAccessToken,
+  isGitHubAppConfigured,
+} from "./github-app";
 
 type PushPayload = EmitterWebhookEvent<"push">["payload"];
 type DeploymentStatusPayload =
@@ -108,6 +114,45 @@ function repositoryDefaultBranch(
   return typeof branch === "string" && branch.length > 0 ? branch : undefined;
 }
 
+interface RepositoryState {
+  fullName: string;
+  defaultBranch: string | undefined;
+}
+
+/** A redelivered payload carries the name and default branch of its time: ask GitHub for today's. */
+async function currentRepositoryState(
+  event: HandledWebhookEvent,
+  payloadState: RepositoryState,
+  repoId: number | undefined,
+): Promise<RepositoryState | null> {
+  const installationId = installationIdFromPayload(event.payload);
+  if (
+    repoId === undefined ||
+    installationId === undefined ||
+    isE2EHarnessEnabled() ||
+    !isGitHubAppConfigured()
+  ) {
+    return payloadState;
+  }
+  try {
+    const octokit = createOctokit(
+      await createInstallationAccessToken(installationId),
+    );
+    const { data } = await octokit.request(
+      "GET /repositories/{repository_id}",
+      { repository_id: repoId },
+    );
+    return { fullName: data.full_name, defaultBranch: data.default_branch };
+  } catch (error) {
+    reportWarning("Could not read the repository from GitHub", {
+      code: "webhook_repo_state_failed",
+      repoId,
+      detail: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 async function persistDefaultBranchIfChanged(
   drizzle: DrizzleDb,
   projectId: string,
@@ -115,8 +160,7 @@ async function persistDefaultBranchIfChanged(
   storedBranch: string | undefined,
 ): Promise<string | undefined> {
   if (liveBranch === storedBranch) return storedBranch ?? liveBranch;
-  // Decide on the post-write row: concurrent renames converge instead of each
-  // delivery acting on a stale view.
+  // Decide on the post-write row so concurrent renames converge.
   return (
     (await recordProjectDefaultBranch(drizzle, projectId, liveBranch)) ??
     liveBranch
@@ -128,9 +172,7 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/i;
 const ZERO_SHA = "0000000000000000000000000000000000000000";
 
 function checkoutRef(event: HandledWebhookEvent): string | undefined {
-  // A branch deletion arrives as a push with `deleted: true` and an all-zero
-  // `after`: there is no commit to check out, and scanning the previous tree
-  // would resolve findings for a ref that no longer exists.
+  // A branch deletion has no commit to check out; scanning the old tree would resolve findings.
   if (event.kind === "push" && event.payload.deleted === true) return undefined;
   const sha =
     event.kind === "push" ? event.payload.after : event.payload.deployment?.sha;
@@ -139,11 +181,8 @@ function checkoutRef(event: HandledWebhookEvent): string | undefined {
 }
 
 /**
- * A successful deployment of the tracked branch. `ref` varies by host (branch
- * name, full ref, or the commit SHA on Vercel), so callers still match the SHA
- * against the newest push. Production counts for the default branch only, and
- * previews for other branches: both can carry the same commit, and the one that
- * finishes first may not be the live site.
+ * `ref` varies by host (Vercel sends the SHA). Production counts for the default branch only,
+ * previews for others: the first to finish may not be the live site.
  */
 function isLiveDeployment(
   payload: DeploymentStatusPayload,
@@ -163,7 +202,6 @@ function isLiveDeployment(
   return onTrackedBranch || refIsCommit;
 }
 
-/** Only the tracked branch (default unless set) is authoritative; others are not enqueued. */
 function isTrackedBranchPush(
   payload: PushPayload,
   trackedBranch: string | undefined,
@@ -184,12 +222,8 @@ export interface WebhookHandleResult {
 type WebhookProject = DeliveryProject;
 
 /**
- * Id first: a row bound to another id is a different repository that once had
- * this name and must never receive (or be rebound by) this delivery. A name
- * match only counts for legacy rows without an id (backfilled by the delivery).
- * Legacy rows
- * are merged with id matches, not replaced by them, so the same repo connected
- * in another org before ids were stored keeps receiving deliveries.
+ * A row bound to another id is a different repo that once had this name. Name matches count only
+ * for legacy rows without an id, merged with id matches.
  */
 function deliveryCandidates(
   byId: readonly WebhookProject[],
@@ -207,11 +241,8 @@ function deliveryCandidates(
 }
 
 /**
- * The projects a delivery is for. The same repo may be connected in several
- * orgs, and orgs of one GitHub account share its installation, so a pinned
- * delivery goes to every project bound to that installation — never to an
- * unbound or foreign-installation row. An installation-less delivery is only
- * accepted for a single unbound project.
+ * Pinned deliveries go to every project bound to that installation; an installation-less one
+ * only to a single unbound project.
  */
 function deliveryProjects(
   candidates: readonly WebhookProject[],
@@ -244,30 +275,27 @@ async function handleProjectDelivery(
   event: HandledWebhookEvent,
   project: WebhookProject,
   fullName: string,
+  currentDefaultBranch: string | undefined,
   deliveryId: string | undefined,
 ): Promise<{ message: string; jobId?: string }> {
-  const payloadDefaultBranch = repositoryDefaultBranch(event);
-  let liveDefaultBranch = payloadDefaultBranch ?? project.defaultBranch;
-  if (payloadDefaultBranch) {
+  let liveDefaultBranch = currentDefaultBranch ?? project.defaultBranch;
+  if (currentDefaultBranch) {
     const freshBranch = await persistDefaultBranchIfChanged(
       drizzle,
       project.id,
-      payloadDefaultBranch,
+      currentDefaultBranch,
       project.defaultBranch,
     );
     if (freshBranch) liveDefaultBranch = freshBranch;
   }
 
-  // The project's truth is its tracked branch when one is set (a `develop`
-  // preview), otherwise the live default branch.
   const trackedBranch = project.trackedBranch ?? liveDefaultBranch;
 
   if (
     event.kind === "push" &&
     !isTrackedBranchPush(event.payload, trackedBranch)
   ) {
-    // Other branches are not authoritative; scanning them could resolve
-    // findings / auto-verify remediations off the project's real state.
+    // Scanning other branches could resolve findings off the project's real state.
     return {
       message: `Ignored push to a branch other than the tracked branch (${trackedBranch ?? "unknown"}) for ${fullName}.`,
     };
@@ -289,8 +317,7 @@ async function handleProjectDelivery(
         message: `Ignored deployment status for ${fullName}: not a successful live deployment of the tracked branch.`,
       };
     }
-    // The push webhook precedes its deployment, so a deployment of any other
-    // commit was replaced while it built.
+    // The push webhook precedes its deployment, so a deployment of any other commit was replaced.
     if ((await latestWebhookJobRef(project.id)) !== ref) {
       return {
         message: `Ignored deployment of ${ref.slice(0, 7)} for ${fullName}: it is not the latest pushed commit.`,
@@ -314,10 +341,7 @@ async function handleProjectDelivery(
   return { message: `Queued re-assessment of ${fullName}.`, jobId: job.id };
 }
 
-/**
- * Validated webhook delivery boundary. It never clones or scans in the request
- * path: it only resolves the projects and creates idempotent durable jobs.
- */
+/** Never clones or scans in the request: it resolves projects and creates idempotent jobs. */
 export async function handleGitHubWebhookEvent(
   eventName: string,
   payload: unknown,
@@ -348,24 +372,35 @@ export async function handleGitHubWebhookEvent(
   );
   if (!routed.ok) return { handled: false, message: routed.message };
 
-  if (repoId !== undefined) {
-    // Self-heal a renamed/transferred repo (id matched, name changed) and
-    // backfill a legacy row (name matched, id missing). Delivery-owned write:
-    // no project lock, same as `lastDeployment` / `defaultBranch`.
+  const payloadState: RepositoryState = {
+    fullName,
+    defaultBranch: repositoryDefaultBranch(parsed.event),
+  };
+  const identityDiffers = (project: WebhookProject, name: string) =>
+    repoId !== undefined &&
+    (project.repoId !== repoId ||
+      (project.fullName ?? "").toLowerCase() !== name.toLowerCase());
+  const differs = routed.projects.some(
+    (project) =>
+      identityDiffers(project, fullName) ||
+      (payloadState.defaultBranch !== undefined &&
+        payloadState.defaultBranch !== project.defaultBranch),
+  );
+  const current = differs
+    ? await currentRepositoryState(parsed.event, payloadState, repoId)
+    : payloadState;
+
+  if (repoId !== undefined && current) {
+    // Self-heal renames and backfill legacy ids. Delivery-owned: no project lock.
     for (const project of routed.projects) {
-      if (
-        project.repoId !== repoId ||
-        (project.fullName ?? "").toLowerCase() !== fullName.toLowerCase()
-      ) {
+      if (identityDiffers(project, current.fullName)) {
         try {
           await recordProjectRepositoryIdentity(drizzle, project.id, {
             repoId,
-            fullName,
+            fullName: current.fullName,
           });
         } catch (error) {
-          // Self-healing is best effort: a collision with another project's
-          // name in the same org (unique index) must not fail the delivery,
-          // or GitHub would redeliver it forever and the scan would never run.
+          // Best effort: a name collision in the same org must not fail the delivery and lose the scan.
           reportWarning("Could not record the repository identity", {
             code: "webhook_repo_identity_failed",
             projectId: project.id,
@@ -385,6 +420,7 @@ export async function handleGitHubWebhookEvent(
         parsed.event,
         project,
         fullName,
+        current?.defaultBranch,
         deliveryId,
       ),
     );

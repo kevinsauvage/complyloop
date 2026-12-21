@@ -5,24 +5,15 @@ import { toast } from "sonner";
 
 import type { ActionState } from "@/core/actions/action-state";
 
-/**
- * Ad-hoc outcome toast for flows without a `useActionState` form (direct
- * action calls, clipboard). Routes every Sonner call through this module so
- * `useActionToast` stays the single feedback channel.
- */
+/** Every Sonner call goes through this module. */
 export function announceResult(ok: boolean, message: string): void {
   if (ok) toast.success(message);
   else toast.error(message);
 }
 
 /**
- * Surfaces `useActionState` results via the global Sonner toaster.
- * Toasts when `pending` flips true → false so the same success copy still
- * fires on every submit (message text alone is not a unique key).
- *
- * Success owns the toast; errors belong inline next to the failing control
- * (`role="alert"` + `aria-describedby`). Pass `toastErrors: true` only for
- * fire-and-forget actions with no inline error slot.
+ * Toasts when `pending` flips true → false; errors belong inline. `toastErrors` only for
+ * fire-and-forget actions with no error slot.
  */
 export function useActionToast(
   state: ActionState,

@@ -8,10 +8,6 @@ function baseUrl(): string {
   return raw.replace(/\/$/, "");
 }
 
-/**
- * Public marketing routes only — workspace routes require auth and must not
- * be indexed (see Metadata/SEO guidance in node_modules/next/dist/docs).
- */
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = baseUrl();
   const now = new Date();

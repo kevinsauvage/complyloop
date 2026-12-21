@@ -1,19 +1,12 @@
-/**
- * DOM captcha helpers for Playwright `page.evaluate`.
- * Keep functions import-free so `.toString()` is safe under Vite SSR (same
- * constraint as {@link ./hit-capture.ts}).
- */
+/** Import-free: these functions are stringified into the page. */
 
-/** Collects captcha candidate elements (iframe, class/id/data-sitekey, captcha imgs, puzzle hosts). */
 export function collectCaptchaCandidates(doc: Document = document): Element[] {
-  // Import-free for page injection — keep in sync with CAPTCHA_CANDIDATE_SELECTORS
-  // in patterns/captcha-config.ts (parity test enforces it).
+  // Keep in sync with CAPTCHA_CANDIDATE_SELECTORS (parity test).
   const found = new Set<Element>();
   const selectors = [
     "iframe",
     "[class*='captcha' i], [id*='captcha' i], [data-sitekey]",
     "img[alt*='captcha' i], img[src*='captcha' i]",
-    // Puzzle / image-challenge hosts (align with PUZZLE_HOSTS / CAPTCHA_WITH_CHALLENGE)
     "[class*='recaptcha' i], [id*='recaptcha' i]",
     "[class*='hcaptcha' i], [id*='hcaptcha' i]",
     "[class*='funcaptcha' i], [class*='imagecaptcha' i], [class*='puzzlecaptcha' i]",
@@ -27,7 +20,6 @@ export function collectCaptchaCandidates(doc: Document = document): Element[] {
   return [...found];
 }
 
-/** Text blob matched against {@link CAPTCHA_TOKEN} for applicability + alternative checks. */
 export function captchaCandidateMatchText(el: Element): string {
   return `${el.outerHTML} ${el.getAttribute("src") ?? ""} ${el.getAttribute("class") ?? ""} ${el.getAttribute("id") ?? ""}`;
 }
@@ -50,12 +42,6 @@ export type CaptchaProbe = {
   ) => boolean;
 };
 
-/**
- * Browser-side bootstrap shared by the applicability probe and the
- * captcha-alternative check. Rebuilt inside Playwright by injecting this
- * function's source; the caller supplies the serialized `matches` impl and
- * the collect/match sources as string args.
- */
 export function captchaProbeBootstrap(
   matchesSrc: string,
   collectSrc: string,
@@ -83,10 +69,7 @@ export function captchaProbeBootstrap(
   };
 }
 
-/**
- * DOM mirror of {@link isObjectRecognitionCaptchaSignal} — must stay aligned.
- * `puzzleHosts` is the PascalCase list from `PUZZLE_HOST_NAMES`.
- */
+/** DOM mirror of `isObjectRecognitionCaptchaSignal`: keep aligned. */
 export function isObjectRecognitionCaptchaElement(
   el: Element,
   matchesPattern: (pattern: RegExp, text: string) => boolean,
@@ -135,17 +118,8 @@ export function isObjectRecognitionCaptchaElement(
   return false;
 }
 
-/**
- * Single source for Playwright injection — import this instead of calling
- * `collectCaptchaCandidates.toString()` at each call site.
- */
 export const BROWSER_COLLECT_CAPTCHA_SRC = collectCaptchaCandidates.toString();
 
-/**
- * Reconstruct with:
- * `new Function(\`return (${BROWSER_CAPTCHA_MATCH_SRC})\`)()`
- * → `{ captchaCandidateMatchText, elementLooksLikeCaptcha }`
- */
 export const BROWSER_CAPTCHA_MATCH_SRC = `(function captchaMatchSource() {
   const captchaCandidateMatchText = (${captchaCandidateMatchText.toString()});
   const elementLooksLikeCaptcha = (${elementLooksLikeCaptcha.toString()});
@@ -155,11 +129,6 @@ export const BROWSER_CAPTCHA_MATCH_SRC = `(function captchaMatchSource() {
   };
 })()`;
 
-/**
- * Reconstruct with:
- * `new Function(\`return (${BROWSER_OBJECT_RECOGNITION_CAPTCHA_SRC})\`)()`
- * → `{ isObjectRecognitionCaptchaElement }`
- */
 export const BROWSER_OBJECT_RECOGNITION_CAPTCHA_SRC = `(function objectRecognitionCaptchaSource() {
   const isObjectRecognitionCaptchaElement = (${isObjectRecognitionCaptchaElement.toString()});
   return { isObjectRecognitionCaptchaElement: isObjectRecognitionCaptchaElement };

@@ -11,10 +11,7 @@ type TargetHit = CapturedHit & {
   failureSummary: string;
 };
 
-/**
- * WCAG 2.5.5 Target Size (Enhanced) — 44×44 CSS pixels.
- * Does not replace axe `target-size` (24×24 / 2.5.8 AA).
- */
+/** 44×44 CSS px; axe `target-size` still covers 24×24 (2.5.8 AA). */
 export async function targetSizeEnhancedViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

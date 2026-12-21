@@ -14,10 +14,6 @@ import {
 
 import { jobFromRow, publicAssessmentJobView } from "./assessment-jobs";
 
-/**
- * One run's public job view and log, or null when the job is not this
- * project's. The job is null once the queue has deleted it.
- */
 export async function loadAssessmentRun(
   projectId: string,
   jobId: string,

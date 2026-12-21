@@ -57,10 +57,7 @@ export async function capturePageSnapshot(
       return null;
     }
 
-    // Primary navigation = the navigation landmark(s) inside the page banner.
-    // Breadcrumbs, pagination, footer link lists and facet filters are also
-    // `<nav>` but legitimately differ per page; only when there is no banner
-    // navigation do all navigation landmarks count.
+    // Only banner navigation counts: breadcrumbs, pagination and footers legitimately differ per page.
     const bannerNavs = Array.from(
       document.querySelectorAll(
         "header nav, [role='banner'] nav, header [role='navigation'], [role='banner'] [role='navigation']",
@@ -91,8 +88,7 @@ export async function capturePageSnapshot(
         helpPattern.test(anchor.getAttribute("href") ?? "") ||
         helpPattern.test(anchor.textContent ?? ""),
     );
-    // Consistency is about the repeated links: a contextual one in `main` only
-    // counts when there is no other.
+    // Only the repeated links count; one in `main` counts only when there is no other.
     const repeated = helpAnchors.filter(
       (anchor) => !anchor.closest("main, [role=main]"),
     );
@@ -118,8 +114,7 @@ export async function capturePageSnapshot(
       }
     }
 
-    // A search entry point that is a link or button to a search page counts as
-    // a search mechanism even though no <input type="search"> is on this page.
+    // A link or button to a search page counts as a search mechanism.
     const searchEntries: string[] = [];
     const searchControls: Element[] = [];
     for (const control of document.querySelectorAll("a[href], button")) {
@@ -144,8 +139,6 @@ export async function capturePageSnapshot(
     let sitemapInMain = false;
     for (const anchor of document.querySelectorAll("a[href]")) {
       const href = anchor.getAttribute("href");
-      // `/sitemap`, `/site-map`, `/site_map`, `/plan-du-site`, or a link
-      // that is literally named "Site map" / "Plan du site".
       const isSitemap =
         /site[-_ ]?map|plan[-_ ]du[-_ ]site/i.test(href ?? "") ||
         /^\s*(?:site[-_ ]?map|plan du site)\s*$/i.test(
@@ -153,8 +146,7 @@ export async function capturePageSnapshot(
         );
       if (!href || !isSitemap) continue;
       sitemapLinks.push(href);
-      // The entry point is the repeated one: a link inside `main` (the site map
-      // page listing itself) only counts when there is no other.
+      // A link inside `main` counts only when there is no other entry point.
       const inMain = anchor.closest("main, [role=main]") !== null;
       if (!sitemapHref || (sitemapInMain && !inMain)) {
         sitemapHref = href;
@@ -167,7 +159,6 @@ export async function capturePageSnapshot(
       document.querySelector(
         "input[type='search'], [role='searchbox'], input[name*='search' i], [role='search'] input",
       ) ?? document.querySelector("form[role='search'] input, [role='search']");
-    // The repeated entry point is the one outside `main`, input or button.
     const candidates = [...(input ? [input] : []), ...searchControls];
     const searchControl =
       candidates.find((el) => !el.closest("main, [role=main]")) ??

@@ -46,11 +46,6 @@ const CONTROLS_BY_ID: ReadonlyMap<string, Control> = new Map(
   shippedCatalog().controls.map((control) => [control.id, control]),
 );
 
-/**
- * Framework resolved per preset id. The catalog is static (<200 controls),
- * so this is a direct lookup — no memo Map (the cached version saved nothing
- * measurable and hid a second source of framework truth).
- */
 export function frameworkForProject(project: Project): Framework {
   const presetId = projectDefaultPresetId(project);
   const frameworks = shippedCatalog().frameworks;
@@ -65,7 +60,6 @@ export function frameworkForProject(project: Project): Framework {
   return resolved;
 }
 
-/** Catalog control themed for the project's framework (no memo Map — see `frameworkForProject`). */
 export function displayControl(controlId: string, project: Project): Control {
   const frameworkId = frameworkForProject(project).id;
   const control = CONTROLS_BY_ID.get(controlId);
@@ -82,10 +76,6 @@ export type ReportRuntimeSlice = {
   alerts?: ReadonlyArray<Alert>;
 };
 
-/**
- * `runtime.findings` are the open findings (capped); `counts` carries the
- * exact totals the capped rows cannot.
- */
 export function reportInputForProject(
   runtime: ReportRuntimeSlice,
   project: Project,
@@ -115,7 +105,6 @@ export function reportInputForProject(
   };
 }
 
-/** Loads the URL's project, evidence, and report input for the export routes. */
 export async function loadReportInput(
   request: Request,
   projectId: string,
@@ -131,8 +120,7 @@ export async function loadReportInput(
     };
   }
 
-  // Exports read up to 5,000 open findings + 5,000 evidence rows: throttle
-  // before the load.
+  // Exports read up to 5,000 findings + 5,000 evidence rows: throttle before the load.
   if (userId) {
     try {
       await assertExportRateLimit(userId);
@@ -146,9 +134,6 @@ export async function loadReportInput(
 
   const drizzle = await getDrizzle();
   const scoped = scopedControlIds(project);
-  // Reports render open findings and per-status totals only: load the open
-  // rows (most severe first, capped) and count every status in SQL, instead
-  // of the project's whole finding history.
   const [runtime, exported, findingCounts] = await Promise.all([
     getProjectRuntime(project.id, {
       includeEvidence: false,

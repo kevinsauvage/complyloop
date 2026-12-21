@@ -1,10 +1,4 @@
-/**
- * Manual requirements an AI review can draft (RGAA relevance and
- * equivalence tests). Each names what to extract from the live page and the
- * question the official test asks. Media content (4.2, 4.4, 4.6), office
- * documents, scripts and session limits are not here: a page capture cannot
- * show what a video says or how a flow behaves.
- */
+/** Media, office documents, scripts and session limits are excluded: a page capture cannot show them. */
 export type ReviewPackKind =
   | "images"
   | "captchas"
@@ -23,9 +17,7 @@ export type ReviewPackKind =
 export interface ReviewCriterion {
   controlId: string;
   pack: ReviewPackKind;
-  /** The question of the official test, in one sentence. */
   question: string;
-  /** Looking at the image itself improves the verdict (needs a vision model). */
   vision: boolean;
 }
 

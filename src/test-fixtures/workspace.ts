@@ -16,11 +16,6 @@ import { testMembership } from "./membership";
 import { testProject } from "./project";
 import { testRemediation } from "./remediation";
 
-/**
- * In-memory slice backing the mocked repo + transaction helpers in action
- * tests. Reads and writes go through `register-action-workspace-mock`, which
- * makes this the fake database the actions' targeted repo calls hit.
- */
 export interface TestWorkspace extends Workspace {
   db: WorkspaceSlice;
 }
@@ -73,10 +68,6 @@ export function testWorkspace(
   };
 }
 
-/**
- * Fixture factory for action suites that swap only the slice: one finding, one
- * implemented remediation, and the overrides the test cares about.
- */
 export function makeBaseWorkspace(defaults: {
   project: Project;
   finding: Finding;

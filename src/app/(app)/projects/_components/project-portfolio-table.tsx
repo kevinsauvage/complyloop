@@ -38,11 +38,6 @@ function countTone(status: RequirementStatus, value: number): string {
   return "text-foreground";
 }
 
-/**
- * One row per project: verdict counts, open violations, unread regressions,
- * last assessment and current job. "Open" links straight into that project's
- * dashboard — the URL carries the project, so no selection has to be stored.
- */
 export function ProjectPortfolioTable({
   rows,
 }: {
@@ -157,9 +152,7 @@ export function ProjectPortfolioTable({
                     variant="outline"
                     size="sm"
                     asChild
-                    // Visible label "Open" stays a contiguous prefix of the
-                    // accessible name (WCAG 2.5.3); a trailing sr-only span
-                    // would collapse to "OpenAcme Shop".
+                    // "Open" stays a contiguous prefix of the accessible name (WCAG 2.5.3).
                     aria-label={`Open ${row.project.name}`}
                   >
                     <Link href={projectPath(row.project.id, "dashboard")}>

@@ -23,17 +23,11 @@ import {
 } from "../report-model";
 import { REPORT_STYLES } from "./styles";
 
-/**
- * Auditor-facing report as a standalone printable document. React renders it
- * (`renderToStaticMarkup`) so every piece of project-derived text is escaped by
- * construction — a report attaches compliance evidence, and a hand-written
- * escaper on that path is one forgotten call away from injecting markup.
- */
+/** Rendered by React so all project-derived text is escaped by construction. */
 export async function buildReportHtml(
   input: ReportInput,
   scriptNonce?: string,
 ): Promise<string> {
-  // Imported here so the module graph stays a plain Server Component graph:
   // Next rejects a static `react-dom/server` import even in a route handler.
   const { renderToStaticMarkup } = await import("react-dom/server");
   const model = composeAuditReport(input);
@@ -94,8 +88,7 @@ function ReportShell({
   const title = `${header.title} — ${header.projectName}`;
   return (
     <html lang="en">
-      {/* Standalone document rendered to a string for download — not a Next
-          page, so `next/head` does not apply here. */}
+      {/* A standalone downloaded document, not a Next page. */}
       {/* eslint-disable-next-line @next/next/no-head-element */}
       <head>
         <meta charSet="utf-8" />
@@ -137,8 +130,7 @@ function ReportShell({
             {formatDateTimeWithZone(header.exportedAt)}
           </footer>
         </div>
-        {/* The page CSP (nonce + strict-dynamic) blocks inline handlers, so the
-            print button is wired by a nonce'd script, never `onclick`. */}
+        {/* The page CSP blocks inline handlers: wired by a nonce'd script, never `onclick`. */}
         <script
           nonce={scriptNonce}
           dangerouslySetInnerHTML={{

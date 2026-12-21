@@ -3,10 +3,6 @@ import "server-only";
 import { STATUS_TONE_REPORT } from "@/core/display/report-tones";
 import { severityDisplay } from "@/core/display/status";
 
-/**
- * Standalone stylesheet of the HTML audit report: one printable document, so
- * the CSS travels inline with it rather than through the app's Tailwind build.
- */
 function reportCssVariables(): string {
   const tone = STATUS_TONE_REPORT;
   const severity = (name: Parameters<typeof severityDisplay>[0]) =>

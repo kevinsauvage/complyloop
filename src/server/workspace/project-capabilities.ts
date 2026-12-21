@@ -10,7 +10,6 @@ export interface ProjectCapabilities {
   canView: boolean;
   canAssess: boolean;
   canRemediate: boolean;
-  /** Record requirement exceptions and human passes (admin/owner). */
   canDecide: boolean;
   canConnect: boolean;
 }

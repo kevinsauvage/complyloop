@@ -2,12 +2,7 @@ import "server-only";
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-/**
- * AES-256-GCM envelope for secrets at rest. Two features seal credentials —
- * GitHub user tokens and organization AI keys — with different key sources and
- * AADs; the mechanics live here once so IV/tag handling cannot drift between
- * them.
- */
+/** Shared by GitHub tokens and org AI keys so IV/tag handling cannot drift. */
 export interface SealedBox {
   iv: string;
   tag: string;
@@ -19,10 +14,8 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
 /**
- * `aad` is authenticated, not encrypted: a box copied onto another row only
- * opens when the same AAD is supplied. Leaving it undefined sets no AAD at all,
- * which is a different ciphertext from an empty one — a caller whose stored
- * rows were sealed without AAD must keep passing nothing.
+ * A box copied onto another row opens only with the same AAD. Undefined AAD differs from an empty one:
+ * rows sealed without AAD must keep passing nothing.
  */
 export function sealAead(
   plaintext: string,
@@ -45,7 +38,6 @@ export function sealAead(
   };
 }
 
-/** Throws on any authentication failure (wrong key, tampered or copied box). */
 export function openAead(box: SealedBox, key: Buffer, aad?: string): string {
   const decipher = createDecipheriv(
     "aes-256-gcm",

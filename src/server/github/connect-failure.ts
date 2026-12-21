@@ -2,15 +2,7 @@ import "server-only";
 
 import { isPublicError } from "@complyloop/analysis-core/contract/public-error";
 
-/**
- * Classified connect/repair failure causes. The repair banner
- * (`ConnectProjectPanel`) maps each cause to an install-URL / reconnect /
- * rename affordance instead of one generic error.
- *
- * Matching is substring-based on the stable throw-site prefixes below — the
- * unit tests pin every known throw-site message, so rewording a source
- * message fails loudly here instead of silently dropping to `unknown`.
- */
+/** Substring match on throw-site prefixes; tests pin every message so a rewording fails loudly. */
 export type ConnectFailureCause =
   | "no-installation"
   | "repo-not-on-install"
@@ -60,8 +52,7 @@ export function classifyConnectFailure(error: unknown): ConnectFailureCause {
         ? error
         : null;
   if (!message) return "unknown";
-  // Only our own classified errors participate — never reinterpret a raw
-  // provider/transport message as a repair cause.
+  // Never reinterpret a raw provider message as a repair cause.
   if (!isPublicError(error)) return "unknown";
   for (const { cause, fragments } of CAUSE_PATTERNS) {
     if (fragments.some((fragment) => message.includes(fragment))) {

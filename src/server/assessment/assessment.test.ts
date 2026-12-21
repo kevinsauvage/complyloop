@@ -16,10 +16,10 @@ import type { WorkspaceSlice } from "@complyloop/db/types";
 
 import { testFinding } from "@/test-fixtures/finding";
 import { materializeAssessmentRun } from "@/test-fixtures/materialize-assessment-run";
+import { runAssessment } from "@/test-fixtures/run-assessment";
 
-import { runAssessment } from "./assessment";
+import type { ProjectRows } from "../workspace/project-rows";
 import { verifyRemediationOnResolve } from "./assessment-auto-verify";
-import type { ProjectRows } from "./assessment-pipeline";
 import { toPipelineInput } from "./assessment-pipeline";
 
 const BROKEN = `export const Hero = () => <img src="/hero-banner.png" />;\n`;

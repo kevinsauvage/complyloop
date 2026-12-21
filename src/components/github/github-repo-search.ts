@@ -1,11 +1,6 @@
 import type { GitHubRepoSummary } from "@/server/github/github-types";
 
-/*
- * Client-safe guard for the `/api/github/repos` response. Kept out of
- * `src/core` (which must not import server types) and hand-written instead of
- * a zod schema, so the picker bundle stays zod-free. The server route
- * validates its own inputs with local schemas in `@/core/validate`.
- */
+// Hand-written, not zod, so the picker bundle stays zod-free.
 
 export interface GitHubRepoSearchResponse {
   repos: GitHubRepoSummary[];
@@ -36,7 +31,6 @@ function isRepoSummary(value: unknown): value is GitHubRepoSummary {
   );
 }
 
-/** Reads the `error` field from a failed API response body, if present. */
 export function githubRepoSearchError(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
   return typeof value.error === "string" ? value.error : undefined;

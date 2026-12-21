@@ -80,7 +80,6 @@ export function DashboardAlertsCard({
 }: {
   alerts: AlertRecord[];
   project: Pick<Project, "github" | "id">;
-  /** Marking read mutates shared alert state: member+ only. */
   canMarkRead: boolean;
 }) {
   if (alerts.length === 0) return null;

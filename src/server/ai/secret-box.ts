@@ -3,7 +3,6 @@ import "server-only";
 import { openAead, sealAead, type SealedBox } from "../aead";
 import { aiKeysEncryptionKey } from "../env";
 
-/** AES-256-GCM envelope fields stored on `org_ai_settings`. */
 export type SealedSecret = SealedBox;
 
 export type SecretBoxFailure =
@@ -39,7 +38,6 @@ function encryptionKey(): Buffer {
   return key;
 }
 
-/** True when this deployment can seal and open secrets. */
 export function isSecretBoxConfigured(): boolean {
   try {
     encryptionKey();
@@ -49,18 +47,12 @@ export function isSecretBoxConfigured(): boolean {
   }
 }
 
-/**
- * `aad` (the org id) is authenticated, so a ciphertext copied into another
- * org's row fails to open.
- */
+/** The org id is AAD: a ciphertext copied into another org's row fails to open. */
 export function sealSecret(plaintext: string, aad: string): SealedSecret {
   return sealAead(plaintext, encryptionKey(), aad);
 }
 
-/**
- * Any authentication failure is a typed error. Rotating
- * AI_KEYS_ENCRYPTION_KEY makes stored keys unreadable: admins re-enter them.
- */
+/** Rotating AI_KEYS_ENCRYPTION_KEY makes stored keys unreadable: admins re-enter them. */
 export function openSecret(row: SealedSecret, aad: string): string {
   const key = encryptionKey();
   try {
@@ -73,7 +65,6 @@ export function openSecret(row: SealedSecret, aad: string): string {
   }
 }
 
-/** Last four characters of a credential, for the masked display. */
 export function lastFour(secret: string): string {
   return secret.slice(-4);
 }

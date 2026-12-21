@@ -1,12 +1,6 @@
 /**
- * Deliberately visually-hidden elements (the `sr-only` / `visually-hidden`
- * technique): a ≤1px box combined with a clipping mechanism. Clipping probes
- * (resize-text, text-spacing) must not flag these — the clipping IS the
- * technique, and focus/hover states intentionally reveal the content.
- * Without this exemption every skip link is reported as clipped text.
- *
- * Self-contained: serializes into `page.evaluate` via `toString()`, same
- * pattern as the reflow two-dimensional-layout helper.
+ * sr-only elements: the clipping is the technique, so clipping probes must not flag them.
+ * Self-contained: serialized into `page.evaluate`.
  */
 export function isVisuallyHiddenByDesign(el: Element): boolean {
   if (!(el instanceof HTMLElement)) return false;

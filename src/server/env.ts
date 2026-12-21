@@ -1,12 +1,6 @@
 /**
- * Central server environment access. All reads are lazy functions (never
- * module constants) so builds, tests (`vi.stubEnv`), and edge-safe imports
- * never observe a stale snapshot — and nothing throws at import time.
- *
- * Scope: server-owned keys only. Framework keys (`NODE_ENV`, `NEXT_*`) stay
- * direct at their use sites, and `AUTH_*` stays with `src/auth.ts` /
- * `src/proxy.ts` / token cryptography, which also run outside `server-only`
- * contexts (middleware, edge) that must not pull this module in.
+ * Lazy reads so `vi.stubEnv` works and nothing throws at import. `AUTH_*` stays with `src/auth.ts`
+ * and the proxy, which run where this server-only module must not load.
  */
 import "server-only";
 
@@ -86,17 +80,14 @@ export function vercelGitRepoSlug(): string | undefined {
   return trimmed("VERCEL_GIT_REPO_SLUG");
 }
 
-/** Operator gateway key: with `AI_MODEL`, serves orgs without their own key. */
 export function aiGatewayApiKey(): string | undefined {
   return trimmed("AI_GATEWAY_API_KEY");
 }
 
-/** Operator's zero-retention model id for the platform fallback. */
 export function aiModel(): string | undefined {
   return trimmed("AI_MODEL");
 }
 
-/** Current key for encrypting org AI credentials at rest (base64, 32 bytes). */
 export function aiKeysEncryptionKey(): string | undefined {
   return trimmed("AI_KEYS_ENCRYPTION_KEY");
 }

@@ -33,7 +33,6 @@ export function OrgMembersCard({
   members: OrgMembership[];
   currentUserId: string;
   canManage: boolean;
-  /** Owners may change/remove admins; admins may not. */
   canAssignAdmin?: boolean;
 }) {
   const isMember = members.some(

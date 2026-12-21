@@ -7,10 +7,7 @@ import { selectorOf } from "./custom-checks/widget-keyboard-utils.ts";
 
 export const MAX_ITEMS_PER_PAGE = 25;
 
-/**
- * Pulls the elements a relevance review needs out of one rendered page. Text
- * is clipped and nothing here is trusted: it all goes to the model as data.
- */
+/** Nothing here is trusted: it all goes to the model as data. */
 export async function extractReviewPackItems(
   page: Page,
   kind: ReviewPackKind,
@@ -330,7 +327,6 @@ export async function extractReviewPackItems(
   }));
 }
 
-/** JPEG of the element extracted at `index`; null when it cannot be captured. */
 export async function screenshotReviewItem(
   page: Page,
   index: number,

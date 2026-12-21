@@ -24,12 +24,6 @@ import {
   type FindingListParams,
 } from "@/core/filter-params/findings";
 
-/**
- * Finding detail header: what was broken (requirement + its references),
- * the one primary action (hand the fix to an AI assistant), then the triage
- * facts on a single hairline strip — same idiom as the dashboard header, so
- * severity and status read as data, not as a row of loose pills.
- */
 export function FindingHeader({
   projectId,
   finding,

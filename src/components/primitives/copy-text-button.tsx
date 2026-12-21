@@ -12,14 +12,7 @@ const ICONS = {
   copy: Copy,
 } as const;
 
-/**
- * Copies prepared text — an AI prompt, a status summary, or a link — to the
- * clipboard. Plain clipboard text: nothing is sent anywhere from here.
- *
- * Pass `path` instead of `text` to copy an absolute URL for an in-app path;
- * it resolves against the browser origin at click time (there is no
- * configured public app URL to build it on the server).
- */
+/** `path` resolves against the browser origin at click time: there is no configured public app URL. */
 export function CopyTextButton({
   label,
   icon,
@@ -30,11 +23,8 @@ export function CopyTextButton({
 }: {
   label: string;
   icon: keyof typeof ICONS;
-  /** Extra context for screen readers, e.g. "12 requirements". */
   description?: string;
-  /** Icon-only button; `label` (+ description) stays its accessible name. */
   iconOnly?: boolean;
-  /** Icon-only size; defaults to `icon-sm` (32px). `icon-xs` (28px) for dense rows. */
   size?: "icon-sm" | "icon-xs";
 } & ({ text: string; path?: never } | { path: string; text?: never })) {
   const text =

@@ -56,11 +56,7 @@ export async function captchaAlternativeViolation(
 
       const violations: CapturedHit[] = [];
 
-      // reCAPTCHA v3 / Enterprise with a site key in `?render=` is invisible: it
-      // scores the visitor and shows no challenge, so there is nothing to offer
-      // an alternative to. Its footprint (badge iframe, response textarea,
-      // loader script) must not be read as a visible CAPTCHA. A page that also
-      // renders a visible widget keeps the check.
+      // Invisible reCAPTCHA v3 shows no challenge; its badge and script are not a visible CAPTCHA.
       const invisibleRecaptcha = Array.from(
         document.querySelectorAll("script[src*='recaptcha/']"),
       ).some((script) =>

@@ -22,7 +22,6 @@ export interface ReviewCaptureInput {
   runtimeBaseUrl?: string;
   runtimeRoutes?: string[];
   kind: ReviewPackKind;
-  /** Take a transient JPEG of each image element for a vision model. */
   withImages?: boolean;
   lookup?: DnsLookup;
 }
@@ -33,19 +32,14 @@ const MAX_IMAGE_BYTES = 400_000;
 
 export interface ReviewCaptureResult {
   items: ReviewPackItem[];
-  /** Pack item id → JPEG bytes. Held in memory for one model call, never stored. */
+  /** Held in memory for one model call, never stored. */
   images: Map<string, Uint8Array>;
   pagesVisited: number;
   failures: Array<{ url: string; error: string }>;
-  /** More elements existed than the pack holds. */
   truncated: boolean;
 }
 
-/**
- * Visits the project's routes with the same SSRF and redirect guards as a
- * runtime audit and extracts what one relevance review needs. Page content is
- * returned as data only; no page script result is ever acted on.
- */
+/** Same SSRF and redirect guards as an audit; page content is data only, never acted on. */
 export async function captureReviewPack(
   input: ReviewCaptureInput,
 ): Promise<ReviewCaptureResult> {

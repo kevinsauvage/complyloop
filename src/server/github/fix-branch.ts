@@ -7,24 +7,18 @@ import type { FileEdit } from "@/ai/patch-types";
 
 import { createOctokit, octokitErrorMessage, parseOwnerRepo } from "./github";
 
-/**
- * Commit author for fix branches. A GitHub App installation has no ambient
- * git identity, so the commit identity is explicit.
- */
+/** An installation has no ambient git identity. */
 const FIX_COMMIT_AUTHOR = {
   name: "ComplyLoop",
   email: "complyloop@noreply.local",
 };
 
-/** Mode for every committed fix file. AST patches target text source files. */
 const FIX_FILE_MODE = "100644" as const;
 
 export interface FixBranchCommitOptions {
   fullName: string;
   accessToken: string;
-  /** Branch to create or force-update with the fix commit. */
   branch: string;
-  /** Base branch name: the fix commit's parent is its current tip. */
   base: string;
   message: string;
   edits: ReadonlyArray<FileEdit>;
@@ -32,7 +26,6 @@ export interface FixBranchCommitOptions {
 
 export interface FixBranchCommitResult {
   branch: string;
-  /** Branch the fix commit is based on — the tracked branch, or its fallback. */
   base: string;
   commitSha: string;
 }
@@ -49,12 +42,7 @@ function errorStatus(error: unknown): number | undefined {
   return undefined;
 }
 
-/**
- * Reads a file at `ref`, failing loud on directories and files too large for
- * the contents API (GitHub omits `content` above ~1 MB). Patch targets are
- * bounded by the AI edit caps, so a missing payload means the candidate is
- * out of contract, not something to paper over.
- */
+/** GitHub omits `content` above ~1 MB; patch targets are bounded, so a missing payload is out of contract. */
 async function readFileText(
   octokit: ReturnType<typeof createOctokit>,
   owner: string,
@@ -95,10 +83,7 @@ async function readFileText(
   return Buffer.from(data.content, "base64").toString("utf8");
 }
 
-/**
- * Resolves the base commit, falling back to the repository's live default
- * branch when a tracked branch was deleted server-side.
- */
+/** Falls back to the live default branch when the tracked branch was deleted. */
 async function resolveBaseCommit(
   octokit: ReturnType<typeof createOctokit>,
   owner: string,
@@ -135,12 +120,7 @@ async function resolveBaseCommit(
   return { branch: fallback, sha: fallbackSha };
 }
 
-/**
- * Paths among `paths` whose base-tree entry is executable. A recursive tree
- * read is one call when the repo is small enough; GitHub truncates the
- * listing on large repos, so a truncated result walks only the parent
- * directories of the files being committed.
- */
+/** GitHub truncates large recursive trees; then only the committed files' parent directories are walked. */
 async function resolveExecutablePaths(
   octokit: ReturnType<typeof createOctokit>,
   owner: string,
@@ -165,7 +145,6 @@ async function resolveExecutablePaths(
       return executable;
     }
   } catch {
-    // Fall back to the default file mode below.
     return executable;
   }
 
@@ -195,23 +174,14 @@ async function resolveExecutablePaths(
   return executable;
 }
 
-/**
- * Commits a verified patch through the GitHub Git Data API — no checkout, no
- * push. Each edit is validated against the base commit first, so a fix
- * generated from an older revision fails closed instead of overwriting
- * concurrent work. Retrying force-updates the existing fix branch, matching
- * the previous force-push behaviour after an orphaned remote branch.
- */
+/** Each edit is validated against the base commit: a fix from an older revision fails closed. */
 export async function commitFixBranch(
   options: FixBranchCommitOptions,
 ): Promise<FixBranchCommitResult> {
   const { owner, repo } = parseOwnerRepo(options.fullName);
   const octokit = createOctokit(options.accessToken);
 
-  // Fail closed on read-only access: connect already refuses it, but a stored
-  // project may predate that check or the App installation may have been
-  // downgraded since. An installation token must never open a branch on a repo
-  // the user can only read.
+  // Fail closed on read-only access: a stored project may predate the connect check or the App may be downgraded.
   let repository: Awaited<ReturnType<typeof octokit.rest.repos.get>>["data"];
   try {
     ({ data: repository } = await octokit.rest.repos.get({ owner, repo }));
@@ -284,7 +254,7 @@ export async function commitFixBranch(
     );
   }
 
-  // Preserve the executable bit: the contents API does not expose file modes.
+  // The contents API does not expose file modes.
   const executablePaths = await resolveExecutablePaths(
     octokit,
     owner,
@@ -316,8 +286,6 @@ export async function commitFixBranch(
     committer: FIX_COMMIT_AUTHOR,
   });
 
-  // Create the branch, or reset it when a retry finds it already there
-  // (same net effect as the previous force-push).
   try {
     await octokit.rest.git.createRef({
       owner,
@@ -341,11 +309,9 @@ export async function commitFixBranch(
 
 export interface OpenPullRequest {
   url: string;
-  /** Base branch the open PR targets. */
   base: string;
 }
 
-/** Open PR for a head branch, or null when none exists. */
 export async function openPullRequestUrl(options: {
   fullName: string;
   accessToken: string;
@@ -392,9 +358,7 @@ export async function createPullRequestViaApi(options: {
     if (!data.html_url) throw new Error("GitHub PR API returned no html_url.");
     return data.html_url;
   } catch (error) {
-    // Retry-safe: a second attempt after an orphan PR hits "already exists".
-    // Reconcile by returning the open PR for this head branch instead — but
-    // only when it targets the base we just committed against.
+    // Retry-safe: reuse the open PR for this head, but only when it targets the same base.
     const existing = await openPullRequestUrl({
       fullName: options.fullName,
       accessToken: options.accessToken,

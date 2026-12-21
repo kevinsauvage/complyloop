@@ -17,24 +17,12 @@ function inline(text: string): string {
   return text.replace(/\s*\n\s*/g, " ").trim();
 }
 
-/**
- * Escapes untrusted text for prose contexts (headings, list items, table
- * cells). `inline()` already removes newlines, so values can never start a
- * line — only mid-line structural characters need escaping: backticks (inline
- * code spans), `[` (links/images — escaping it alone prevents any link from
- * forming), `|` (table cells), and the escape character itself. Everything
- * else (`*`, `_`, `()`, `#`, …) is cosmetic mid-line and left alone so
- * controlled vocabulary like "WCAG 2.2 (accessibility standard)" stays clean.
- */
+/** `inline()` removes newlines, so only mid-line structure needs escaping: backticks, `[`, `|`, `\`. */
 function mdProse(text: string): string {
   return inline(text).replace(/[\\`\[|]/g, (char) => `\\${char}`);
 }
 
-/**
- * Sanitizes untrusted text for inline-code contexts (already wrapped in
- * backticks by the caller). Backslash escapes render literally inside code
- * spans, so instead neutralize the only structural character — the backtick.
- */
+/** Backslash escapes render literally in code spans: neutralize the backtick instead. */
 function mdCode(text: string): string {
   return inline(text).replace(/`/g, "'");
 }
@@ -161,7 +149,6 @@ function renderEngineeringMarkdown(model: EngineeringReportModel): string {
   return lines.join("\n");
 }
 
-/** Engineering handoff: open findings, clusters, locations, remediations. */
 export function buildReportMarkdown(input: ReportInput): string {
   return renderEngineeringMarkdown(composeEngineeringReport(input));
 }

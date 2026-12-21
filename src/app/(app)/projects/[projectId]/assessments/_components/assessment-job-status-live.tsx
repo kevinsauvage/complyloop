@@ -70,8 +70,6 @@ export function useLiveAssessmentJobs(
       void poll();
     }, POLL_MS);
 
-    // Refresh immediately when the tab becomes visible again instead of waiting
-    // out the interval.
     const onVisibilityChange = (): void => {
       if (!document.hidden) void poll();
     };
@@ -102,7 +100,6 @@ export function AssessmentJobStatusLive({
   return (
     <AssessmentJobStatus
       projectId={projectId}
-      // Polls return every recent job; finished runs live in the history.
       jobs={jobs.filter(
         (job) => job.status !== "succeeded" && job.status !== "cancelled",
       )}

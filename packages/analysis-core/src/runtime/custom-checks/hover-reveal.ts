@@ -8,15 +8,9 @@ type HoverRevealMeasure = {
   beforeLen: number;
   hoverLen: number;
   focusLen: number;
-  /** Present when `checkEscape` was requested (length after Escape, before focus). */
   afterEscapeLen?: number;
 };
 
-/**
- * Measures body text length before hover, after hover, and after focus on the
- * same trigger. Optionally probes Escape dismissal between hover and focus.
- * Resets the pointer to (0, 0) when finished.
- */
 export async function measureHoverVsFocusReveal(
   page: Page,
   trigger: Locator,

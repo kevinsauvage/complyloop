@@ -80,7 +80,6 @@ export function AppShell({
   authControls,
   children,
 }: {
-  /** Active-organization label / switcher at the top of the sidebar. */
   workspaceSwitcher?: ReactNode;
   /** Server-rendered auth UI — passed as a slot, never imported. */
   authControls: ReactNode;

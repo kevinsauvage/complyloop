@@ -7,11 +7,6 @@ import { REMEDIATION_STATUSES } from "@complyloop/analysis-core/contract/statuse
 import { remediationStatusDisplay } from "@/core/display/status";
 import { cn } from "@/lib/utils";
 
-/**
- * Maps the remediation axis (`Detected → Suggested → Approved → Implemented →
- * Verified`) onto the finding: only `Verified` closes the loop. Steps before
- * the current one are done, the current one is marked with `aria-current`.
- */
 export function RemediationStepper({ status }: { status: RemediationStatus }) {
   const currentIndex = REMEDIATION_STATUSES.indexOf(status);
   const descriptionId = useId();
@@ -76,8 +71,6 @@ export function RemediationStepper({ status }: { status: RemediationStatus }) {
                     )}
                   />
                 )}
-                {/* Upcoming step labels collapse on mobile — the current step
-                    label above always names the position. */}
                 <span
                   className={cn(state === "upcoming" && "hidden sm:inline")}
                 >

@@ -1,18 +1,4 @@
-/**
- * Shared text heuristics for AST and runtime checks.
- * Audited apps are often French (RGAA) or other non-English locales — patterns
- * include EN + FR + common EU terms; technical tokens (captcha, recaptcha) are locale-agnostic.
- *
- * Use {@link matchesMultilingual} instead of `pattern.test(text)` — JS `\b` does not
- * treat accented letters (e.g. É) as word characters.
- *
- * Runtime evaluate callbacks inject {@link RUNTIME_MATCHES_SRC} (see
- * `runtime/applicability.ts`, `runtime/custom-checks/error-prevention.ts`,
- * `captcha-alternative.ts`, `accessible-auth-enhanced.ts`) — same pattern as
- * hit-capture (`loadHitCapture` / `pageEvaluateWithHitCapture`). Strict CSP on
- * an audited page can block `new Function`; if that surfaces in the wild, fall
- * back to inlined copies.
- */
+/** Use `matchesMultilingual`, not `pattern.test`: JS `\b` does not treat accented letters as word characters. */
 
 export function foldAccents(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "");
@@ -23,22 +9,14 @@ export function matchesMultilingual(pattern: RegExp, text: string): boolean {
 }
 
 /**
- * Body for `new Function("pattern", "text", RUNTIME_MATCHES_SRC)` inside
- * `page.evaluate`. Assembles foldAccents + matchesMultilingual once so runtime
- * checks do not each re-stringify the pair.
- *
- * Assigned (`const name = (<src>);`), never bare statements: the production
- * bundler may inline `.toString()` values as anonymous `function(...){...}`
- * expressions, which are a SyntaxError in statement position.
+ * Assigned, never bare statements: the production bundler may inline `.toString()` as anonymous
+ * functions, a SyntaxError in statement position.
  */
 export const RUNTIME_MATCHES_SRC = `const foldAccents = (${foldAccents.toString()}); const matchesMultilingual = (${matchesMultilingual.toString()}); return matchesMultilingual(pattern, text);`;
 
 /**
- * Consent / legal-boilerplate phrases that must not make an ordinary form look
- * "high-impact" to {@link ./HIGH_RISK}. A contact form's reCAPTCHA notice
- * ("… subject to the Google Privacy Policy and Terms of Service") otherwise
- * matches the `terms` / `legal` tokens and yields a false `error-prevention`
- * finding (RGAA 11.12 / WCAG 3.3.4). Folded + lowercased before removal.
+ * A reCAPTCHA notice ("… Privacy Policy and Terms of Service") would otherwise match `terms`
+ * and make a contact form look high-impact.
  */
 export const CONSENT_BOILERPLATE: readonly string[] = [
   "terms of service",
@@ -66,11 +44,6 @@ export const CONSENT_BOILERPLATE: readonly string[] = [
   "rechtliche hinweise",
 ];
 
-/**
- * Removes {@link CONSENT_BOILERPLATE} from text before it is matched against
- * {@link HIGH_RISK}, so consent links/notices cannot masquerade as a
- * transaction signal. Accent-folded so FR/ES/DE phrases match unaccented too.
- */
 export function stripConsentBoilerplate(value: string): string {
   let stripped = foldAccents(value).toLowerCase();
   for (const phrase of CONSENT_BOILERPLATE) {
@@ -79,11 +52,7 @@ export function stripConsentBoilerplate(value: string): string {
   return stripped;
 }
 
-/**
- * Browser-side counterpart to {@link stripConsentBoilerplate} — injected into
- * `page.evaluate` like {@link RUNTIME_MATCHES_SRC}. Keeps the phrase list and
- * the `foldAccents` implementation identical to the AST path.
- */
+/** Must match `stripConsentBoilerplate` exactly. */
 export const RUNTIME_STRIP_BOILERPLATE_SRC = `const foldAccents = (${foldAccents.toString()}); const phrases = ${JSON.stringify(
   CONSENT_BOILERPLATE,
 )}; const stripConsentBoilerplate = (value) => { let s = foldAccents(value).toLowerCase(); for (const p of phrases) s = s.split(foldAccents(p).toLowerCase()).join(" "); return s; }; return stripConsentBoilerplate;`;
@@ -116,7 +85,6 @@ import { PUZZLE_HOST_NAMES as PUZZLE_HOST_LIST } from "./captcha-config.ts";
 
 export const PUZZLE_HOSTS = new Set<string>([...PUZZLE_HOST_LIST]);
 
-/** Exact-match vague link labels (whole accessible name). */
 export const VAGUE_LINK_TEXT =
   /^(click here|read more|here|more|suite|lire la suite|ici|en savoir plus|learn more|details|continue|voir plus|plus d'infos|d[eéEÉ]tails|download|submit|go|cliquez ici|cliquer ici|appuyez ici|t[eéEÉ]l[eéEÉ]charger|envoyer|soumettre|continuer|hier|mehr|aqu[iíIÍ]|leer m[aáAÁ]s|continuar|descargar|enviar)$/i;
 

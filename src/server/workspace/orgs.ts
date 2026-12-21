@@ -26,10 +26,7 @@ export interface CreateOrganizationResult {
   membership: OrgMembership;
 }
 
-/**
- * Builds org + owner membership. The slug is only a base: `insertOrganization`
- * makes it unique across every tenant, which this caller cannot see.
- */
+/** `insertOrganization` makes the slug unique across tenants, which this caller cannot see. */
 export function createOrganization(input: {
   name: string;
   creatorUserId: string;
@@ -57,7 +54,6 @@ export function createOrganization(input: {
   return { org, membership };
 }
 
-/** Machine-readable export of org-scoped, user-visible product data. */
 export function exportOrgData(
   db: WorkspaceSlice,
   orgId: string,
@@ -124,11 +120,7 @@ export interface DeleteOrganizationResult {
   deleteMembershipIds: string[];
 }
 
-/**
- * Validates owner delete and returns membership ids to remove. Does not mutate
- * `db` — DB FK cascade handles projects; `withOrgWrite` erases the org's
- * evidence first (tenant erasure via deleteEvidenceForOrg).
- */
+/** `withOrgWrite` erases the org's evidence first; FK cascade handles projects. */
 export function deleteOrganization(
   db: WorkspaceSlice,
   orgId: string,
@@ -149,15 +141,7 @@ export function deleteOrganization(
   };
 }
 
-/**
- * Org export rows for the audit artifact, one query per entity type (findings
- * and their remediations read per project, so the rows stay windowed). The two
- * tables that grow without bound are windowed per project:
- * evidence (newest `EVIDENCE_EXPORT_LIMIT`, same as the single-project
- * export) and findings (newest `FINDINGS_EXPORT_LIMIT`, with their
- * remediations) — long-lived orgs would otherwise materialize hundreds of MB.
- * Truncated project ids ride along so the payload flags incompleteness.
- */
+/** Evidence and findings are windowed per project: long-lived orgs would materialize hundreds of MB. */
 export async function loadOrgExportData(projectIds: string[]): Promise<{
   history: Pick<
     WorkspaceSlice,
@@ -180,9 +164,7 @@ export async function loadOrgExportData(projectIds: string[]): Promise<{
       listRequirementsForProjects(drizzle, projectIds),
       listAlertsForProjects(drizzle, projectIds),
     ]);
-  // Remediations of the exported findings only, one bounded query per
-  // project (a single IN list over every project could pass Postgres's
-  // parameter limit).
+  // Per project: one IN list over every project could pass Postgres's parameter limit.
   const remediations = (
     await Promise.all(
       projectIds.map((projectId) =>

@@ -13,18 +13,11 @@ interface NavLink {
   icon: typeof LayoutGrid;
 }
 
-/**
- * Primary (workspace-level) navigation. Everything that acts on one project —
- * dashboard, requirements, findings, evidence, project settings — lives in
- * `ProjectNav`, not here: the sidebar answers "where in my organization am I",
- * the project tabs answer "what am I doing in this project".
- */
 const PRIMARY_LINKS: readonly NavLink[] = [
   { href: "/projects" as Route, label: "Overview", icon: LayoutGrid },
   { href: "/org" as Route, label: "Organization", icon: Building2 },
 ];
 
-/** Overview owns the portfolio and every `/projects/[projectId]/…` page. */
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }

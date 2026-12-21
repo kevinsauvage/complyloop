@@ -33,7 +33,6 @@ const MAX_FILE_CHARS = 80_000;
 const AI_PATCH_FAILED_MESSAGE =
   "AI patch generation failed. Re-run the assessment and try again, or use the developer handoff to fix it manually.";
 
-/** Total budget (chars) for all file contents in one patch prompt. */
 const PATCH_PROMPT_FILE_BUDGET = 60_000;
 
 const TRUNCATION_MARKER = "\n/* …truncated… */";
@@ -49,7 +48,6 @@ function escapeUntrustedCloseTag(text: string): string {
   return text.replaceAll(UNTRUSTED_CLOSE_TAG, "<\\/untrusted-file>");
 }
 
-/** Shrink the largest files first until the contents fit the total budget. */
 function fitFilesToBudget(
   fileContents: Record<string, string>,
   budget: number = PATCH_PROMPT_FILE_BUDGET,
@@ -87,7 +85,6 @@ function fitFilesToBudget(
   return fitted;
 }
 
-/** Renders budgeted file contents with untrusted-data wrappers for the prompt. */
 function filePromptSection(
   fileContents: Record<string, string>,
   budget: number = PATCH_PROMPT_FILE_BUDGET,
@@ -104,16 +101,11 @@ interface ProposeFixEditsInput {
   finding: Finding;
   control: Control;
   fileContents: Record<string, string>;
-  /** Resolved AI configuration; `null` fails fast with actionable copy. */
   config: AiConfig | null;
-  /** Failure hook for observability (owned by the server caller). */
   onError?: AiCallOnError;
 }
 
-/**
- * Asks the model for unique search/replace edits. Typed output only — callers
- * apply and verify; this never sets a requirement status.
- */
+/** Never sets a requirement status: callers apply and verify. */
 export async function proposeFixEdits(
   input: ProposeFixEditsInput,
 ): Promise<ProposedFixEdits> {

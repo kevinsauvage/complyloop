@@ -65,25 +65,29 @@ describe("sessionCookieIsSecure", () => {
   it("is true when AUTH_URL is https (ngrok-style https dev origin)", () => {
     vi.stubEnv("AUTH_URL", "https://example.ngrok-free.dev");
     vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("X_FORWARDED_PROTO", "");
     expect(sessionCookieIsSecure()).toBe(true);
   });
 
   it("is false when AUTH_URL is http", () => {
     vi.stubEnv("AUTH_URL", "http://localhost:3000");
-    vi.stubEnv("X_FORWARDED_PROTO", "");
     expect(sessionCookieIsSecure()).toBe(false);
   });
 
-  it("falls back to X_FORWARDED_PROTO when AUTH_URL is unset", () => {
+  it("is false without AUTH_URL (plain localhost dev)", () => {
     vi.stubEnv("AUTH_URL", "");
-    vi.stubEnv("X_FORWARDED_PROTO", "https,http");
+    expect(sessionCookieIsSecure()).toBe(false);
+  });
+
+  it("falls back to NEXTAUTH_URL like Auth.js does", () => {
+    vi.stubEnv("AUTH_URL", undefined);
+    vi.stubEnv("NEXTAUTH_URL", "https://app.example.com");
     expect(sessionCookieIsSecure()).toBe(true);
   });
 
-  it("is false without AUTH_URL or forwarded proto (plain localhost dev)", () => {
-    vi.stubEnv("AUTH_URL", "");
-    vi.stubEnv("X_FORWARDED_PROTO", "");
+  it("reads the scheme case-insensitively and rejects a malformed URL", () => {
+    vi.stubEnv("AUTH_URL", "HTTPS://app.example.com");
+    expect(sessionCookieIsSecure()).toBe(true);
+    vi.stubEnv("AUTH_URL", "not a url");
     expect(sessionCookieIsSecure()).toBe(false);
   });
 });

@@ -144,7 +144,6 @@ function isInherentInteractive(
   );
 }
 
-/** Native HTML widgets (button, a[href], input, …), not explicit ARIA roles. */
 export function isNativeInteractive(node: JsxTagNode): boolean {
   return isInherentInteractive(
     tagNameOf(node).toLowerCase(),

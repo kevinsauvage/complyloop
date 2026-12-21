@@ -4,7 +4,6 @@ import { rgaaControls } from "../rgaa/controls.ts";
 import { rgaaPresets } from "../rgaa/presets.ts";
 import { wcagFramework } from "./controls";
 
-/** AAA criteria: every A and AA criterion must stay in the AA target. */
 const WCAG_AAA_IDS = new Set(
   catalogControlIds([
     "ctl-focus-not-obscured-enhanced",

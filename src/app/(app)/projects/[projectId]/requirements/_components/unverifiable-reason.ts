@@ -13,7 +13,6 @@ import {
   unableToVerifyReason,
 } from "@/core/findings/finding-priority";
 
-/** Why automation could not decide this control (card alert + "Copy for AI"). */
 export function controlUnverifiableReason(
   control: Pick<Control, "id" | "checkId">,
   project: Pick<Project, "runtimeBaseUrl" | "lastDeployment">,

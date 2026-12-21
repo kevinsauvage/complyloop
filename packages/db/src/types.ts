@@ -12,14 +12,7 @@ import type {
   Project,
 } from "@complyloop/analysis-core/contract/project-types";
 
-/**
- * In-memory slice for **writes and assessment** only.
- * Request pages use tenancy Workspace + repo / getProjectRuntime reads.
- * Persist changes via row-level repo functions — never bulk-sync this object.
- *
- * Domain entities (Finding, Remediation, …) live in
- * `@complyloop/analysis-core/contract/entities` — do not re-export them here.
- */
+/** Writes and assessment only; persist through row-level repo functions, never bulk-sync. */
 export interface WorkspaceSlice {
   organizations: Organization[];
   memberships: OrgMembership[];
@@ -29,7 +22,6 @@ export interface WorkspaceSlice {
   findings: Finding[];
   remediations: Remediation[];
   evidence: EvidenceRecord[];
-  /** Regression / monitoring alerts (append-friendly, markable as read). */
   alerts: Alert[];
 }
 

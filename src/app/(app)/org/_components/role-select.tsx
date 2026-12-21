@@ -2,7 +2,6 @@
 
 import { nativeSelectClass } from "@/components/forms/form-classes";
 
-/** Assignable org roles (owner transfer unsupported). Single source for role <select>s. */
 export const ORG_ROLE_OPTIONS = [
   { value: "admin", label: "Admin", ownerOnly: true },
   { value: "member", label: "Member", ownerOnly: false },

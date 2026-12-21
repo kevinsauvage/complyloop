@@ -35,9 +35,7 @@ const REMEDIATION_FILTER_STATUSES: RemediationStatus[] = [
 function markResultsForFocus() {
   try {
     sessionStorage.setItem("complyloop-focus-results", "1");
-  } catch {
-    // Storage unavailable (private mode, cookies blocked) — navigation still works.
-  }
+  } catch {}
 }
 
 export function FindingsFilterBar({
@@ -48,7 +46,6 @@ export function FindingsFilterBar({
 }: {
   projectId: string;
   params: FindingListParams;
-  /** Human-readable control code for the active control filter, when set. */
   controlLabel?: string;
   hiddenRuleLabels?: Record<string, string>;
 }) {

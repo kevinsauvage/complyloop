@@ -48,25 +48,13 @@ const stageCopy: Record<AssessmentJobStage, string> = {
   apply: "Saving results",
 };
 
-/**
- * A job that has been ready longer than this with no worker picking it up
- * almost certainly means the queue backstop is failing. Manual and webhook
- * runs both queue (the dashboard action only enqueues); the GitHub Actions
- * `assessment-worker` drains via dispatch with its 15-min schedule as the
- * orphan backstop (see docs/vercel.md).
- */
+/** Ready this long with no worker means the dispatch and the 15-minute backstop are failing. */
 export const WORKER_STALL_MS = 10 * 60_000;
 
-/**
- * What a queued job should expect. The dispatch fires from the enqueueing
- * request, so a healthy run starts in about a minute (cold runner + install);
- * the workflow's 15-minute schedule is only the backstop, so say both instead
- * of implying a fixed wait.
- */
+/** Dispatch starts a healthy run in about a minute; the 15-minute schedule is only the backstop. */
 export const EXPECTED_START_COPY =
   "Starts within about a minute; if the dispatch is delayed, the 15-minute schedule picks it up.";
 
-/** Age of the oldest ready-but-unclaimed queued job, or null when healthy. */
 export function stalledQueueAgeMs(
   jobs: ReadonlyArray<AssessmentJob>,
   now: number = Date.now(),
@@ -93,11 +81,7 @@ function formatStallAge(ageMs: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/**
- * Age of a running scan past the stall threshold, or null when fresh.
- * Mirrors `stalledQueueAgeMs`: `now` defaults impurely here (not in render)
- * so the component stays pure for `react-hooks/purity`.
- */
+/** `now` defaults here, not in render, to keep the component pure (`react-hooks/purity`). */
 export function longRunningAgeMs(
   startedAt: string,
   now: number = Date.now(),
@@ -108,11 +92,6 @@ export function longRunningAgeMs(
   return ageMs > WORKER_STALL_MS ? ageMs : null;
 }
 
-/**
- * Explains a long-running scan: the worker holds a renewable lease while it
- * is alive, so a stuck `Running` past this point likely means a crashed
- * worker whose job will be retried — or cancel it below to stop it now.
- */
 function RunningAgeNote({ startedAt }: { startedAt: string }) {
   const ageMs = longRunningAgeMs(startedAt);
   if (ageMs === null) return null;

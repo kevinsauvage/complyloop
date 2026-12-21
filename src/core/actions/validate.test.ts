@@ -33,7 +33,6 @@ import {
   parsePageParam,
 } from "@/core/filter-params/pagination";
 import {
-  parsePresetIdParam,
   parseRequirementStatusParam,
   requirementsPageHref,
   requirementsStatusHref,
@@ -178,26 +177,7 @@ describe("requirementsStatusHref", () => {
   });
 });
 
-const isValidPresetId = (id: string) =>
-  ["preset-rgaa-full", "preset-wcag-aa", "preset-wcag-full"].includes(id);
-
 describe("requirements page preset URL", () => {
-  it("parses only known preset ids", () => {
-    expect(parsePresetIdParam("preset-wcag-aa", isValidPresetId)).toBe(
-      "preset-wcag-aa",
-    );
-    expect(parsePresetIdParam("nope", isValidPresetId)).toBeUndefined();
-    expect(parsePresetIdParam(undefined, isValidPresetId)).toBeUndefined();
-    expect(parsePresetIdParam("", isValidPresetId)).toBeUndefined();
-  });
-
-  it("accepts the first element of a searchParams array", () => {
-    expect(
-      parsePresetIdParam(["preset-wcag-aa", "junk"], isValidPresetId),
-    ).toBe("preset-wcag-aa");
-    expect(parsePresetIdParam([], isValidPresetId)).toBeUndefined();
-  });
-
   it("omits presetId from the URL when it matches the project default", () => {
     expect(
       requirementsPageHref({

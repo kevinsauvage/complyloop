@@ -21,9 +21,7 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        // Minimum 36px for standalone controls (WCAG 2.5.8 target size with
-        // room to spare). xs/icon-xs are dense-context only — never the sole
-        // dismiss or navigation control.
+        // 36px minimum (WCAG 2.5.8); xs/icon-xs are dense-context only, never the sole control.
         default:
           "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-7 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",

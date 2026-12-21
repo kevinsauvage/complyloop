@@ -23,11 +23,9 @@ export function PageHeader({
 }: {
   title: string;
   description?: ReactNode;
-  /** Optional meta row rendered above the title (e.g. repo label, badges). */
   eyebrow?: ReactNode;
   children?: ReactNode;
   className?: string;
-  /** `plain` renders no panel chrome (for embedding inside another panel). */
   variant?: "panel" | "plain";
 }) {
   return (
@@ -124,14 +122,8 @@ export function EmptyState({
   title: string;
   children?: ReactNode;
   action?: ReactNode;
-  /** Full-width content below the centered header (e.g. the connect picker). */
   footer?: ReactNode;
   className?: string;
-  /**
-   * `first-run` — nothing exists yet, action starts the loop.
-   * `no-results` — filters hide everything, action resets.
-   * `all-clear` — celebratory success state (nothing left to do).
-   */
   variant?: "default" | "first-run" | "no-results" | "all-clear";
 }) {
   const allClear = variant === "all-clear";
@@ -195,13 +187,7 @@ export function PageActionLink({
   );
 }
 
-/**
- * The Ledger Strip (DESIGN.md signature): labelled facts on hairline-divided
- * cells. Each cell draws its own right + bottom rule and the wrapper clips
- * the outer ones, so the rules stay correct at any column count. Pass the
- * grid columns via `className`; `framed` adds the panel border for strips
- * that stand alone instead of closing a header panel.
- */
+/** Each cell draws its own right + bottom rule and the wrapper clips the outer ones. */
 export function LedgerStrip({
   children,
   label,
@@ -210,11 +196,9 @@ export function LedgerStrip({
   topRule = true,
 }: {
   children: ReactNode;
-  /** Accessible name for the list, e.g. "Project details". */
   label?: string;
   className?: string;
   framed?: boolean;
-  /** Hairline above the strip when it closes a panel (default). */
   topRule?: boolean;
 }) {
   return (

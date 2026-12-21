@@ -52,7 +52,6 @@ import { projectIdForFinding, runFindingAction } from "./define-action";
 import { COMPLIANCE_LOOP_ROUTES } from "./refresh-routes";
 import { refresh } from "./shared";
 
-/** Upper bound on a bulk action: keeps one click to a bounded write set. */
 const BULK_FINDING_LIMIT = 100;
 
 function boundedFindingIds(emptyMessage: string) {
@@ -101,8 +100,7 @@ async function approveInTx(
   remediation: Remediation,
   options: { bulk?: boolean; approvalNote: string },
 ): Promise<void> {
-  // Approving a dismissed/resolved finding would put a closed finding back in
-  // the remediation loop without evidence that it is still open.
+  // Approving a closed finding would reopen the loop without evidence it is still open.
   if (finding.status !== "open") {
     throw new PublicError("Only open findings can be approved.");
   }
@@ -156,13 +154,8 @@ async function dismissInTx(
 }
 
 /**
- * Re-derives the touched controls after a dismiss and writes the changed
- * requirement rows plus the resulting evidence.
- *
- * A human dismiss is not an automated pass: force a no-scan audit context so
- * standard controls resolve to unable_to_verify (not passed) and runtime/site
- * controls stay unable_to_verify without an engine run. Human attribution
- * lives on the "finding dismissed" evidence.
+ * A human dismiss is not an automated pass: a no-scan context keeps standard controls
+ * `unable_to_verify`, not `passed`.
  */
 async function refreshAfterDismiss(
   ctx: WriteContext,
@@ -203,7 +196,6 @@ export async function approveRemediationAction(
   );
 }
 
-/** Approves remediations that are already in `suggested` (skips others). */
 export async function bulkApproveRemediationsAction(
   _previous: ActionState,
   formData: FormData,
@@ -212,15 +204,12 @@ export async function bulkApproveRemediationsAction(
     const { findingIds } = parseForm(bulkApproveInput, formData);
     let approved = 0;
 
-    // The schema guarantees one id; an empty one fails as "Unknown finding".
     const [firstFindingId = ""] = findingIds;
     const projectId = await projectIdForFinding(firstFindingId);
     await withProjectTx(projectId, "project.remediate", async (ctx) => {
       if (ctx.userId) {
         await assertRemediationRateLimit(ctx.userId, ctx.tx);
       }
-      // One IN query for findings + one for remediations instead of two round
-      // trips per id (bulk is capped at BULK_FINDING_LIMIT).
       const findingsById = new Map(
         (await listFindingsByIds(ctx.tx, findingIds)).map((finding) => [
           finding.id,
@@ -307,7 +296,6 @@ export async function bulkDismissFindingsAction(
     const at = new Date().toISOString();
     let dismissed = 0;
 
-    // The schema guarantees one id; an empty one fails as "Unknown finding".
     const [firstFindingId = ""] = findingIds;
     const projectId = await projectIdForFinding(firstFindingId);
     await withProjectTx(projectId, "project.remediate", async (ctx) => {

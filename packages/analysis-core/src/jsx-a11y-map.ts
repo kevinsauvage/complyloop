@@ -45,12 +45,10 @@ export function checkIdForJsxA11yRule(ruleId: string): CheckId | undefined {
   return JSX_A11Y_TO_CHECK[bareRuleId(ruleId)];
 }
 
-/** Distinct catalog ids that jsx-a11y can emit. Used to keep guidance in sync. */
 export function jsxA11yMappedCheckIds(): CheckId[] {
   return [...new Set(Object.values(JSX_A11Y_TO_CHECK))];
 }
 
-/** Flat-config rule map: only catalog-backed jsx-a11y rules, all errors. */
 export function jsxA11yEslintRules(): Record<string, "error"> {
   const rules: Record<string, "error"> = {};
   for (const id of Object.keys(JSX_A11Y_TO_CHECK)) {

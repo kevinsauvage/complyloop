@@ -24,11 +24,7 @@ import {
 
 const HEADING = /^h([1-6])$/i;
 
-/**
- * Rendered heading level of a tag. Design-system components (`<H3 as="h2">`)
- * render the level their `as` prop names, not the one in their name: a literal
- * `as` wins, and a dynamic `as` is unknown (undefined) rather than guessed.
- */
+/** A literal `as` prop wins over the tag name; a dynamic `as` is unknown. */
 function headingLevelOf(node: JsxTagNode): number | undefined {
   const tag = tagNameOf(node);
   const match = HEADING.exec(tag);
@@ -80,8 +76,6 @@ function enclosingJsxElement(node: ts.Node): ts.JsxElement | undefined {
 
 function parentListTag(node: JsxTagNode): string | undefined {
   const element = enclosingJsxElement(node);
-  // The enclosing element for an opening tag is often the element itself —
-  // walk one more level to the parent container.
   const container =
     element && element.openingElement === node
       ? enclosingJsxElement(element)
@@ -99,12 +93,9 @@ export const listStructureCheck: AccessibilityCheck = {
 
       if (tag === "li") {
         const parent = parentListTag(node);
-        // A custom component parent (`<SiteMapGroup>`) may render the <ul>
-        // itself: its output is unknowable here, so only host parents count.
+        // A custom component parent may render the <ul> itself.
         if (parent && /^[A-Z]/.test(parent)) return;
-        // No JSX parent in this file at all: the <li> is the root a component
-        // returns, and its <ul> lives in whoever renders it. The rendered-DOM
-        // `list`/`listitem` axe rules judge that; this file cannot.
+        // A root <li> gets its <ul> from the caller; axe judges that on the rendered page.
         if (!parent) return;
         if (!LIST_TAGS.has(parent)) {
           findings.push({
@@ -287,8 +278,6 @@ export const tableSummaryCheck: AccessibilityCheck = {
       if (isPropSpreadingHost(node)) return;
       if (isPresentationRole(node)) return;
       if (!isDataTable(node)) return;
-      // The built-in complexity check now covers JSX-expression spans
-      // (colSpan={4}) too — the shared definition, no per-check overrides.
       if (!isComplexDataTable(node)) return;
       if (hasSummary(node)) return;
 
@@ -453,7 +442,6 @@ export const duplicateIdCheck: AccessibilityCheck = {
     const findings: RawFinding[] = [];
     for (const [id, locations] of byId) {
       if (locations.length < 2) continue;
-      // Report each duplicate occurrence after the first.
       for (const location of locations.slice(1)) {
         findings.push({
           checkId: "duplicate-id",

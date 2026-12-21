@@ -68,9 +68,7 @@ export default async function OrgPage({
   }
 
   const { organizations, projects, access, activeOrgId } = await getWorkspace();
-  // `?org=` (from a project page's AI link) shows that org when the viewer is a
-  // member of it; every form below posts `org.id`, so nothing depends on the
-  // active-org cookie. Otherwise the active org, as before.
+  // Every form posts `org.id`, so `?org=` works without the active-org cookie.
   const requested =
     typeof requestedOrg === "string"
       ? organizations.find(

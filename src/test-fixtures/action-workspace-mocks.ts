@@ -19,7 +19,6 @@ const withProjectLock = vi.fn();
 const withConnectWrite = vi.fn();
 const getWorkspace = vi.fn();
 
-/** Rows the action wrote through the mocked repo layer (assertions read this). */
 export interface RecordedWrites {
   findings: Finding[];
   remediations: Remediation[];
@@ -35,7 +34,6 @@ const writes: RecordedWrites = {
   evidence: [],
 };
 
-/** Rows written by the most recent action, in write order. */
 export function recordedWrites(): RecordedWrites {
   return writes;
 }
@@ -48,7 +46,6 @@ export function clearRecordedWrites(): void {
   delete writes.project;
 }
 
-/** Insert-or-replace by id: mirrors the repo upserts on the in-memory store. */
 export function replaceById<T extends { id: string }>(
   list: T[],
   item: T,
@@ -58,21 +55,14 @@ export function replaceById<T extends { id: string }>(
   else list.push(item);
 }
 
-/** Fake transaction handle: the mocked repo functions ignore it. */
 const tx = {} as never;
 
 let store: TestWorkspace | null = null;
 
-/** The in-memory "database" the mocked repo functions read and write. */
 export function mockStore(): TestWorkspace | null {
   return store;
 }
 
-/**
- * Centralized `withProjectTx` stub: authorizes against the fixture workspace
- * (same matrix as production) and runs the callback with a fake transaction
- * whose repo calls hit {@link mockStore}.
- */
 export function mockProjectTx(workspace: TestWorkspace): void {
   store = workspace;
   withProjectTx.mockImplementation(

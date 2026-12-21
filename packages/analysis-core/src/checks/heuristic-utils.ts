@@ -12,13 +12,7 @@ import {
 } from "../parse.ts";
 import type { AccessibilityCheck, RawFinding } from "../types.ts";
 
-/**
- * BLAST RADIUS: this module is imported by ~14 checks (descendantTags,
- * textContentOf, handlerTriggersContextChange, style/ARIA string heuristics).
- * Any change here silently alters every dependent check — run the full
- * `packages/analysis-core/src/checks/` suite and do not extract, rename, or
- * split helpers without a dedicated design task.
- */
+/** Imported by ~14 checks: run the whole checks/ suite after any change. */
 
 export const KEY_HANDLERS = ["onKeyDown", "onKeyUp", "onKeyPress"] as const;
 
@@ -117,10 +111,6 @@ export function classNameTextOf(node: JsxTagNode): string {
   return attr.initializer?.getText() ?? "";
 }
 
-/**
- * Tag name plus className/class and id attribute text — shared captcha-family
- * AST context. Callers append extra fields (e.g. aria-label) when needed.
- */
 export function attributeContextOf(node: JsxTagNode): string {
   const id = getAttribute(node, "id");
   const idText = id ? (stringValueOf(id) ?? "") : "";
@@ -137,7 +127,6 @@ export function textContentOf(element: ts.JsxElement): string {
   return text;
 }
 
-/** Opening / self-closing JSX tags nested under an element (not the host). */
 export function descendantTags(element: ts.JsxElement): JsxTagNode[] {
   const tags: JsxTagNode[] = [];
   const walk = (node: ts.Node): void => {
@@ -150,14 +139,12 @@ export function descendantTags(element: ts.JsxElement): JsxTagNode[] {
   return tags;
 }
 
-/** True when a `<table>` contains any `<th>` descendant, i.e. it is a data table. */
 export function isDataTable(node: JsxTagNode): boolean {
   const element = jsxElementOf(node);
   if (!element) return false;
   return descendantTags(element).some((tag) => tagNameOf(tag) === "th");
 }
 
-/** True when a data table likely needs a structural summary (RGAA 5.1). */
 export function isComplexDataTable(tableNode: JsxTagNode): boolean {
   const element = jsxElementOf(tableNode);
   if (!element) return false;
@@ -172,7 +159,6 @@ export function isComplexDataTable(tableNode: JsxTagNode): boolean {
         const parsed = Number.parseInt(value, 10);
         if (Number.isFinite(parsed) && parsed > 1) return true;
       }
-      // <td colSpan={4}> — the value is a JSX expression, not a literal string.
       if (attr.initializer && ts.isJsxExpression(attr.initializer)) {
         const text = attr.initializer.expression?.getText() ?? "";
         const match = text.match(/\d+/);
@@ -222,7 +208,6 @@ export function isComplexDataTable(tableNode: JsxTagNode): boolean {
 
 const NAMING_HOSTS = new Set(["button", "a", "label", "summary"]);
 
-/** True when the node sits inside a control that typically names its graphic. */
 export function isInsideNamingHost(node: ts.Node): boolean {
   let current: ts.Node | undefined = node.parent;
   while (current) {
@@ -243,15 +228,9 @@ const TRANSCRIPT_LINK_HOSTS = new Set(["a", "button"]);
 
 export type AdjacentSibling = {
   tag: JsxTagNode;
-  /** Present when the sibling is a full element (`<a>…</a>`), not self-closing. */
   element: ts.JsxElement | undefined;
 };
 
-/**
- * Next non-whitespace sibling tag under the same parent element or fragment.
- * Skips empty JsxText; returns undefined when the next meaningful sibling is
- * not a JSX element/self-closing tag (e.g. an expression).
- */
 export function nextMeaningfulSibling(
   node: JsxTagNode,
 ): AdjacentSibling | undefined {
@@ -355,11 +334,6 @@ export function hasTrackOrTranscriptAlt(
   return ariaDescribedByPointsToTranscript(node, sourceFile);
 }
 
-/**
- * Shared AST check for `<video>` without an audio description. The two
- * criteria (strict descriptions track vs. descriptions-or-transcript) differ
- * only in whether an adjacent transcript is accepted — one factory, two checks.
- */
 export function makeVideoDescriptionCheck(options: {
   id: "audio-description-track" | "audio-description-or-alt";
   reason: string;

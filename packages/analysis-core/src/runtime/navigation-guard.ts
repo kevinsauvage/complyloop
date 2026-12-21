@@ -13,19 +13,12 @@ import {
 const MAX_SUBRESOURCE_REDIRECTS = 10;
 
 export interface NavigationGuard {
-  /** Why the last request was blocked, or null. */
   blockedReason(): string | null;
-  /** Start a fresh page: clears the block and the redirect-hop count. */
   reset(): void;
-  /** Throws when the page ended up on a host the guard would have refused. */
   assertPageAllowed(pageUrl: string): Promise<void>;
 }
 
-/**
- * SSRF and redirect guard on every request a context makes. The DNS cache is
- * per guard for the subresource interceptor; pre-navigation and rebinding
- * checks keep the uncached lookup on purpose.
- */
+/** The DNS cache serves subresources only; pre-navigation and rebinding checks stay uncached on purpose. */
 export async function installNavigationGuard(
   context: BrowserContext,
   lookup?: DnsLookup,
@@ -53,8 +46,7 @@ export async function installNavigationGuard(
       navigationLookupOptions,
     );
     if (!decision.ok) {
-      // A third-party host that does not resolve cannot be reached, so it is
-      // no SSRF risk: drop that request, keep auditing the page.
+      // A third-party host that does not resolve is no SSRF risk: drop the request, keep auditing.
       if (
         !isMainDocument &&
         decision.message === UNRESOLVED_RUNTIME_URL_MESSAGE

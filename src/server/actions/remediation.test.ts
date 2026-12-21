@@ -57,10 +57,6 @@ vi.mock("../observability", () => ({
   reportAppError: vi.fn(),
 }));
 
-vi.mock("../assessment/assessment", () => ({
-  runAssessment: vi.fn(),
-}));
-
 vi.mock("../assessment/assessment-jobs", () => ({
   activeAssessmentJobForProject: (...args: unknown[]) =>
     activeAssessmentJobForProject(...args),

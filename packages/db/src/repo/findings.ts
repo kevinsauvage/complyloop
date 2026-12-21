@@ -92,7 +92,6 @@ export interface FindingsPageFilters {
   statuses?: readonly FindingStatus[];
   severity?: Severity;
   controlId?: string;
-  /** Restrict to these controls (project preset scope). */
   controlIds?: readonly string[];
   excludeControlIds?: readonly string[];
   engine?: AssessmentEngine;
@@ -132,7 +131,6 @@ function findingsPageWhere(
   return and(...conditions);
 }
 
-/** Ordered ids for next/prev navigation: position and neighbours, no payloads. */
 export async function listFindingIdsForQueue(
   drizzle: DrizzleDb,
   projectId: string,
@@ -156,10 +154,7 @@ export interface FindingsPage {
   total: number;
 }
 
-/**
- * One page plus its exact total, both in SQL, severity-first (same order as
- * `compareFindingsBySeverity`). Only free-text search needs the bounded load.
- */
+/** Severity-first, same order as `compareFindingsBySeverity`. */
 export async function listFindingsPageForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -184,7 +179,6 @@ export async function listFindingsPageForProject(
   };
 }
 
-/** Tab-badge totals in one grouped query; unfiltered callers use the project count. */
 export async function countFindingsByStatusForList(
   drizzle: DrizzleDb,
   projectId: string,
@@ -243,7 +237,6 @@ export async function listFindingsForExportForProjects(
   };
 }
 
-/** Tab totals without loading rows; pass the preset `controlIds` to match the lists. */
 export async function countFindingsByStatusForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -263,7 +256,6 @@ export async function countFindingsByStatusForProject(
   return counts;
 }
 
-/** Requirements-page badges: exact counts from SQL, not the capped slice. */
 export async function countOpenFindingsByControlForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -316,7 +308,6 @@ export async function countsOfOpenFindingsDetectedAfterForControls(
   return counts;
 }
 
-/** Open findings for the controls being refreshed (`findings_project_control_idx`). */
 export async function listOpenFindingsForControls(
   drizzle: DrizzleDb,
   projectId: string,

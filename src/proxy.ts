@@ -4,10 +4,7 @@ import { getToken } from "next-auth/jwt";
 import { resolveAuthSecret, sessionCookieIsSecure } from "@/auth-secret";
 import { safeCallbackUrl } from "@/core/callback-url";
 
-const PUBLIC_PATHS = new Set(["/", "/login"]);
-
-// Duplicated from `@/auth` on purpose: importing it would pull NextAuth, DB
-// clients and GitHub tokens into the proxy bundle.
+// Duplicated from `@/auth`: importing it would pull NextAuth, DB clients and tokens into the proxy bundle.
 function isGitHubAuthConfigured(): boolean {
   return Boolean(
     process.env.AUTH_SECRET &&
@@ -23,13 +20,6 @@ function normalizePath(pathname: string): string {
   return pathname;
 }
 
-function isPublicPath(pathname: string): boolean {
-  const normalized = normalizePath(pathname);
-  if (PUBLIC_PATHS.has(normalized)) return true;
-  return normalized === "/legal" || normalized.startsWith("/legal/");
-}
-
-/** Public pages stay linkable; `/login` and the workspace are gated. */
 function isOpenMarketingPath(pathname: string): boolean {
   const normalized = normalizePath(pathname);
   return (
@@ -37,6 +27,10 @@ function isOpenMarketingPath(pathname: string): boolean {
     normalized === "/legal" ||
     normalized.startsWith("/legal/")
   );
+}
+
+function isPublicPath(pathname: string): boolean {
+  return normalizePath(pathname) === "/login" || isOpenMarketingPath(pathname);
 }
 
 /** `empty` = fetch (prefetch/RSC), not a navigation; no label still gets challenged. */
@@ -89,13 +83,8 @@ function isBasicAuthSatisfied(
 }
 
 /**
- * Per-request CSP nonce: Next reads the **request** header and stamps the nonce
- * it renders, so protected pages must be dynamic (they are).
- *
- * Relaxations are deliberate: dev needs `unsafe-eval` + a `ws:` socket (React
- * stacks, Turbopack HMR); `style-src` keeps `unsafe-inline` because Radix
- * positions with inline styles; `img-src` allows GitHub avatars. No
- * `upgrade-insecure-requests` — HSTS covers it and it would break http e2e runs.
+ * Next stamps the nonce from the request header, so protected pages must be dynamic. Deliberate: dev
+ * `unsafe-eval` + `ws:` (HMR), `style-src 'unsafe-inline'` (Radix), no `upgrade-insecure-requests` (HSTS).
  */
 function buildContentSecurityPolicy(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
@@ -113,7 +102,6 @@ function buildContentSecurityPolicy(nonce: string): string {
   ].join("; ");
 }
 
-/** Forward with the nonce for SSR and the CSP for the browser. */
 function nextWithCsp(request: NextRequest, nonce: string): NextResponse {
   const csp = buildContentSecurityPolicy(nonce);
   const headers = new Headers(request.headers);
@@ -126,9 +114,7 @@ function nextWithCsp(request: NextRequest, nonce: string): NextResponse {
 
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  // Sentry tunnel (`/monitoring`): the rewrite forwards headers, and a cached
-  // Basic credential makes Sentry read `authorization` as DSN auth → 400
-  // (getsentry/sentry-javascript#8341). Strip it; never gate the tunnel.
+  // A cached Basic credential makes Sentry read `authorization` as DSN auth (400, sentry-javascript#8341).
   if (pathname === "/monitoring" || pathname.startsWith("/monitoring/")) {
     if (req.headers.has("authorization")) {
       const headers = new Headers(req.headers);
@@ -138,19 +124,11 @@ export async function proxy(req: NextRequest) {
     return;
   }
 
-  // API routes own their auth (webhook secret, session cookies) and return
-  // JSON, not a browser document — no CSP, and no per-request nonce needed.
   if (pathname.startsWith("/api/")) return;
 
   const nonce = btoa(crypto.randomUUID());
 
-  // Private-preview gate: HTTP Basic Auth on every page except the marketing
-  // pages (`isOpenMarketingPath`). Evaluated *before*
-  // the GitHub-auth early return so a deployment with `BASIC_AUTH_*` set but
-  // `AUTH_*` unset is still gated (never fails open). API routes above keep
-  // their own auth (webhook secret, session cookies), and browsers cache the
-  // Basic credential per origin so in-app fetch calls reuse it. Unset
-  // credentials = gate open (local dev).
+  // Before the GitHub-auth early return so `BASIC_AUTH_*` without `AUTH_*` still gates (never fails open).
   const basicAuth = isOpenMarketingPath(pathname)
     ? null
     : basicAuthCredentials();
@@ -158,9 +136,7 @@ export async function proxy(req: NextRequest) {
     basicAuth &&
     !isBasicAuthSatisfied(req.headers.get("authorization"), basicAuth)
   ) {
-    // Only a page navigation gets the challenge. A background fetch (a
-    // `<Link>` prefetch of /login from the public landing page) would
-    // otherwise open the browser's password dialog on a page that is public.
+    // A `<Link>` prefetch of /login would otherwise open the password dialog on a public page.
     return new NextResponse("Authentication required.", {
       status: 401,
       headers: isBackgroundRequest(req)
@@ -174,8 +150,7 @@ export async function proxy(req: NextRequest) {
   const token = await getToken({
     req,
     secret: resolveAuthSecret(),
-    // Must mirror how Auth.js chose the cookie name at sign-in time (https
-    // AUTH_URL ⇒ __Secure- prefix), not NODE_ENV — see sessionCookieIsSecure.
+    // Must mirror the cookie name Auth.js chose at sign-in; see `sessionCookieIsSecure`.
     secureCookie: sessionCookieIsSecure(),
   });
   const isLoggedIn = Boolean(token);
@@ -205,9 +180,6 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // The Sentry tunnel (/monitoring) must match so the branch above can strip
-  // the cached Basic credential before the rewrite forwards to ingest —
-  // excluding it would pass `authorization` through and Sentry would 400 with
-  // `invalid project key`. Static assets and files with extensions stay out.
+  // `/monitoring` must match so the branch above strips the cached Basic credential.
   matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };

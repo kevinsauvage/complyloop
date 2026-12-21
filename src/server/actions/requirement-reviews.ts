@@ -63,7 +63,6 @@ const NEEDS_SITE_MESSAGE =
 const NEEDS_OWN_KEY_MESSAGE =
   "AI reviews need your organization's own AI key. An organization admin can add it under Organization → AI.";
 
-/** Queues one review inside the caller's transaction; null when one is already running. */
 async function queueReview(
   ctx: Tx,
   requirementId: string,

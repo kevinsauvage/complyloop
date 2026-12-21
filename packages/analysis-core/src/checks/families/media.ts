@@ -38,11 +38,8 @@ export const autoplayMediaCheck: AccessibilityCheck = {
       const autoPlay =
         getAttribute(node, "autoPlay") ?? getAttribute(node, "autoplay");
       if (!autoPlay) return;
-      // Only a statically-true autoPlay is a violation; `autoPlay={false}`,
-      // `autoPlay="false"`, and dynamic expressions are not proven enabled.
       if (booleanAttributeValue(autoPlay) !== true) return;
-      // RGAA 4.10 is about sound: a muted video, or one the user can pause or
-      // mute through native controls, is accepted.
+      // RGAA 4.10 is about sound: a muted or user-controllable video passes.
       if (booleanAttributeValue(getAttribute(node, "muted")) === true) return;
       if (booleanAttributeValue(getAttribute(node, "controls")) === true)
         return;

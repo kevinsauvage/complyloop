@@ -2,10 +2,7 @@ import type { Page } from "playwright-core";
 
 type EmulateMediaOptions = Parameters<Page["emulateMedia"]>[0];
 
-/**
- * Emulate a media feature, run `fn`, then restore in `finally` so a thrown
- * evaluate cannot leave the page stuck in forced-colors / reduced-motion.
- */
+/** Restore in `finally`: a thrown evaluate must not leave the page in forced-colors. */
 export async function withEmulatedMedia<T>(
   page: Page,
   active: EmulateMediaOptions,

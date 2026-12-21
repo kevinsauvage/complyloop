@@ -8,11 +8,7 @@ import postgres from "postgres";
 
 import * as schema from "./schema.ts";
 
-/**
- * `require` / `prefer` encrypt **and** verify the server certificate by default.
- * Opt out only with an explicit insecure flag (documented for Aiven-style CAs
- * until `sslrootcert` is wired).
- */
+/** `require`/`prefer` verify the certificate; opting out needs an explicit insecure flag. */
 export function resolvePostgresSslOptions(input: {
   sslmode: string | null;
   hostname: string;
@@ -48,15 +44,7 @@ export function isDatabaseSslInsecureEnabled(
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
-/**
- * Opens a postgres.js client from DATABASE_URL.
- * If the OS resolver NXDOMAINs the host (common right after Aiven create),
- * falls back to public DNS and connects by IP with the original TLS servername.
- *
- * TLS: `sslmode=require` verifies the server certificate by default; set
- * `DATABASE_SSL_INSECURE=true` only when skipping CA verification intentionally
- * (see {@link resolvePostgresSslOptions}).
- */
+/** If the OS resolver NXDOMAINs the host (common right after Aiven create), connect by IP from public DNS. */
 export async function createPostgresClient(
   connectionString: string,
   options: { max?: number; debug?: boolean } = {},
@@ -67,9 +55,7 @@ export async function createPostgresClient(
 
   const sslmode = parsed.searchParams.get("sslmode")?.toLowerCase() ?? null;
   const allowInsecureSsl = isDatabaseSslInsecureEnabled();
-  // Production traffic must be encrypted and verified: a URL without
-  // `sslmode` (or with `disable`/`allow`) silently downgrades to plaintext.
-  // Local Postgres (dev, e2e harness) is exempt — there is no TLS listener.
+  // A URL without `sslmode` silently downgrades to plaintext. Local Postgres has no TLS listener.
   const isLocalHost =
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
@@ -114,7 +100,6 @@ export async function createPostgresClient(
             query: string,
             parameters: unknown[],
           ) => {
-            // Skip postgres.js internal type/bootstrap queries (pg_type arrays).
             if (/select .*pg_catalog|posix|--|\bselect 1\b/i.test(query))
               return;
             console.log(
@@ -125,7 +110,6 @@ export async function createPostgresClient(
       : {}),
   });
 
-  // Fail early with a actionable TLS / capacity hint (Aiven private CA is common).
   try {
     await client`select 1`;
   } catch (error) {
@@ -198,13 +182,11 @@ async function resolveHostname(hostname: string): Promise<string> {
 const MAX_SQL = 300;
 const MAX_ARGS = 8;
 
-/** Collapse whitespace and cap length so dev logs stay one-readable-line. */
 function compactSql(query: string): string {
   const oneLine = query.replace(/\s+/g, " ").trim();
   return oneLine.length > MAX_SQL ? `${oneLine.slice(0, MAX_SQL)}…` : oneLine;
 }
 
-/** Cap parameter list; cardinality is the interesting part, not each value. */
 function compactArgs(args: unknown[]): unknown[] {
   const shown = args.slice(0, MAX_ARGS);
   return args.length > MAX_ARGS
@@ -214,10 +196,7 @@ function compactArgs(args: unknown[]): unknown[] {
 
 export type DrizzleDb = PostgresJsDatabase<typeof schema>;
 
-/**
- * Free-tier Postgres (Neon/Aiven) often allows ~20 connections with a few
- * reserved for superuser. Keep the pool small.
- */
+/** Free-tier Postgres allows ~20 connections: keep the pool small. */
 const POOL_MAX = 3;
 
 type GlobalDb = {
@@ -226,10 +205,9 @@ type GlobalDb = {
   __complyloopInit?: Promise<DrizzleDb> | null;
 };
 
-/** Survive Turbopack/HMR so we do not leak a new pool on every reload. */
+/** Survive HMR without leaking a pool per reload. */
 const globalForDb = globalThis as typeof globalThis & GlobalDb;
 
-/** Lazy singleton for the app process. */
 export async function getDrizzle(): Promise<DrizzleDb> {
   if (globalForDb.__complyloopDb) return globalForDb.__complyloopDb;
   if (!globalForDb.__complyloopInit) {
@@ -263,17 +241,14 @@ export async function closeDrizzle(): Promise<void> {
   globalForDb.__complyloopInit = null;
 }
 
-/** Serialize interactive writes and assessment apply for one project. */
 export function projectWriteLockKey(projectId: string): string {
   return `project-write:${projectId}`;
 }
 
-/** Serialize a user's org-scoped writes (membership/org row mutations). */
 export function orgWriteLockKey(userId: string): string {
   return `org-write:${userId}`;
 }
 
-/** Serialize AI configuration writes for one org (key, enablement, cap). */
 export function orgAiWriteLockKey(orgId: string): string {
   return `org-ai-settings:${orgId}`;
 }
@@ -288,7 +263,6 @@ export async function acquireNamedPostgresAdvisoryLock(
   );
 }
 
-/** Per-resource advisory lock (e.g. rate-limit buckets). */
 export async function withNamedPostgresAdvisoryLock<T>(
   drizzle: DrizzleDb,
   key: string,

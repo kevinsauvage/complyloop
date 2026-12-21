@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { emptyWorkspaceSlice } from "@complyloop/db/types";
 
-import { githubCloneUrl } from "../github/github";
 import {
   assertAssessableRoot,
   deriveProjectName,
@@ -19,14 +18,6 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-describe("githubCloneUrl", () => {
-  it("embeds an encoded token in the clone URL", () => {
-    expect(githubCloneUrl("acme/app", "tok/en")).toBe(
-      "https://x-access-token:tok%2Fen@github.com/acme/app.git",
-    );
-  });
 });
 
 describe("deriveProjectName", () => {

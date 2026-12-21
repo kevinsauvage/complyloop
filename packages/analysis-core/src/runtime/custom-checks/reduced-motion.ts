@@ -14,14 +14,7 @@ interface AnimationLike {
   effect?: AnimatedEffect | null;
 }
 
-/**
- * WCAG 2.3.3 requires that motion from interactions can be disabled through
- * `prefers-reduced-motion` or an equivalent. We emulate the reduced-motion
- * preference and flag CSS / WAAPI animations that keep running — i.e. pages
- * that did not gate their animation behind the media query.
- *
- * Returns a `reduced-motion` finding.
- */
+/** Emulates reduced motion and flags CSS/WAAPI animations that keep running. */
 export async function reducedMotionViolation(
   page: Page,
 ): Promise<CustomViolation | null> {
@@ -51,10 +44,7 @@ export async function reducedMotionViolation(
         const animations = getAnimations ? getAnimations.call(document) : [];
         for (const animation of animations) {
           if (animation.playState !== "running") continue;
-          // A transition is a reaction to a state change (hover, focus, a
-          // class swap) that happened to be mid-flight when we sampled; it is
-          // not ambient motion, and whether one is running depends on timing.
-          // Only CSS animations and Web Animations are reported.
+          // A transition is a reaction caught mid-flight, not ambient motion: only animations are reported.
           if (
             typeof CSSTransition !== "undefined" &&
             animation instanceof CSSTransition

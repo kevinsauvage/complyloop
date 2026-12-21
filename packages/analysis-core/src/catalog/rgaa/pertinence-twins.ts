@@ -1,4 +1,3 @@
-/** Human pertinence twins of an automated presence check (RGAA P3.2). */
 const PERTINENCE_TWIN_CONTROL_IDS = new Set([
   "ctl-img-alt-relevant",
   "ctl-frame-title-relevant",

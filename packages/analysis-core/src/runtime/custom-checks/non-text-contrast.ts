@@ -36,11 +36,8 @@ export function contrastRatio(
 }
 
 /**
- * WCAG 1.4.11 only asks for a 3:1 boundary when the boundary is what
- * identifies the control. A button whose visible text or icon already
- * contrasts 3:1 against its background is identified without its border, so
- * a quiet outline is a design choice, not a failure. Runs in the page
- * (stringified), so it must stay self-contained.
+ * WCAG 1.4.11 asks for a 3:1 boundary only when the boundary identifies the control.
+ * Stringified into the page: keep self-contained.
  */
 export function contentIdentifiesControl(
   el: Element,
@@ -101,9 +98,7 @@ export async function nonTextContrastViolation(
     controlCount,
     borderSample,
   } = await collectCurrentHits(page);
-  // Serialization sample: border colors serialize per Chromium build
-  // (legacy rgb() vs lab()/color()), which used to decide silently whether
-  // an element was measurable at all.
+  // Border colors serialize differently per Chromium build; this sample shows which.
   console.info(
     `[diag] non-text-contrast controls=${controlCount} borderSample=${borderSample}`,
   );
@@ -201,10 +196,7 @@ async function collectCurrentHits(page: Page): Promise<{
         ) => number,
       ) => boolean;
 
-      // Composites translucent layers (`bg-background/60`, `dark:bg-input/30`)
-      // over what is behind them up to the first opaque ancestor. Taking the
-      // first non-transparent layer's rgb alone would measure a 30% tint as if
-      // it were solid.
+      // Composite translucent layers up to the first opaque ancestor: a 30% tint is not solid.
       function backgroundRgb(el: Element): [number, number, number] | null {
         const layers: Array<{ rgb: [number, number, number]; alpha: number }> =
           [];
@@ -274,17 +266,14 @@ async function collectCurrentHits(page: Page): Promise<{
       for (const el of controls) {
         if (!(el instanceof HTMLElement)) continue;
         if (isDisabled(el)) continue;
-        // Not rendered at this viewport (`lg:hidden`, `display: none`): no
-        // boundary exists to measure.
+        // Not rendered at this viewport: no boundary to measure.
         if (el.getClientRects().length === 0) continue;
         const style = getComputedStyle(el);
         if (style.visibility === "hidden") continue;
         const borderWidth = parseFloat(style.borderTopWidth);
         if (borderWidth <= 0) continue;
         const parsedBorder = parseColor(style.borderTopColor);
-        // Fully transparent borders are placeholders, not chrome: there is
-        // no visible boundary whose contrast could fail. Unparsable
-        // serializations are skipped rather than measured as garbage.
+        // Transparent borders are placeholders; unparsable ones are skipped, not measured as garbage.
         if (!parsedBorder || parsedBorder.alpha === 0) continue;
         const border = parsedBorder.rgb;
         const bg = backgroundRgb(el);
@@ -340,10 +329,7 @@ async function collectHoverHit(locator: Locator): Promise<ContrastHit | null> {
         ) => number,
       ) => boolean;
 
-      // Composites translucent layers (`bg-background/60`, `dark:bg-input/30`)
-      // over what is behind them up to the first opaque ancestor. Taking the
-      // first non-transparent layer's rgb alone would measure a 30% tint as if
-      // it were solid.
+      // Composite translucent layers up to the first opaque ancestor: a 30% tint is not solid.
       function backgroundRgb(node: Element): [number, number, number] | null {
         const layers: Array<{ rgb: [number, number, number]; alpha: number }> =
           [];

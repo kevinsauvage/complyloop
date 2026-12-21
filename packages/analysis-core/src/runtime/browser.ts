@@ -1,28 +1,11 @@
-/**
- * Runtime orchestration entry (stage 2 of the analysis pipeline): SSRF-safe
- * navigation → axe + custom probes + html-validate + link checks →
- * `RuntimeScanResult`. Engines stay behind `scanRuntime` (injectable via
- * `RuntimePageScanner` for tests) — server code never imports
- * `custom-checks/*` or `site-level/*` internals. See
- * `packages/analysis-core/README.md`.
- */
-
 import type { Browser } from "playwright-core";
 
 let sharedBrowser: Browser | null = null;
 
-/**
- * Set when teardown timed out: the cached browser may hold a leaked context,
- * so the next scan launches fresh instead of reusing it. The leak is
- * container-lifetime-bounded (serverless discards the whole process).
- */
+/** A timed-out teardown may have leaked a context: launch fresh next time. */
 let sharedBrowserTainted = false;
 
-/**
- * Teardown must never sink a scan whose findings are already collected:
- * `page.close()` / `context.close()` have waited minutes on pages with open
- * connections. Bound the wait, warn, and continue with what was collected.
- */
+/** `page.close()` has hung for minutes on pages with open connections; never sink a finished scan on it. */
 const TEARDOWN_TIMEOUT_MS = 15_000;
 
 export async function closeTeardown(
@@ -50,13 +33,7 @@ export async function closeTeardown(
   }
 }
 
-/**
- * Worker-script teardown: close the cached browser so a long-lived process
- * can exit. Serverless never needs this (the container dies with the
- * invocation); the GitHub Actions executor hangs on the browser child
- * process after the batch summary prints without it. Bounded like
- * page/context teardown, never throws.
- */
+/** The Actions worker hangs on the browser child process without this. */
 export async function closeRuntimeBrowser(): Promise<void> {
   const browser = sharedBrowser;
   sharedBrowser = null;
@@ -82,12 +59,7 @@ export async function closeRuntimeBrowser(): Promise<void> {
   }
 }
 
-/**
- * The only variables the browser inherits. The worker process holds
- * `DATABASE_URL` and the GitHub App private key, and Playwright passes the
- * whole `process.env` to Chromium by default — a renderer exploit on an
- * audited page must find no secrets to read.
- */
+/** Playwright passes all of `process.env` to Chromium; the worker holds DATABASE_URL and the App key. */
 const BROWSER_ENV_KEYS = [
   "PATH",
   "HOME",
@@ -114,19 +86,12 @@ export function browserEnv(
 }
 
 /**
- * Runtime audits run on the GitHub Actions executor, which installs its own
- * Playwright Chromium (`npm run playwright:install`); local dev does the same.
- * There is no serverless-browser path — nothing Vercel-reachable imports this
- * module (see `docs/vercel.md`).
- *
- * The sandbox is explicit because Playwright disables it by default on Linux;
- * Ubuntu 24.04 runners must allow unprivileged user namespaces for it
- * (`apparmor_restrict_unprivileged_userns=0`, set in the workflows).
+ * Sandbox on explicitly (Playwright disables it on Linux); runners need
+ * `apparmor_restrict_unprivileged_userns=0`.
  */
 export async function getBrowser(): Promise<Browser> {
   if (sharedBrowserTainted) {
-    // A previous teardown timed out and may have leaked a context — do not
-    // reuse this browser. No close attempt: close is what hung last time.
+    // No close attempt: close is what hung last time.
     sharedBrowser = null;
     sharedBrowserTainted = false;
   }

@@ -3,10 +3,6 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { DrizzleDb } from "../postgres.ts";
 import { rateLimitBuckets } from "../schema.ts";
 
-/**
- * Sliding-window rate-limit bucket storage. Pure persistence — limits and
- * error mapping live in `src/server/rate-limit.ts`.
- */
 export async function tryConsumeRateLimitSlot(
   tx: DrizzleDb,
   key: string,

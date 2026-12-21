@@ -24,13 +24,13 @@ vi.mock("isomorphic-git/http/node", () => ({
   default: {},
 }));
 
+import { refForProjectCheckout } from "../github/tracked-branch";
+import { withFixtureCheckout } from "./fixture-checkout";
 import { assertCheckoutQuota } from "./monitor";
 import {
   cloneAuthedShallow,
   cloneShallow,
   parseCheckoutRef,
-  refForProjectCheckout,
-  withFixtureCheckout,
   withProjectCheckout,
   withRepoCheckout,
 } from "./repo-checkout";

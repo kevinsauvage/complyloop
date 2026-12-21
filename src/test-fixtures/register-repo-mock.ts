@@ -14,12 +14,7 @@ import {
   recordedWrites,
 } from "./action-workspace-mocks";
 
-/**
- * In-memory repo layer for the targeted write model: reads resolve against the
- * fixture workspace ({@link mockStore}) and writes land there too, so a
- * requirement-status refresh re-reads exactly what the action just wrote —
- * the derivation keeps its real behaviour in tests.
- */
+/** Writes land in the fixture store, so a status refresh re-reads what the action just wrote. */
 vi.mock("@complyloop/db/repo/findings", async () => {
   const actual = await vi.importActual<
     typeof import("@complyloop/db/repo/findings")

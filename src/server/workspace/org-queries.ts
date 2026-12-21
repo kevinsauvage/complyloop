@@ -7,7 +7,6 @@ import type {
 } from "@complyloop/analysis-core/contract/project-types";
 import type { WorkspaceSlice } from "@complyloop/db/types";
 
-/** In-memory indexes over memberships — build once when a call path looks up more than once. */
 export type OrgMembershipIndex = {
   byUserId: Map<string, OrgMembership[]>;
   byOrgId: Map<string, OrgMembership[]>;
@@ -48,7 +47,6 @@ export function roleInOrg(
   )?.role;
 }
 
-/** Personal owner org — fallback when no active org is selected. */
 function defaultOrgIdForUser(
   db: Pick<WorkspaceSlice, "memberships">,
   userId: string,
@@ -59,7 +57,6 @@ function defaultOrgIdForUser(
   return owned?.orgId;
 }
 
-/** Organizations the user belongs to (claimed memberships only). */
 export function orgsForUser(
   db: Pick<WorkspaceSlice, "organizations" | "memberships">,
   userId: string,
@@ -71,10 +68,6 @@ export function orgsForUser(
   return db.organizations.filter((org) => orgIds.has(org.id));
 }
 
-/**
- * Picks the org the signed-in user is working in: preferred id when still a
- * member, otherwise personal owner org, otherwise first membership.
- */
 export function resolveActiveOrgId(
   db: Pick<WorkspaceSlice, "organizations" | "memberships">,
   userId: string,

@@ -12,7 +12,6 @@ import { assessmentCheckoutQuota } from "../env";
 import type { ChangedPath } from "../github/compare";
 import { reportWarning } from "../observability";
 
-/** `null` = the range cannot be compared. */
 export type CompareCommits = (
   base: string,
   head: string,
@@ -29,7 +28,6 @@ export async function readRepoHead(
   }
 }
 
-/** Counts every file (and bytes) outside `.git`; time-budgeted, fails loud. */
 export async function assertCheckoutQuota(rootPath: string): Promise<void> {
   const { maxBytes, maxFiles, scanTimeoutMs } = assessmentCheckoutQuota();
   const deadline = Date.now() + scanTimeoutMs;
@@ -77,9 +75,7 @@ export async function assertCheckoutQuota(rootPath: string): Promise<void> {
 }
 
 export interface ChangeSet {
-  /** Changed paths that exist at `head`. Empty when nothing changed. */
   changes: FileChange[];
-  /** Paths that existed before and are gone now (deleted or renamed away). */
   removed: string[];
   /** False = unknown, never "nothing changed": callers scan the whole tree. */
   comparable: boolean;
@@ -91,7 +87,6 @@ const NOT_COMPARABLE: ChangeSet = {
   comparable: false,
 };
 
-/** Changed files between two commits, from the host — no per-file hashing. */
 export async function resolveChanges(input: {
   previousHead: string | undefined;
   head: string | undefined;
@@ -113,8 +108,7 @@ export async function resolveChanges(input: {
     else changes.add(entry.filePath);
   }
 
-  // Deletions belong to the change trail too: a commit that only removes files
-  // must still record what changed in evidence and `changesSincePrevious`.
+  // A delete-only commit must still record what changed.
   return {
     changes: [...new Set([...changes, ...removed])]
       .sort((a, b) => a.localeCompare(b))

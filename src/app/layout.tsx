@@ -13,8 +13,7 @@ const jakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
 });
 
-// Absolute base for URL-based metadata (canonical/OG/sitemap). A relative URL
-// without this is a build error. Same fallback chain as the sitemap.
+// A relative metadata base is a build error; same fallback chain as the sitemap.
 const appBaseUrl =
   process.env.NEXT_PUBLIC_APP_URL ??
   process.env.AUTH_URL ??
@@ -45,9 +44,7 @@ export default async function RootLayout({
 }: {
   children: ReactNode;
 }) {
-  // Nonce from the proxy's CSP (`src/proxy.ts`). next-themes renders an inline
-  // theme script; without the nonce a strict `script-src` would block it and
-  // the page would flash the wrong theme / drift on hydration.
+  // next-themes renders an inline script; without the proxy's nonce a strict `script-src` blocks it.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (

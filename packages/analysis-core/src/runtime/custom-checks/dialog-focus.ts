@@ -10,18 +10,6 @@ function node(
   return { html, target: [sel], elementLabel: sel, failureSummary };
 }
 
-/**
- * Dialog focus management (§17 Dialogs).
- *
- * A modal/accessible dialog must: (1) move focus into itself on open, (2)
- * contain Tab focus while open (the trap belongs here only when the dialog is
- * NOT closed by the open intent — i.e. a modal that leaks focus), and (3)
- * return focus to the trigger on close.
- *
- * We drive a real open→tab→Escape→close flow and compare focus before/after.
- * Maps to `keyboard-interaction` (focus movement/restoration) and
- * `keyboard-trap` (focus leaks out of an open modal).
- */
 export async function dialogFocusViolations(
   page: Page,
 ): Promise<CustomViolation[]> {
@@ -53,7 +41,6 @@ export async function dialogFocusViolations(
   if (findDialogs.length === 0) return [];
 
   for (const sel of findDialogs) {
-    // Reset focus to the trigger/open button before each scenario where feasible.
     await page.evaluate((s) => {
       const d = document.querySelector(s) as HTMLElement | null;
       const trigger = d?.getAttribute("data-trigger");
@@ -63,7 +50,6 @@ export async function dialogFocusViolations(
       }
     }, sel);
 
-    // 1) Is focus inside the dialog?
     const inDialog = await page.evaluate((s) => {
       const d = document.querySelector(s);
       const a = document.activeElement;
@@ -86,13 +72,11 @@ export async function dialogFocusViolations(
       });
     }
 
-    // 2) Modal trap: tabbing must stay inside an open modal.
     const isModal = await page.evaluate((s) => {
       const d = document.querySelector(s);
       return d?.getAttribute("aria-modal") === "true";
     }, sel);
     if (isModal) {
-      // Ensure focus is inside the dialog before tabbing.
       if (!inDialog) {
         await page.evaluate((s) => {
           const d = document.querySelector(s);
@@ -102,7 +86,6 @@ export async function dialogFocusViolations(
           first?.focus();
         }, sel);
       }
-      // Press Tab repeatedly; if focus ever lands outside the dialog, it leaks.
       let leaked = false;
       for (let i = 0; i < 6; i++) {
         await page.keyboard.press("Tab");
@@ -130,7 +113,6 @@ export async function dialogFocusViolations(
       }
     }
 
-    // 3) Focus restoration on close — only testable if a trigger is declared.
     const triggerSel = await page.evaluate((s) => {
       const d = document.querySelector(s);
       return d?.getAttribute("data-trigger") ?? null;

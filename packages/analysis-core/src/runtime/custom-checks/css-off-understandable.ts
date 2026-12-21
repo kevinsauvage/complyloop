@@ -49,12 +49,7 @@ export async function cssOffUnderstandableViolation(
       }
     }
 
-    /**
-     * Elements whose visual position differs from their DOM position because of
-     * `order`. A container where `order` values simply restate the DOM sequence
-     * (`order-1`, `order-2`, `order-3` on the first, second, third child) does
-     * not reorder anything and is not a finding.
-     */
+    /** `order` values that restate the DOM sequence reorder nothing. */
     function flexOrderDependents(): HTMLElement[] {
       const hits: HTMLElement[] = [];
       const parents = new Set<HTMLElement>();

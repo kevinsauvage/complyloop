@@ -4,7 +4,6 @@ import type { Project } from "@complyloop/analysis-core/contract/project-types";
 import type { WorkspaceSlice } from "@complyloop/db/types";
 import { emptyWorkspaceSlice } from "@complyloop/db/types";
 
-import { githubCloneUrl } from "../github/github";
 import {
   connectedGitHubProjectsByFullName,
   deriveProjectName,
@@ -50,20 +49,6 @@ describe("uniqueProjectName", () => {
     db.projects.push(githubProject({ id: "p1", name: "shop", orgId: "org-1" }));
     expect(uniqueProjectName(db, "shop")).toBe("shop-2");
     expect(uniqueProjectName(db, "fresh")).toBe("fresh");
-  });
-});
-
-describe("githubCloneUrl", () => {
-  it("embeds the token in an HTTPS clone URL", () => {
-    expect(githubCloneUrl("acme/shop", "tok en")).toBe(
-      "https://x-access-token:tok%20en@github.com/acme/shop.git",
-    );
-  });
-
-  it("URL-encodes special characters in the token", () => {
-    expect(githubCloneUrl("acme/shop", "a/b")).toContain(
-      "x-access-token:a%2Fb@",
-    );
   });
 });
 

@@ -32,13 +32,7 @@ import { deterministicExplanation } from "@/ai/explainer";
 
 import { appendEvidence, type ProjectRows } from "../workspace/project-rows";
 
-/**
- * Identity across runs, so remediation state and dismissals survive.
- *
- * Source: snippet-first (line numbers drift); line only when a side has no
- * snippet. DOM: the node selector, since many contrast/name failures share
- * markup snippets.
- */
+/** Source: snippet first (line numbers drift). DOM: the selector (contrast failures share snippets). */
 export function sameInstance(
   finding: { location: FindingLocation },
   raw: { location: FindingLocation },
@@ -63,7 +57,6 @@ export function sameInstance(
     if (leftSelector && rightSelector) {
       return leftSelector === rightSelector;
     }
-    // Selector missing on either side — fall back to snippet identity.
     return left.snippet === right.snippet;
   }
   if (isSiteLocation(left) && isSiteLocation(right)) {
@@ -85,10 +78,7 @@ function hasSnippet(snippet: string): boolean {
   return snippet.trim().length > 0;
 }
 
-/**
- * Whitespace runs collapse so formatting-only edits do not churn findings.
- * Case-sensitive: JSX source cannot be lowercased like DOM text.
- */
+/** Case-sensitive: JSX source cannot be lowercased like DOM text. */
 export function normalizeSourceSnippet(snippet: string): string {
   return snippet.replace(/\s+/g, " ").trim();
 }
@@ -107,11 +97,6 @@ export function mergeFix(
   return fresh;
 }
 
-/**
- * Re-locates this instance in the current source so fixes use current offsets.
- * Matches any finding kind of the same check (an inferred finding is a warning
- * that can still carry a fix); DOM findings are not relocatable here.
- */
 export function locateFindingInProject(
   rootPath: string,
   finding: Pick<Finding, "checkId" | "location">,
@@ -136,7 +121,6 @@ export function locateFindingInProject(
   });
 }
 
-/** Per-run file text, so a shared file is read once. */
 export type FileTextCache = Map<string, string>;
 
 function readFileText(
@@ -272,7 +256,6 @@ export function shouldResolveOpenFinding(input: {
   return true;
 }
 
-/** Matches hits to open findings, creates and resolves — one control, one run. */
 export function reconcileControlFindings(
   input: ReconcileControlFindingsInput,
 ): void {
@@ -310,8 +293,7 @@ export function reconcileControlFindings(
       continue;
     }
     if (redetected) {
-      // Accepted risk re-opens (a durable risk is a requirement exception).
-      // `detectedAt` stays: a fresh date would revoke later decisions.
+      // Accepted risk re-opens. `detectedAt` stays: a fresh date would revoke later decisions.
       matchedIds.add(redetected.id);
       redetected.status = "open";
       redetected.dismissal = undefined;
@@ -343,8 +325,7 @@ export function reconcileControlFindings(
     const existing = matchPool.find((finding) => sameInstance(finding, raw));
     if (existing) {
       matchedIds.add(existing.id);
-      // Write-once: bumping it every match would rewrite every open finding
-      // each run. Liveness comes from resolves + per-run evidence.
+      // Write-once: bumping it every match would rewrite every open finding each run.
       existing.fix = mergeFix(existing.fix, raw.fix);
       existing.location = raw.location;
       existing.kind = raw.kind;
@@ -459,7 +440,6 @@ export function createFinding(
     findingId: finding.id,
     status: suggestion ? "suggested" : "detected",
     suggestion,
-    // No seeded `history[]`: the timeline reads evidence; the field is legacy.
     history: [],
   };
   rows.remediations.push(remediation);

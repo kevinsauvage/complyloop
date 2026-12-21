@@ -1,6 +1,5 @@
 import type { Control } from "@complyloop/analysis-core/contract/project-types";
 
-/** Default img-alt control for server tests. */
 export function testControl(partial: Partial<Control> = {}): Control {
   return {
     id: "c1",

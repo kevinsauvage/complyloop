@@ -5,10 +5,6 @@ import type {
 } from "@complyloop/analysis-core/contract/entities";
 import type { Requirement } from "@complyloop/analysis-core/contract/entities";
 
-/**
- * Installs an assessment run into an in-memory `WorkspaceSlice` for unit tests.
- * Production persists via `applyAssessmentPayload` instead.
- */
 export function materializeAssessmentRun(
   db: {
     findings: Finding[];

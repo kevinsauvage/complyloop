@@ -15,7 +15,6 @@ import { upsertRemediations } from "@complyloop/db/repo/remediations";
 
 export const MAX_LISTED_ELEMENTS = 8;
 
-/** Closes the open human-review findings of one control; returns how many. */
 export async function resolveOpenHumanReviewFindings(
   tx: DrizzleDb,
   projectId: string,
@@ -50,11 +49,7 @@ export async function resolveOpenHumanReviewFindings(
   return open.length;
 }
 
-/**
- * The finding a person creates by accepting a `looks_wrong` review. It carries
- * the AI's reasoning as its explanation; the requirement fails because of this
- * finding, which the normal remediation loop then handles.
- */
+/** The requirement fails because of this finding, which the remediation loop then handles. */
 export async function createHumanReviewFinding(
   tx: DrizzleDb,
   input: {

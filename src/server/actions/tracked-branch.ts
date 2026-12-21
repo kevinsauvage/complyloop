@@ -24,11 +24,6 @@ const updateTrackedBranchInput = z.object({
   trackedBranch: z.string().max(128).optional(),
 });
 
-/**
- * Points the project at the branch ComplyLoop treats as its truth: pushes and
- * deployments of that branch are authoritative and manual runs scan it. Empty
- * clears it (back to the repository's default branch).
- */
 export async function updateTrackedBranchAction(
   _previous: ActionState,
   formData: FormData,

@@ -1,30 +1,15 @@
 import type { RawFinding } from "../types.ts";
 import type { AxeViolationLike } from "./findings.ts";
 
-/**
- * Browser-condition (color scheme) analysis — dark/light (§4).
- *
- * A page is not "tested" because it passed in one default browser state. The
- * useful abstraction is *same requirement, different browser condition,
- * different observed evidence*: a focus indicator or border that is visible in
- * light mode can vanish under `prefers-color-scheme: dark` when the site has
- * not adapted. This is not a generic theme differ ("the dark theme has 17 CSS
- * differences") — it surfaces findings that only fail in a specific condition.
- *
- * Only axe rules and custom checks whose outcome can depend on the color
- * scheme are re-run under the condition; everything else is condition-neutral
- * and would only add noise.
- */
+/** Only rules whose outcome can depend on the color scheme are re-run; the rest would only add noise. */
 
 export type BrowserCondition = "dark" | "light" | "more-contrast";
 
-/** Default product assessment pass — dark and light scheme re-audits. */
 export const DEFAULT_THEME_CONDITIONS: readonly BrowserCondition[] = [
   "dark",
   "light",
 ];
 
-/** Human-readable label shown on condition-specific findings. */
 export function conditionLabel(condition: BrowserCondition): string {
   switch (condition) {
     case "dark":
@@ -40,10 +25,6 @@ export function conditionLabel(condition: BrowserCondition): string {
   }
 }
 
-/**
- * Playwright media-emulation options that reproduce the requested condition.
- * Exposed so callers reset both axes (color-scheme and contrast) afterwards.
- */
 export function emulationForCondition(condition: BrowserCondition): {
   colorScheme?: "dark" | "light";
   contrast?: "more";
@@ -62,7 +43,6 @@ export function emulationForCondition(condition: BrowserCondition): {
   }
 }
 
-/** Both axes are reset in the scanner's `finally` after each condition. */
 export const RESET_EMULATION: { colorScheme: null; contrast: null } = {
   colorScheme: null,
   contrast: null,
@@ -74,7 +54,6 @@ export const THEME_SENSITIVE_AXE_RULES: ReadonlySet<string> = new Set([
   "link-in-text-block",
 ]);
 
-/** Identity of one axe node: rule id + primary target selector. */
 function violationNodeKey(
   ruleId: string,
   target: ReadonlyArray<string> | undefined,
@@ -88,11 +67,6 @@ function findingKey(finding: RawFinding): string {
   return `${finding.checkId}::${selector}`;
 }
 
-/**
- * Items under a browser condition that were not present in the baseline pass.
- * `keys` may yield several identities per item (e.g. one per axe node);
- * `project` builds the labeled result from the novel keys only.
- */
 function conditionSpecific<T>(
   baseline: ReadonlyArray<T>,
   condition: ReadonlyArray<T>,
@@ -117,14 +91,7 @@ function conditionSpecific<T>(
   return specific;
 }
 
-/**
- * Returns the violations observed under a browser condition that were NOT seen
- * in the baseline (default) pass — the findings that only fail in one state.
- * Compared per node so a multi-node baseline rule does not hide (or re-add)
- * overlapping nodes when axe reorders targets under the condition.
- * Each returned violation's description is prefixed so the evidence says which
- * condition produced it.
- */
+/** Compared per node, so a multi-node baseline rule neither hides nor re-adds nodes axe reorders. */
 export function conditionSpecificViolations(
   baseline: ReadonlyArray<AxeViolationLike>,
   condition: ReadonlyArray<AxeViolationLike>,
@@ -151,7 +118,6 @@ export function conditionSpecificViolations(
   );
 }
 
-/** Same as `conditionSpecificViolations` for Playwright custom findings. */
 export function conditionSpecificFindings(
   baseline: ReadonlyArray<RawFinding>,
   condition: ReadonlyArray<RawFinding>,

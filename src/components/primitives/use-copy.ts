@@ -6,10 +6,6 @@ import { announceResult } from "@/hooks/use-action-toast";
 
 type CopyStatus = "idle" | "copied" | "error";
 
-/**
- * Copy-to-clipboard with a transient status flag for button feedback.
- * `copied` resets after `resetMs`; `error` persists until the next attempt.
- */
 export function useCopy(
   text: string,
   resetMs = 2000,

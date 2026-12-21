@@ -1,11 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
-// `import.meta.url` first (tsx, Next/Vercel traced tree, vitest), workspace
-// root fallback (esbuild-bundled worker, where `import.meta` is void).
-// Must stay in this order: on Vercel only the traced tree carries optional
-// deps, while the bundle runs with the checkout root as CWD — same
-// precedent as `resolveAxeMinJsPath` in runtime/scan.ts.
+// `import.meta.url` first, then the workspace root: on Vercel only the traced tree has optional deps,
+// and the esbuild worker bundle has no `import.meta`.
 const require = createRequire(
   typeof import.meta.url === "string" && import.meta.url.length > 0
     ? import.meta.url
@@ -25,7 +22,6 @@ export function htmlValidatePackageVersion(): string | undefined {
   return versionFromPackageJson("html-validate/package.json");
 }
 
-/** axe-core semver when the peer is installed. */
 export function axeCorePackageVersion(): string | undefined {
   return versionFromPackageJson("axe-core/package.json");
 }

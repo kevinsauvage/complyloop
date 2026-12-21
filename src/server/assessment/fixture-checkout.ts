@@ -6,14 +6,7 @@ import path from "node:path";
 
 import { assertE2EFixtureRoot } from "../e2e-harness";
 
-/**
- * Copies the e2e fixture into a temp directory, runs `fn`, then deletes the
- * tree. Mutating the copy cannot affect the committed fixture.
- *
- * Lives apart from `repo-checkout` so request handlers that only need a
- * single-file workspace (patch generation) do not pull pure-JS git into
- * their bundle.
- */
+/** Apart from `repo-checkout` so single-file handlers don't bundle pure-JS git. */
 export async function withFixtureCheckout<T>(
   fn: (rootPath: string) => Promise<T>,
 ): Promise<T> {

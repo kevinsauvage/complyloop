@@ -16,12 +16,7 @@ export interface ProjectPage extends Workspace {
   caps: ProjectCapabilities;
 }
 
-/**
- * Read entry for a project page: tenancy plus the project named in the URL,
- * authorized against the viewer's memberships. An unknown or invisible id is a
- * 404 — never a fallback to another project, since the URL is the only source
- * of truth for which project a page shows.
- */
+/** An unknown or invisible id is a 404, never a fallback: the URL alone says which project a page shows. */
 export async function loadProjectPage(projectId: string): Promise<ProjectPage> {
   const workspace = await getWorkspace();
   const project = workspace.projects.find(

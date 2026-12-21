@@ -4,7 +4,6 @@ import { isProductionRuntime } from "@/auth-secret";
 
 import { assertProductionGitHubApp } from "./github-app";
 
-/** GitHub OAuth client credentials plus the secret that signs sessions. */
 export function isGitHubAuthConfigured(): boolean {
   return Boolean(
     process.env.AUTH_SECRET &&
@@ -13,10 +12,7 @@ export function isGitHubAuthConfigured(): boolean {
   );
 }
 
-/**
- * Fail loud when serving in production with GitHub auth but no AUTH_URL or
- * App credentials. Skips the Next.js build phase so `next build` still works.
- */
+/** Skips the build phase so `next build` still works. */
 export function assertProductionGitHubAuth(): void {
   if (!isProductionRuntime()) return;
   if (!isGitHubAuthConfigured()) return;

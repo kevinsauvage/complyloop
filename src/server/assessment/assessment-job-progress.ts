@@ -16,7 +16,7 @@ type NewEvent = AssessmentJobEvent extends infer Event
     : never
   : never;
 
-/** Ordered, best-effort log writes: losing one must never fail the run. */
+/** Best-effort: losing one write must never fail the run. */
 export function createJobProgress(job: AssessmentJob): {
   emit: (event: NewEvent) => void;
   flush: () => Promise<void>;

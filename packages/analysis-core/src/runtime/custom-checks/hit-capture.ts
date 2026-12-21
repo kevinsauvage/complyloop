@@ -14,17 +14,12 @@ export type CaptureHitOptions = {
 
 export type CapturedHit = SelectorRef & {
   html: string;
-  /** CSS-path locator (prefer over {@link selectorOf}). */
   selector: string;
   accessibleName: string;
   elementLabel: string;
   context?: string;
 };
 
-/**
- * Normalize + truncate an element's outerHTML and snapshot locator fields.
- * Node-side helper; browser injection uses {@link BROWSER_HIT_CAPTURE_SRC}.
- */
 export function captureHit(
   el: Element,
   options?: CaptureHitOptions,
@@ -66,41 +61,16 @@ export type HitCaptureHelpers = {
   selectorRef: (el: Element) => SelectorRef;
 };
 
-/**
- * Reconstruct hit-capture helpers from {@link BROWSER_HIT_CAPTURE_SRC}.
- * Single source of truth for the Vite-safe `new Function` reconstitution —
- * do not copy that expression into custom checks.
- *
- * Prefer `pageEvaluateWithHitCapture` / `locatorEvaluateWithHitCapture` in
- * `hit-capture-evaluate.ts` so call sites only receive `captureHit`. For composed
- * helper strings (widget-keyboard, live-region), embed
- * `(${BROWSER_HIT_CAPTURE_SRC})` instead.
- *
- * CSP: strict Content-Security-Policy on an audited page can block `new Function`
- * — see `patterns/multilingual.ts`.
- */
+/** The one `new Function` reconstitution: do not copy it into checks. */
 export function loadHitCapture(hitCaptureSrc: string): HitCaptureHelpers {
   return new Function(`return (${hitCaptureSrc})`)() as HitCaptureHelpers;
 }
 
-/** Source of {@link loadHitCapture} for evaluate payloads / composed browser scripts. */
 export const LOAD_HIT_CAPTURE_SRC = loadHitCapture.toString();
 
 /**
- * Self-contained source for Playwright `page.evaluate` callbacks — they cannot
- * close over Node imports. Reconstruct via {@link loadHitCapture} (or
- * `hit-capture-evaluate.ts` helpers that wrap it).
- *
- * Important: do not embed `captureHit.toString()` — Vite SSR rewrites its body
- * to `__vite_ssr_import_*__` bindings that do not exist in the page. Only
- * stringify leaf helpers that close over nothing (`htmlSnippet`, `selectorRef`,
- * and the helpers in `dom-hit-rich.ts`).
- *
- * Each helper is assigned (`const name = (<src>);`), never embedded as a bare
- * statement: the production bundler inlines cross-module `.toString()` values
- * as *anonymous* `function(...){...}` expressions, which are a SyntaxError
- * ("Function statements require a function name") in statement position but
- * valid as an assigned expression. This shape also survives arrow output.
+ * Never embed `captureHit.toString()`: Vite SSR rewrites its body to imports missing in the page.
+ * Each helper is assigned, not a bare statement: the bundler inlines anonymous functions.
  */
 export const BROWSER_HIT_CAPTURE_SRC = `(function hitCaptureSource() {
   const htmlSnippet = (${htmlSnippet.toString()});

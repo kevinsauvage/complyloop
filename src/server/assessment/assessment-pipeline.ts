@@ -1,18 +1,3 @@
-/**
- * Assessment pipeline owner.
- *
- * Single place that answers "how does an assessment run?":
- * narrow input → `scanAssessment` (checkout → raw findings + source state) →
- * `reconcileAssessment` on rows loaded inside the apply transaction → persist.
- * The worker (`assessment-worker.ts`) does load → `scanAssessment` →
- * `applyAuthoritativeAssessment`, with no inline status/alert/evidence logic.
- *
- * Scratch-row ownership lives here (not in `workspace/project-rows.ts`):
- * `createAssessmentScratch` is the only assessment-side composer of
- * `cloneProjectRows` + `clearExpiredExceptions` + `upsertRequirementsById`.
- * `appendEvidence` stays shared in `workspace/project-rows.ts` — it is a
- * generic evidence helper also used by interactive actions.
- */
 import "server-only";
 
 import type { Alert } from "@complyloop/analysis-core/contract/entities";
@@ -38,7 +23,6 @@ import type { AssessmentJobStage } from "@/core/assessment/assessment-jobs";
 
 import { reportWarning } from "../observability";
 import { loadProjectDb, withProjectLock } from "../workspace/db";
-import type { ProjectRows } from "../workspace/project-rows";
 import { type AssessmentRunResult, reconcileAssessment } from "./assessment";
 import {
   type AssessmentJob,
@@ -48,13 +32,8 @@ import type { AssessmentScanResult } from "./assessment-scan";
 export { toPipelineInput } from "./assessment-scratch";
 
 /**
- * Persists an authoritative run under the project write lock. It loads the
- * project's rows *inside* the transaction, under the lock, and reconciles the
- * scan against them; the regression alerts then come from a fresh alert read.
- * Reconciling on freshly loaded rows — rather than on the slice loaded before
- * a scan that can take minutes — is what keeps the audit trail consistent with
- * persisted state when a user edits a finding mid-scan. Preview (PR-head) runs
- * never reach here.
+ * Reconciles against rows loaded under the lock, not the pre-scan slice, so mid-scan user edits
+ * stay consistent with the audit trail.
  */
 export async function applyAuthoritativeAssessment(input: {
   project: Project;
@@ -63,7 +42,6 @@ export async function applyAuthoritativeAssessment(input: {
   rootPath: string;
   collectAlerts: boolean;
   trigger: string;
-  /** Test override for the controls used during reconcile. */
   controls?: readonly Control[];
   onStage?: (stage: AssessmentJobStage) => void;
 }): Promise<void> {
@@ -71,19 +49,14 @@ export async function applyAuthoritativeAssessment(input: {
   const drizzle = await getDrizzle();
   await drizzle.transaction(async (tx) => {
     await acquireNamedPostgresAdvisoryLock(tx, projectWriteLockKey(project.id));
-    // Cancel-safety: a cancel landing after the worker's pre-apply check must
-    // still discard the run. Re-check the job status inside the transaction
-    // (under the project lock) so the check and the writes are atomic —
-    // throwing here rolls everything back and the worker reports `cancelled`.
+    // Re-check the job inside the transaction: a cancel after the worker's pre-apply check must discard the run.
     if (
       (await getAssessmentJobStatus(tx, job.id, job.attempts)) !== "running"
     ) {
       throw new AssessmentJobCancelledError(job.id);
     }
 
-    // Load rows under the lock and reconcile against them. `reconcileAssessment`
-    // clones its input, so `baseline` stays the unchanged pre-reconcile slice
-    // used for the no-op diff (unchanged rows are not rewritten).
+    // `reconcileAssessment` clones its input, so `baseline` stays the pre-reconcile slice for the no-op diff.
     const fresh = await loadProjectRuntime(tx, project.id);
     const baseline: ProjectSlice = {
       findings: fresh.findings,
@@ -107,9 +80,7 @@ export async function applyAuthoritativeAssessment(input: {
         onStage: input.onStage,
       },
     );
-    // Alerts are built from a read inside the transaction (under the project
-    // write lock): matching against a pre-scan slice could refresh an alert the
-    // user just read or mint duplicates of one just created.
+    // From a read under the lock: a pre-scan slice could refresh a just-read alert or duplicate a new one.
     const alerts = collectAlerts
       ? buildRegressionAlerts({
           alerts: await listAlertsForProject(tx, project.id),
@@ -140,9 +111,7 @@ export async function applyAuthoritativeAssessment(input: {
         jobId: job.id,
         trigger: job.trigger,
         alerts: alerts.length,
-        leaseExpiresAt: job.leaseExpiresAt,
-        // Which pushed SHAs this run absorbed without scanning individually
-        // (webhook coalescing) — answers "was commit X assessed?".
+        // Answers "was commit X assessed?" for coalesced pushes.
         ...(job.payload.supersededRefs?.length
           ? { supersededRefs: job.payload.supersededRefs }
           : {}),
@@ -176,10 +145,7 @@ function buildRegressionAlerts(input: {
               finding.status === "open",
           )
         : undefined;
-      // Latest-wins per control: an unread regression alert for the same
-      // control is refreshed in place (alerts upsert by id) instead of
-      // minting a new row on every webhook push. Once read, a recurrence
-      // mints a fresh alert.
+      // An unread alert for the same control is refreshed in place; once read, a recurrence mints a new one.
       const existingUnread = record.controlId
         ? projectAlerts.find(
             (alert) =>
@@ -210,13 +176,7 @@ function buildRegressionAlerts(input: {
     });
 }
 
-/**
- * Records job-failure evidence under the project write lock so it serializes
- * with concurrent assessment applies — for terminal failures and for retries
- * (a Pipeline showing "retrying" otherwise has no durable record of why).
- * Never masks the original job failure — reports bookkeeping errors as
- * warnings instead.
- */
+/** Under the project lock so it serializes with applies. Never masks the original job failure. */
 export async function recordAssessmentFailureEvidence(input: {
   projectId: string;
   job: AssessmentJob;
@@ -255,5 +215,3 @@ export async function recordAssessmentFailureEvidence(input: {
     );
   }
 }
-
-export { type ProjectRows };

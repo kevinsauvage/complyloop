@@ -22,10 +22,7 @@ type CollectFormStatusHits = (
   options?: { excludeKeys?: string[]; limit?: number },
 ) => StatusHit[];
 
-/**
- * Shared before/after collector for status text outside live regions.
- * Injected into the page via `.toString()` — keep free of Node-only imports.
- */
+/** Injected via `.toString()`: no Node imports. */
 function collectFormStatusHits(
   statusPattern: RegExp,
   captureHit: (el: Element) => CapturedHit,

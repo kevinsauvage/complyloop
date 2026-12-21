@@ -6,7 +6,6 @@ import { selectorOf } from "./widget-keyboard-utils.ts";
 
 const VERTICAL_TEXT_VIEWPORT = { width: 1024, height: 256 } as const;
 
-/** True when some text on the page is set in a vertical writing mode. */
 export function hasVerticalText(): boolean {
   const elements = document.body.querySelectorAll("*");
   const limit = Math.min(elements.length, 5000);
@@ -24,11 +23,7 @@ export function hasVerticalText(): boolean {
 
 export const HAS_VERTICAL_TEXT_SRC = hasVerticalText.toString();
 
-/**
- * RGAA 10.11.2: content read vertically must stay usable at 256 CSS pixels of
- * height without scrolling in both directions. Flag only: with vertical text
- * present, the page is measured at that height and a person judges the result.
- */
+/** RGAA 10.11.2, flag only: measured at 256 CSS px height; a person judges the result. */
 export async function verticalReflowViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

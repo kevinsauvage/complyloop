@@ -81,7 +81,6 @@ async function settle(
   });
 }
 
-/** The queue gave up on the job: show the person a failed review, not a spinner. */
 export async function failQueuedReview(reviewId: string): Promise<void> {
   const review = await getAiReviewById(await getDrizzle(), reviewId);
   if (review?.status === "queued") {
@@ -90,9 +89,8 @@ export async function failQueuedReview(reviewId: string): Promise<void> {
 }
 
 /**
- * Runs a `review_requirement` job: capture the page extracts, ask the model,
- * store the draft. A person decides it later; nothing here changes a status.
- * An unavailable key or unreachable site is a recorded failure, not a retry.
+ * A person decides the draft later; nothing here changes a status. A bad key or unreachable site
+ * is a recorded failure, not a retry.
  */
 export async function runRequirementReviewJob(reviewId: string): Promise<void> {
   const drizzle = await getDrizzle();

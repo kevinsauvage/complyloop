@@ -2,7 +2,6 @@ import type * as Sentry from "@sentry/nextjs";
 
 import { redactSecrets } from "@/lib/redact";
 
-/** Trace sample rate for Sentry.init across Node, Edge, and the browser. */
 export function sentryTracesSampleRate(): number {
   return process.env.NODE_ENV === "production" ? 0.05 : 0;
 }
@@ -22,11 +21,7 @@ function scrubValue(value: unknown, depth = 0): unknown {
   return scrubbed;
 }
 
-/**
- * Last line of defence before an event leaves the process: messages, exception
- * values and structured fields are free text (engine errors, URLs, GitHub
- * responses) and can carry credential-shaped strings.
- */
+/** Messages and fields are free text (engine errors, URLs, GitHub responses) and can carry secrets. */
 function scrubSentryEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   if (event.message) event.message = redactSecrets(event.message);
   for (const exception of event.exception?.values ?? []) {
@@ -54,7 +49,6 @@ function scrubSentryEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   return event;
 }
 
-/** Sentry.init options shared by the Node, Edge, and browser runtimes. */
 export function sentryInitOptions(
   dsn: string | undefined,
 ): Parameters<typeof Sentry.init>[0] {
@@ -72,8 +66,7 @@ export function sentryInitOptions(
     dsn,
     environment: process.env.NODE_ENV ?? "development",
     tracesSampleRate: sentryTracesSampleRate(),
-    // A cancelled navigation aborts the RSC stream; Next.js reports it as an
-    // error even though nothing in the app is broken.
+    // An aborted RSC stream from a cancelled navigation is not an app error.
     ignoreErrors: [/The destination stream closed early/],
     beforeSend: (event) => {
       if (event.message?.startsWith(WEB_VITAL_PREFIX)) return null;

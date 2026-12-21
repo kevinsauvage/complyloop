@@ -1,9 +1,4 @@
-/**
- * Decides axe `incomplete` results locally: color-contrast from the rendered
- * pixels behind hidden text, heading-order from the document sequence.
- * Pass drops the node, fail promotes it, anything ambiguous stays needs-review.
- * Never throws.
- */
+/** Pass drops the node, fail promotes it, anything ambiguous stays needs-review. Never throws. */
 import type { Page } from "playwright-core";
 
 import { parseCssColor } from "./css-color.ts";
@@ -101,8 +96,7 @@ async function prepareElement(
         const range = document.createRange();
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
-        // sr-only text: a range reports unclipped glyphs, so judge the clipping
-        // ancestor instead.
+        // sr-only text: judge the clipping ancestor; a range reports unclipped glyphs.
         let hidden = false;
         for (
           let ancestor = node.parentElement;
@@ -403,8 +397,7 @@ async function verdictForContrastNode(
     const text = await judgePixels(aux, png, foreground, required);
     let { verdict, worst } = text;
     const { median } = text;
-    // Gradients and placeholders only ever clear a node: anything short of a
-    // clear pass stays for review.
+    // Gradients and placeholders only ever clear a node.
     if (prepared.gradient && verdict !== "pass") verdict = "unsure";
     if (prepared.placeholder) {
       const hint = await judgePixels(aux, png, prepared.placeholder, required);
@@ -457,12 +450,9 @@ async function resolveContrast(
       }
       if (verdict === "fail") fail.push(node);
       else if (verdict === "unsure") keep.push(node);
-      // "pass": the real contrast clears the threshold — drop the node.
     }
   } finally {
-    await aux.close().catch(() => {
-      // Context teardown closes it anyway.
-    });
+    await aux.close().catch(() => {});
   }
   return { keep, fail, touched: checked > 0 };
 }
@@ -517,7 +507,6 @@ async function resolveHeadingOrder(
     const skipped = offenders[index];
     if (skipped === true) fail.push(node);
     else if (skipped === null || skipped === undefined) keep.push(node);
-    // false: the heading follows its predecessor correctly — drop the node.
   });
   return { keep, fail, touched: false };
 }

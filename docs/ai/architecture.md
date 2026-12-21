@@ -356,7 +356,6 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   - `ops:check` measures `assessments`
     (`OPS_MAX_PIPELINE_TABLE_MB`, default 512 MiB) so a stopped retention pass
     fails the check instead of growing silently.
-  - `webhook_deliveries` prunes to 10k per batch tick.
   - Patch evidence keeps full edit texts — they are load-bearing for
     `applyFileEdits` PR apply; identical candidates dedup on write instead.
 - **Verification loop** — every finding type reaches `verified`: source via

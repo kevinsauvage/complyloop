@@ -363,7 +363,6 @@ export const langChangeCheck: AccessibilityCheck = {
   },
 };
 
-/** WCAG 1.4.4 — viewport must not prevent zooming/scaling. */
 function viewportBlocksZoom(content: string): boolean {
   const normalized = content.toLowerCase().replace(/\s+/g, "");
   if (

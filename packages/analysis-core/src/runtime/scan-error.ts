@@ -14,24 +14,14 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
     message: TOO_MANY_REDIRECTS_MESSAGE,
   },
   {
-    // `resolveAxeMinJsPath` loads `axe-core/axe.min.js` from disk via
-    // `require.resolve` (the `source` string breaks under Next/webpack), so
-    // file tracing omits it unless `outputFileTracingIncludes` covers it
-    // (see next.config.ts). Actionable on purpose: the fix is in the bundle,
-    // not the live site URL. Must precede the generic fallback below; matches
-    // only module-resolution failures, never raw filesystem paths.
+    // Tracing omits axe.min.js unless `outputFileTracingIncludes` covers it: the fix is in the bundle.
+    // Must precede the generic fallback.
     test: (raw) => /Cannot find module ['"]axe-core\//.test(raw),
     message:
       "The accessibility engine is incomplete in this deployment (missing axe-core bundle). The deploy needs outputFileTracingIncludes for axe-core/axe.min.js — redeploy after fixing the bundle, not the live site URL.",
   },
   {
-    // Playwright surfaces page CSP console errors through failed audit calls
-    // (`_raceWithCSPError` on addScriptTag/addStyleTag), and a restrictive
-    // script-src can genuinely block audit injection. Either way the fix is
-    // the preview deployment's policy, not the scanner: allowlist the named
-    // host (the classifier appends it) or relax the policy, then re-run.
-    // Retry-verify in `ensureAxeOnPage` already absorbs third-party beacon
-    // noise, so a surviving CSP error means injection truly failed.
+    // The fix is the preview's CSP, not the scanner; `ensureAxeOnPage` already absorbs beacon noise.
     test: (raw) => /Content[- ]Security[- ]Policy/i.test(raw),
     message:
       "The preview page's Content Security Policy blocked the audit scripts. Allowlist the named host or relax the policy on the preview deployment, then re-run the assessment.",
@@ -91,7 +81,6 @@ function previewUrlHint(raw: string): string | undefined {
   }
 }
 
-/** Maps Playwright/Chromium failures to user-safe copy. Never returns raw paths. */
 export function classifyRuntimeScanError(error: unknown): string {
   if (isPublicError(error)) return error.message;
 

@@ -20,7 +20,6 @@ function Metric({
 }: {
   label: string;
   value: number;
-  /** A non-zero value is a failure state (Failed Red), not just a count. */
   alarming?: boolean;
 }) {
   return (
@@ -37,7 +36,6 @@ function Metric({
   );
 }
 
-/** Organization-wide totals across every visible project, as a Ledger Strip. */
 export function PortfolioSummaryTiles({
   summary,
 }: {
@@ -65,7 +63,6 @@ export function PortfolioSummaryTiles({
   );
 }
 
-/** Server-rendered filter chips: the filter lives in the URL, so it is shareable. */
 export function PortfolioFilterChips({
   summary,
   active,

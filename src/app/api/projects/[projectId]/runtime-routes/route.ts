@@ -20,15 +20,7 @@ const runtimeRoutesBodySchema = z.object({
   baseUrl: z.string().trim().min(1).max(2048),
 });
 
-/**
- * Preview-URL picker: reads the site's sitemap and returns the page paths it
- * declares. POST (not a cacheable GET) because the key is a whole URL the user
- * is still typing, and the response is per-attempt rather than a resource.
- *
- * Authorized on `project.connect` — the same permission that saves the preview
- * URL — and rate limited, since this makes the server fetch a host the caller
- * named.
- */
+/** Makes the server fetch a host the caller named: `project.connect` permission and rate limited. */
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ projectId: string }> },

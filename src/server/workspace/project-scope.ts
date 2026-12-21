@@ -12,11 +12,7 @@ import type {
 } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 
-/**
- * Control IDs this project assesses. Uses live preset membership so new rules
- * apply without rewriting stored project fields. `undefined` means the whole
- * catalog.
- */
+/** Live preset membership, so new rules apply without rewriting stored projects. */
 export function scopedControlIds(
   project: Project,
 ): ReadonlySet<string> | undefined {
@@ -27,10 +23,6 @@ export function scopedControlIds(
   return new Set(preset.controlIds);
 }
 
-/**
- * Controls assessed for a project. `undefined` scope means the full catalog.
- * Pass `catalog` in tests that inject a subset; production uses the shipped set.
- */
 export function controlsInScope(
   project: Project,
   catalog: readonly Control[] = shippedCatalog().controls,
@@ -40,7 +32,6 @@ export function controlsInScope(
   return catalog.filter((control) => controlIds.has(control.id));
 }
 
-/** Fails loud when the catalog or preset scope would produce a no-op assessment. */
 export function assertAssessableCatalog(
   project: Project,
   catalog: readonly Control[] = shippedCatalog().controls,
@@ -54,7 +45,6 @@ export function assertAssessableCatalog(
   );
 }
 
-/** Requirements for a project that fall inside its assessment target. */
 export function requirementsInScope(
   requirements: ReadonlyArray<Requirement>,
   project: Project,
@@ -69,7 +59,6 @@ export function requirementsInScope(
   );
 }
 
-/** Findings for a project that fall inside its assessment target. */
 export function findingsInScope(
   findings: ReadonlyArray<Finding>,
   project: Project,

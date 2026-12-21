@@ -1,4 +1,3 @@
-/** Finding detail view loader — data-shaping for the finding route (no JSX here). */
 import "server-only";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
@@ -54,26 +53,15 @@ export type FindingDetailView =
       prUrl: string | null;
       patchState: ReturnType<typeof latestPatchState>;
       aiAvailable: boolean;
-      /** Why AI is blocked (copy for the disabled buttons); null when enabled. */
       aiUnavailableMessage: string | null;
       act: FindingActView;
       handoff: ReturnType<typeof buildDeveloperHandoff> | null;
       queuePosition: ReturnType<typeof findingQueuePosition>;
       listParams: FindingListParams;
-      /**
-       * True when the stored AI suggestion was generated for a different
-       * location than the finding has now (re-scan moved it). The approve
-       * step must show this — approving against outdated code is the failure
-       * mode. Unknown (unstamped legacy rows) reads as fresh, never stale.
-       */
+      /** Approving against outdated code is the failure mode. Unstamped legacy rows read as fresh. */
       suggestionStale: boolean;
     };
 
-/**
- * Everything the finding detail page renders. Returns `{ finding: null }` when
- * the row is missing, has no remediation, or belongs to another project than the
- * URL names — the page then `notFound()`s.
- */
 export async function loadFindingDetailView(
   projectId: string,
   findingId: string,
@@ -81,9 +69,6 @@ export async function loadFindingDetailView(
 ): Promise<FindingDetailView> {
   const listParams = parseFindingListParams(rawParams);
 
-  // Three independent lookups: the project page, the finding row, and its
-  // remediation (keyed by the route param, not by the finding). Loading them
-  // in one wave removes two serial round trips from the drill-down page.
   const [page, finding, remediation] = await Promise.all([
     loadProjectPage(projectId),
     requireFinding(findingId).catch(() => null),
@@ -92,9 +77,7 @@ export async function loadFindingDetailView(
       throw error;
     }),
   ]);
-  // Finding ids are global: only the row recorded against the project in the
-  // URL may render, so a mismatched pair 404s instead of leaking another
-  // project's finding.
+  // Finding ids are global: a mismatched project 404s instead of leaking another project's finding.
   if (!finding || finding.projectId !== projectId || !remediation) {
     return { finding: null };
   }
@@ -131,9 +114,6 @@ export async function loadFindingDetailView(
 
   const queuePosition = findingQueuePosition(queueIds, finding.id);
 
-  // Staleness anchor: the latest AI suggestion/patch evidence stamps the
-  // location it was generated for. A re-scan that moved the finding leaves
-  // the stored suggestion describing old code.
   const suggestionEvidence = [...evidence]
     .reverse()
     .find(
@@ -170,14 +150,6 @@ export async function loadFindingDetailView(
   };
 }
 
-/**
- * Ordered finding ids for the prev/next queue of one tab.
- *
- * Ids come straight from SQL (severity-first, same order as the list) with the
- * SQL-expressible filters applied — the page never loads the tab's payloads.
- * Free-text search matches catalog text SQL cannot see, so only that case falls
- * back to the bounded payload load.
- */
 async function loadFindingQueueIds(
   project: Project,
   listParams: FindingListParams,

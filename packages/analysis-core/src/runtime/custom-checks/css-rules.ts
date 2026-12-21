@@ -6,10 +6,7 @@ import {
 } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
 
-/**
- * RGAA 10.14: content that a `:hover` rule reveals must also show on focus.
- * Style sheets from another origin cannot be read, so they are never judged.
- */
+/** Cross-origin style sheets cannot be read, so they are never judged. */
 export async function cssHoverRevealViolation(
   page: Page,
 ): Promise<CustomViolation | null> {
@@ -45,7 +42,6 @@ export async function cssHoverRevealViolation(
         readable = false;
       }
     }
-    // A sheet from another origin may hold the focus twin: do not judge.
     if (!readable) return [];
     const STATE = /:(?:hover|focus-within|focus-visible|focus)\b/g;
     const FOCUS_PSEUDO = /(?<!\\):(?:focus-within|focus-visible|focus)\b/g;
@@ -109,8 +105,7 @@ export async function cssHoverRevealViolation(
       for (const selector of rule.selectorText.split(",")) {
         const part = selector.trim();
         if (!part.includes(":hover")) continue;
-        // `a:hover { … }` restyles the thing being hovered; it reveals
-        // nothing. Only a different element (`a:hover + .tip`) can appear.
+        // `a:hover {…}` restyles the hovered element; only another element (`a:hover + .tip`) can appear.
         if (/:hover[^\s>+~]*$/.test(part)) continue;
         if (focusTwins.has(normalize(part))) continue;
         let targets: Element[] = [];
@@ -158,11 +153,7 @@ export async function cssHoverRevealViolation(
   };
 }
 
-/**
- * RGAA 10.5: a declared text colour comes with a declared background somewhere
- * on the element or its ancestors. The reverse (a background with the colour on
- * descendants) is not judged: utility CSS sets them on different elements.
- */
+/** The reverse (background here, colour on descendants) is not judged: utility CSS splits them. */
 export async function cssColorBackgroundViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

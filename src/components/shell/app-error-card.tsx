@@ -36,12 +36,7 @@ export function AppErrorCard({
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  // Report once to Sentry (loaded on demand, see `clientSentry`) + move
-  // keyboard/screen-reader focus to the error heading on mount (role="alert"
-  // announces, focus gives keyboard users a predictable starting point).
-  // Client components must not import `@/server/observability` (it pulls
-  // `node:*` into the client bundle), so reporting lives here instead of a
-  // separate module.
+  // Client components must not import `@/server/observability` (it pulls `node:*`), so reporting lives here.
   useEffect(() => {
     if (process.env.NODE_ENV === "development") {
       console.error(`[${reportTag}]`, error);

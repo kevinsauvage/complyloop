@@ -10,7 +10,6 @@ export type FindingListItem = {
   finding: Finding;
   control: Control;
   remediationStatus: RemediationStatus;
-  /** Carried so bulk-approve gating can allow deterministic source fixes. */
   suggestion: RemediationSuggestion | null;
 };
 

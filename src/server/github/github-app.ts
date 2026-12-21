@@ -20,26 +20,17 @@ import {
   octokitErrorMessage,
 } from "./github";
 
-/** True when a GitHub App can mint per-installation tokens. */
 export function isGitHubAppConfigured(): boolean {
   return Boolean(githubAppId() && githubAppPrivateKey());
 }
 
-/**
- * Public install URL for the GitHub App (`https://github.com/apps/<slug>/installations/new`).
- * Requires `GITHUB_APP_SLUG` (the App's URL slug, not the numeric id).
- */
 export function githubAppInstallUrl(): string | undefined {
   const slug = githubAppSlug();
   if (!slug) return undefined;
   return `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
 }
 
-/**
- * Production with GitHub sign-in must use a GitHub App so customers never grant
- * broad OAuth scopes over their entire account.
- * Skipped under the Playwright e2e harness (local fixture, no App).
- */
+/** Customers must never grant broad OAuth scopes over their whole account. */
 export function assertProductionGitHubApp(): void {
   if (isE2EHarnessEnabled()) return;
   if (!isProductionRuntime()) return;
@@ -73,7 +64,6 @@ function appAuthOptions(): {
   return { appId, privateKey };
 }
 
-/** Short-lived installation token scoped to repos where the App is installed. */
 export async function createInstallationAccessToken(
   installationId: number,
 ): Promise<string> {
@@ -107,15 +97,10 @@ async function installationHasRepo(
   );
 }
 
-/**
- * Resolves a GitHub App installation id the signed-in user can access for
- * `fullName`. Never trusts a client-claimed installation id unless it appears
- * in `listInstallationsForAuthenticatedUser` and exposes that repo.
- */
+/** Never trusts a client-claimed installation id unless the user's installations expose the repo. */
 export async function resolveUserInstallationForRepo(options: {
   userAccessToken: string;
   fullName: string;
-  /** Optional client hint — rejected when not on the user's installations. */
   claimedInstallationId?: number;
 }): Promise<number> {
   const octokit = createOctokit(options.userAccessToken);
@@ -202,12 +187,6 @@ function repoListCacheKey(options: {
   return `${tokenHash}:${options.perPage}:${options.page}:${options.q ?? ""}`;
 }
 
-/**
- * Lists repositories visible via GitHub App installations for this user.
- * Requires a user-to-server token from the App's OAuth client (Auth.js).
- * Results are cached briefly: the typeahead fires per keystroke debounce and
- * each call fans out across every installation.
- */
 export async function listReposViaInstallations(options: {
   userAccessToken: string;
   perPage?: number;
@@ -249,8 +228,7 @@ export async function listReposViaInstallations(options: {
     );
   }
 
-  // Filter before slicing: a query that matches a later installation must not
-  // lose to the first installation's page.
+  // Filter before slicing: a match in a later installation must not lose to the first page.
   const filtered = filterReposByQuery(repos, options.q).slice(0, perPage);
   if (repoListCache.size >= REPO_LIST_CACHE_MAX) {
     repoListCache.clear();

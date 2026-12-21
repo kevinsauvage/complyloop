@@ -39,16 +39,11 @@ export async function withPlaywrightPage(
   };
 }
 
-/** Closes the shared browser; called by the test-only teardown helper. */
 export async function closeSharedBrowser(): Promise<void> {
   await sharedBrowser?.close();
   sharedBrowser = null;
 }
 
-/**
- * Opens a probe page, runs `fn`, and always closes the context — the
- * try/finally every browser probe test otherwise repeats.
- */
 export async function withProbePage<T>(
   html: string,
   fn: (page: Page) => Promise<T>,

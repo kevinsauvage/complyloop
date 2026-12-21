@@ -20,11 +20,7 @@ import { ConfirmSubmitButton } from "./confirm-submit-button";
 
 const initialState: ActionState = initialActionState;
 
-/**
- * Isolated so `useRouter()` (which requires App Router context) is only
- * called when `refreshOnSuccess` is actually requested. Otherwise every
- * consumer — and every test rendering one — would need router context.
- */
+/** Isolated so only forms with `refreshOnSuccess` need router context. */
 function RefreshOnSuccess({ message }: { message: string }) {
   const router = useRouter();
   const refreshedFor = useRef<string | null>(null);
@@ -62,26 +58,13 @@ export function StatefulActionForm({
   size?: ButtonSize;
   children?: ReactNode;
   className?: string;
-  /** When set, requires AlertDialog confirmation before the form submits. */
   confirmMessage?: string;
   confirmTitle?: string;
-  /** When set, submit label switches to this after an error (e.g. AI retry). */
   retryLabel?: string;
-  /** Disables the submit button (state already satisfied). */
   disabled?: boolean;
-  /**
-   * Refresh server components after a successful submit. Opt-in: most forms
-   * already land on fresh data via `revalidatePath`, but `useActionState`
-   * views do not re-render from revalidation alone — flows that must show
-   * the mutation immediately (e.g. a completed direct assessment run) set
-   * this.
-   */
   refreshOnSuccess?: boolean;
-  /** Runs once per successful message (client-side cleanup, focus, close). */
   onSuccess?: () => void;
-  /** Id for the inline feedback message, so fields can reference it. */
   feedbackId?: string;
-  /** Skips the inline success line where the page already shows the result. */
   toastOnlySuccess?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
@@ -96,9 +79,7 @@ export function StatefulActionForm({
     onSuccess?.();
   }, [onSuccess, pending, state]);
 
-  // `revalidatePath` in the action invalidates the cache but never re-renders
-  // this view: without an explicit refresh the user stares at stale data
-  // (e.g. the first-assessment checklist with no sign of the queued job).
+  // `revalidatePath` never re-renders a `useActionState` view: refresh explicitly.
   const shouldRefresh =
     refreshOnSuccess && !pending && state.ok && Boolean(state.message);
 

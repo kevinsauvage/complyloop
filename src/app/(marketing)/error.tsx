@@ -2,12 +2,7 @@
 
 import { AppErrorCard } from "@/components/shell/app-error-card";
 
-/**
- * Marketing-group error boundary. Scoped to `(marketing)` so a render error
- * on `/`, `/login`, or the legal pages renders inside the marketing layout
- * (header/footer chrome) instead of falling through to the app-styled root
- * boundary.
- */
+/** Scoped to `(marketing)` so errors render inside the marketing chrome. */
 export default function MarketingError({
   error,
   retry,

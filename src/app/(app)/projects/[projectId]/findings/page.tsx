@@ -60,10 +60,7 @@ export default async function FindingsPage({
     findingsTruncated,
   } = view;
 
-  // Orphan findings (scoped re-assess, stale apply, manual DB edit)
-  // must not 500 the whole page. They are skipped here and counted for the
-  // non-blocking repair banner below; present remediations still render via
-  // RemediationStatusBadge downstream.
+  // Orphan findings must not 500 the page: skipped here and counted for the repair banner.
   const orphanFindingIds: string[] = [];
   const listFor = (sliceFindings: Finding[]) => {
     const withRemediation = sliceFindings.filter((finding) => {
@@ -83,8 +80,6 @@ export default async function FindingsPage({
     );
   };
 
-  // Resolve the visible tabs' items eagerly so the orphan count is known
-  // before the banner renders.
   const openItems = listFor(openSlice.items);
   const resolvedItems =
     activeTab === "resolved" ? listFor(resolvedSlice.items) : [];

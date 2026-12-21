@@ -21,12 +21,6 @@ export async function getRemediationByFindingId(
 }
 
 export interface ListRemediationsOptions {
-  /**
-   * Restrict to remediations whose finding has one of these statuses. Keeps
-   * the remediation load consistent with a status-scoped findings load
-   * (pages), instead of loading history remediations nothing renders. Omit
-   * for all (writes, reports, exports).
-   */
   findingStatuses?: readonly FindingStatus[];
 }
 
@@ -35,11 +29,9 @@ export async function listRemediationsForProject(
   projectId: string,
   options: ListRemediationsOptions = {},
 ): Promise<Remediation[]> {
-  // Join through findings in one query instead of loading every finding id and
-  // passing an unbounded IN list (which grows with history).
+  // Join instead of an IN list that grows with history.
   const { findingStatuses } = options;
-  // An empty status list means "no findings match" (same as findings reads) —
-  // never "no filter", which would load the project's whole history.
+  // An empty list matches nothing, never "no filter".
   if (findingStatuses && findingStatuses.length === 0) return [];
   const where =
     findingStatuses && findingStatuses.length > 0
@@ -56,11 +48,6 @@ export async function listRemediationsForProject(
   return rows.map((row) => row.payload);
 }
 
-/**
- * Remediations for exactly the findings on a rendered page (the findings-list
- * fast path): one small IN query instead of the whole project map, so the
- * page never loads remediation history it does not render.
- */
 export async function listRemediationsForFindings(
   drizzle: DrizzleDb,
   findingIds: readonly string[],

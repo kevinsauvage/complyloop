@@ -23,15 +23,8 @@ import { SEVERITY_RANK } from "@complyloop/analysis-core/contract/statuses";
 import type { AssessmentPayload } from "../schema.ts";
 import { evidence } from "../schema.ts";
 
-/**
- * Source of truth is the typed `payload` (JSONB column); the sibling indexed
- * columns (id, projectId, status, …) are projections kept in sync here so the
- * DB can index/filter without a column explosion. Repo functions are the only
- * writers; a domain object always maps to a row with these helpers — never
- * set a projected column independently of its payload.
- */
+/** `payload` is the source of truth; indexed columns are projections set only here, never independently. */
 
-/** Row = the typed payload plus its indexed projection columns. */
 function withPayload<
   T extends { id: string },
   E extends Record<string, unknown>,
@@ -90,19 +83,14 @@ export function findingToRow(finding: Finding) {
     assessmentId: finding.assessmentId,
     status: finding.status,
     kind: finding.kind,
-    // Unknown severities sort last (same as `minor`); core `severityRank`
-    // throws on them, but the write path must never fail on a projection.
+    // Unknown severities sort last: the write path must never fail on a projection.
     severityRank: SEVERITY_RANK[finding.severity] ?? 3,
     engine: engineForRow(finding),
     detectedAt: finding.detectedAt,
   });
 }
 
-/**
- * Engine bucket projection (`engineFor` over the payload analyzer). Unknown
- * legacy analyzers fall back to `ast` (same default as a missing analyzer);
- * core throws on them, but the write path must never fail on a projection.
- */
+/** Unknown legacy analyzers fall back to `ast`: the write path must never fail on a projection. */
 function engineForRow(finding: Finding): AssessmentEngine {
   try {
     return engineFor(finding);
@@ -150,15 +138,11 @@ export function evidenceToRow(record: EvidenceRecord) {
   };
 }
 
-/** Drizzle returns null for unset columns; domain uses `undefined`. */
 function nullToUndefined<T>(value: T | null | undefined): T | undefined {
   return value ?? undefined;
 }
 
-/**
- * The evidence vocabulary is frozen and append-only, and the column has no
- * CHECK constraint: an unknown kind is a corrupt row, so fail loud.
- */
+/** Frozen vocabulary and no CHECK constraint: an unknown kind is a corrupt row, so fail loud. */
 function evidenceKindOf(row: typeof evidence.$inferSelect): EvidenceKind {
   if (!isOneOf(EVIDENCE_KINDS, row.kind)) {
     throw new Error(`Unknown evidence kind "${row.kind}" on row ${row.id}.`);

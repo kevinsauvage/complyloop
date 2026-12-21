@@ -15,11 +15,6 @@ import { upsertFindings } from "./findings.ts";
 import { upsertRemediations } from "./remediations.ts";
 import { upsertRequirements } from "./requirements.ts";
 
-/**
- * Project-scoped runtime rows. Used by the assessment pipeline as the
- * reconcile baseline and by its scratch-row copies — never as an
- * interactive-write input (those load only the rows they touch).
- */
 export interface ProjectSlice {
   findings: Finding[];
   remediations: Remediation[];
@@ -27,7 +22,6 @@ export interface ProjectSlice {
   alerts: Alert[];
 }
 
-/** Rows an assessment apply writes after reconciling a scan against them. */
 export interface AssessmentApplyPayload {
   assessment: Assessment;
   findings: Finding[];
@@ -38,18 +32,10 @@ export interface AssessmentApplyPayload {
 }
 
 export interface ApplyAssessmentPayloadOptions {
-  /**
-   * Project rows loaded inside the apply transaction, under the project write
-   * lock, and reconciled against. Used only to skip unchanged writes: the
-   * slice is current by construction, so there is no stale-write guard.
-   */
+  /** Loaded under the project write lock, so it is current: used only to skip unchanged writes. */
   baseline: ProjectSlice;
 }
 
-/**
- * Filters findings / remediations / requirements / alerts to one project.
- * Remediations are kept when their finding is in the project-scoped finding set.
- */
 export function projectScopedSlice(
   input: {
     findings: ReadonlyArray<Finding>;
@@ -75,7 +61,6 @@ export function projectScopedSlice(
   };
 }
 
-/** True when two JSON values match, ignoring top-level `updatedAt`. */
 function equalIgnoringUpdatedAt(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (
@@ -101,12 +86,7 @@ function equalIgnoringUpdatedAt(a: unknown, b: unknown): boolean {
   return true;
 }
 
-/**
- * Drops rows whose content matches the reconcile baseline (ignoring
- * `updatedAt`), so re-applying an unchanged reconcile is a true no-op and does
- * not churn `updatedAt` stamps on every scan. Assessment-only: interactive
- * writes already write exactly the rows they changed.
- */
+/** Unchanged rows are skipped so a re-apply does not churn `updatedAt`. */
 function changedRowsSince<T extends { id: string }>(
   baseline: ReadonlyArray<T>,
   next: ReadonlyArray<T>,
@@ -120,11 +100,6 @@ function changedRowsSince<T extends { id: string }>(
   });
 }
 
-/**
- * Assessment apply: the rows were reconciled against `baseline` inside the
- * apply transaction (under the project write lock), so they are current by
- * construction. Unchanged rows are skipped, not rewritten.
- */
 export async function applyAssessmentPayload(
   tx: DrizzleDb,
   payload: AssessmentApplyPayload,

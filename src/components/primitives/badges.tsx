@@ -31,7 +31,6 @@ import { BadgeWithDescription } from "./badge-with-description";
 
 export { BadgeWithDescription };
 
-/** The single status badge renderer, fed from the unified `@/core/display/*` tables. */
 export function StatusBadge({
   description,
   label,
@@ -51,9 +50,7 @@ export function StatusBadge({
         variant={variant}
         className={cn(
           tone ? STATUS_TONE_BADGE[tone] : "",
-          // Outline + tone (Serious, Detected) must read as an outline, not a
-          // fill: the tone map's translucent background would otherwise make
-          // them identical to their filled counterparts.
+          // Without this, outline + tone would read as filled.
           variant === "outline" && tone ? "border-current bg-transparent" : "",
           muted && "text-muted-foreground",
         )}
@@ -107,7 +104,6 @@ export function RemediationStatusBadge({
   );
 }
 
-/** Finding lifecycle status (Open / Resolved / Dismissed) — the axis the tabs filter on. */
 export function FindingStatusBadge({ status }: { status: FindingStatus }) {
   const display = findingStatusDisplay(status);
   return (

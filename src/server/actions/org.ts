@@ -41,12 +41,10 @@ import { getWorkspace } from "../workspace/workspace";
 import { withOrgWrite } from "../workspace/workspace-write";
 import { refresh, requireSignedIn } from "./shared";
 
-/** Roles assignable via invite/change UI (owner transfer unsupported). Single source: ORG_ROLES. */
 const ASSIGNABLE_ORG_ROLES = ORG_ROLES.filter(
   (role): role is "admin" | "member" | "viewer" => role !== "owner",
 );
 
-/** Max projects per org export — bounds the export payload. */
 const MAX_EXPORT_PROJECTS = 50;
 
 const switchOrgInput = z.object({
@@ -92,9 +90,7 @@ export async function switchOrgAction(formData: FormData): Promise<void> {
   }
   await writeActiveOrgCookie(orgId);
   refresh();
-  // The org switcher renders on project pages too: send the viewer to the
-  // portfolio, since the project in the current URL may not be in the org they
-  // just switched to.
+  // The current URL's project may not be in the org just switched to.
   redirect("/projects");
 }
 
@@ -144,8 +140,7 @@ export async function inviteOrgMemberAction(
     );
     await assertOrgInviteRateLimit(userId);
 
-    // The invite binds to the account's GitHub id, so the login must resolve
-    // now: an unresolved invite could never be claimed.
+    // The invite binds to the GitHub id, so the login must resolve now or it can never be claimed.
     const login = githubLogin.trim().replace(/^@/, "");
     const inviterToken = await getGitHubAccessToken();
     if (!inviterToken) {
@@ -215,12 +210,7 @@ export async function removeOrgMemberAction(
   });
 }
 
-/**
- * Self-leave: any member may remove their own membership (no membershipId —
- * the target is always the caller, so there is nothing to forge). The active
- * org cookie self-heals via `resolveActiveOrgId`, and project pages resolve
- * their project from the URL, so nothing else needs clearing.
- */
+/** The target is always the caller, so there is no membership id to forge. */
 export async function leaveOrgMemberAction(
   _previous: ActionState,
   formData: FormData,
@@ -285,8 +275,7 @@ export async function exportOrgDataAction(
     await assertExportRateLimit(userId);
     const orgId = parseEntityId(orgIdRaw);
     const { organizations, projects, access } = await getWorkspace();
-    // A whole-org export fans out over every project's history: owner-only,
-    // and checked before the expensive load.
+    // Owner-only, checked before the expensive load.
     const membership = access.memberships.find(
       (candidate) => candidate.orgId === orgId && candidate.userId === userId,
     );
@@ -298,20 +287,14 @@ export async function exportOrgDataAction(
     }
     const orgProjects = projects.filter((project) => project.orgId === orgId);
     const projectIds = orgProjects.map((project) => project.id);
-    // Bound the fan-out: runtime loads are O(P) full history reads. Chunked
-    // concurrency keeps pool usage flat; the cap keeps huge orgs from timing
-    // out the action. Fallback is per-project export: every project has an
-    // Evidence → Export button hitting GET /evidence/export (see
-    // src/app/(app)/evidence/export/route.ts), so no data is unreachable.
+    // Runtime loads are full history reads per project; past the cap, each
+    // project's Evidence page export still reaches all data.
     if (projectIds.length > MAX_EXPORT_PROJECTS) {
       throw new PublicError(
-        `Organization has ${projectIds.length} projects; exports are limited to ${MAX_EXPORT_PROJECTS} projects. Export each project separately from its Evidence page (Export downloads /evidence/export for that project).`,
+        `Organization has ${projectIds.length} projects; exports are limited to ${MAX_EXPORT_PROJECTS} projects. Export each project separately from its Evidence page.`,
         "export_too_large",
       );
     }
-    // The export is the audit artifact, loaded via the workspace export
-    // loader: one query per entity type, with evidence and findings windowed
-    // per project and truncation flagged.
     const {
       history,
       evidenceTruncatedProjectIds,
@@ -322,7 +305,6 @@ export async function exportOrgDataAction(
         ...emptyWorkspaceSlice(),
         organizations,
         memberships: [...access.memberships],
-        // Already org-scoped: repo lists were loaded for these ids.
         projects: orgProjects,
         ...history,
       },

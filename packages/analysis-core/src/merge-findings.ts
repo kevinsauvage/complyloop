@@ -1,10 +1,3 @@
-/**
- * Merge stage (stage 3 of the analysis pipeline): combines AST + runtime raw
- * findings, drops superseded AST rows when runtime ran (scoped to the pages the
- * audit rendered via `RuntimeFileCoverage`), and dedupes
- * (`dedupeRuntimeFindings`). Pure — authority classes come from
- * `check-authority.ts`. See `packages/analysis-core/README.md`.
- */
 import {
   isCompositionSensitiveCheck,
   isPackageTwinSourceCheck,
@@ -18,31 +11,14 @@ import {
 import { normalizeSnippetKey } from "./runtime/dom-location.ts";
 import type { RawFinding } from "./types.ts";
 
-/**
- * Which source files the runtime audit actually rendered, so its authority can
- * be scoped instead of applied to the whole repo. Built by the app layer from
- * `RuntimeScanResult.scannedRoutes` + the checkout's route↔file map.
- */
 export interface RuntimeFileCoverage {
-  /** True when a rendered route was found for every discovered page file. */
   fullyCovered: boolean;
-  /** Page files the audit rendered (used when not `fullyCovered`). */
   coveredFiles: ReadonlySet<string>;
 }
 
 /**
- * When runtime owns composition-sensitive OR runtime-only rules, drop AST
- * findings for those check ids so requirement status is not driven by false
- * primitive hits and a defect seen on both source and rendered DOM yields one
- * finding, not two.
- *
- * The runtime audit only renders `project.runtimeRoutes` (default `["/"]`), so
- * the drop is scoped to what it covered:
- * - `coverage` omitted/`null` → coverage is unknown (e.g. a checkout with no
- *   discoverable Next.js page files). Keep AST findings: a false `passed` is
- *   worse than a duplicate finding.
- * - `fullyCovered` → every page was rendered; drop as before.
- * - otherwise → drop only findings whose source file the audit rendered.
+ * Unknown coverage keeps AST findings: a false `passed` is worse than a duplicate.
+ * Otherwise only findings in files the audit rendered are dropped.
  */
 export function filterAstFindingsForAuthority(
   astFindings: ReadonlyArray<RawFinding>,
@@ -90,8 +66,6 @@ function analyzerPriority(id: AnalyzerId): number {
 
 function effectiveAnalyzerId(finding: RawFinding): AnalyzerId {
   if (finding.analyzerId) return finding.analyzerId;
-  // Runtime-dedupe only sees runtime findings, which always name an analyzer;
-  // default to ast for hand-built fixtures.
   return "ast";
 }
 
@@ -99,9 +73,7 @@ function runtimeFindingLocationKey(finding: RawFinding): string | null {
   const location = finding.location;
   if (location.kind === "site") return null;
   if (location.kind === "dom") {
-    // Two distinct nodes can share a snippet (identical markup), so the node
-    // selector is part of node identity. Fall back to the snippet only when
-    // no usable selector is reported.
+    // Identical markup can share a snippet, so the selector is part of node identity.
     const selector =
       location.selector && location.selector !== "(unknown)"
         ? normalizeSnippetKey(location.selector)
@@ -148,12 +120,7 @@ function mergeContributors(
   return [...merged.values()];
 }
 
-/**
- * Collapses runtime findings that share a check id and dom node.
- * Priority: axe > html-validate > playwright-custom. `duplicate-id` can come from
- * axe (ARIA ids) and html-validate (any id) on different selectors, so it may repeat.
- * Site-level findings are never merged with dom findings.
- */
+/** Priority: axe > html-validate > playwright-custom; site-level findings never merge with DOM ones. */
 export function dedupeRuntimeFindings(
   findings: ReadonlyArray<RawFinding>,
 ): RawFinding[] {

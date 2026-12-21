@@ -1,9 +1,6 @@
 import type { CheckId } from "../check-registry.ts";
 
-/**
- * Maps axe-core rule ids to ComplyLoop check ids.
- * Unmapped axe rules are ignored (we only status controls we model).
- */
+/** Unmapped axe rules are ignored. */
 const AXE_TO_CHECK: Record<string, CheckId> = {
   "image-alt": "img-alt",
   "input-image-alt": "img-alt",
@@ -81,7 +78,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "nested-interactive": "nested-interactive",
   "target-size": "target-size",
 
-  // Structure / zoom / autocomplete (new modeled checks)
   list: "list-structure",
   listitem: "list-structure",
   "definition-list": "list-structure",
@@ -90,7 +86,6 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "meta-viewport-large": "meta-viewport",
   "autocomplete-valid": "autocomplete-valid",
 
-  // Promoted from already-detected axe rules (new modeled controls)
   "td-has-header": "table-headers",
   "th-has-data-cells": "table-headers",
   "td-headers-attr": "table-headers",
@@ -117,10 +112,7 @@ const AXE_TO_CHECK: Record<string, CheckId> = {
   "html-has-doctype": "doctype",
 };
 
-/**
- * axe rules we will never emit. Best-practice / deprecated, no catalog control,
- * or a weaker duplicate of a mapped rule. Listed so they do not vanish silently.
- */
+/** Rules never emitted; listed so they don't vanish silently. */
 export const REJECTED_AXE_RULES: ReadonlySet<string> = new Set([
   "aria-text",
   "aria-treeitem-name",

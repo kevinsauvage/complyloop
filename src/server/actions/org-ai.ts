@@ -40,11 +40,7 @@ const removeOrgAiConfigInput = z.object({
   orgId: requiredField("Select an organization."),
 });
 
-/**
- * Pre-flight authorization before provider I/O. The write path re-checks under
- * the org lock, so a revoked membership cannot slip through between the call
- * and the write.
- */
+/** Pre-flight before provider I/O; the write path re-checks under the org lock. */
 async function authorizeOrgAi(orgId: string): Promise<void> {
   const { userId } = await requireSignedIn("Sign in to manage AI settings.");
   const { access } = await getWorkspace();
@@ -53,7 +49,6 @@ async function authorizeOrgAi(orgId: string): Promise<void> {
   await assertAiOrgRateLimit(orgId);
 }
 
-/** Stored key for a model-only change; refuses when the envelope is unreadable. */
 function storedKey(row: OrgAiSettingsRow | undefined): string {
   if (!row) throw new PublicError("Enter your AI Gateway API key.");
   try {
@@ -66,10 +61,6 @@ function storedKey(row: OrgAiSettingsRow | undefined): string {
   }
 }
 
-/**
- * Saves a gateway key + model after a live test call. Omitting `apiKey` keeps
- * the stored key and changes only the model.
- */
 export async function saveOrgAiConfigAction(
   _previous: ActionState,
   formData: FormData,
@@ -97,8 +88,7 @@ export async function saveOrgAiConfigAction(
 
     const sealed = sealSecret(apiKey, input.orgId);
     await withOrgAiWrite(input.orgId, async ({ tx, actor }) => {
-      // A key rotated by another admin meanwhile must not be overwritten by
-      // the stored key this request validated.
+      // A key rotated by another admin meanwhile must not be overwritten.
       const latest = await findOrgAiSettings(tx, input.orgId);
       if (
         input.apiKey === undefined &&

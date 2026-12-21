@@ -8,7 +8,6 @@ import { projectPath } from "@/core/routes";
 import { stalledQueueAgeMs } from "../../assessments/_components/assessment-job-status";
 import { useLiveAssessmentJobs } from "../../assessments/_components/assessment-job-status-live";
 
-/** Polls so the dashboard refreshes itself when a run finishes. */
 export function DashboardAssessmentLine({
   projectId,
   initialJobs,
@@ -20,7 +19,6 @@ export function DashboardAssessmentLine({
   const active = jobs.find(
     (job) => job.status === "queued" || job.status === "running",
   );
-  // Jobs come newest first.
   const failed = !active && jobs[0]?.status === "failed";
   if (!active && !failed) return null;
   let text = "Last assessment failed";

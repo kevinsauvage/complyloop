@@ -4,10 +4,6 @@ import { useId } from "react";
 import { FormattedDateTime } from "@/components/primitives/formatted-datetime";
 import { cn } from "@/lib/utils";
 
-/**
- * Pass-rate sparkline for the snapshot panel. Rendered bare (no card) so it
- * reads as the second half of the snapshot rather than a nested surface.
- */
 export function AssessmentTrend({
   trend,
   className,
@@ -23,8 +19,6 @@ export function AssessmentTrend({
 
   const flat = trend.every((point) => point.passRate === last.passRate);
 
-  // Dynamic domain keeps small moves visible; flat lines get padding so the
-  // area still renders instead of collapsing to zero height.
   const rates = trend.map((point) => point.passRate);
   const lo = Math.max(0, Math.min(...rates) - 8);
   const hi = Math.min(100, Math.max(...rates) + 8);
@@ -72,7 +66,6 @@ export function AssessmentTrend({
         </span>
       </div>
       {flat ? (
-        // A flat line is an empty chart; say it in words instead.
         <div className="flex flex-1 flex-col justify-center gap-1">
           <p className="font-mono text-3xl font-semibold tabular-nums">
             {last.passRate}%

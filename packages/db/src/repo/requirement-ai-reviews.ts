@@ -24,7 +24,6 @@ export async function insertAiReview(
   await tx.insert(requirementAiReviews).values(toRow(review));
 }
 
-/** Rewrites one review by id (worker result, a person's decision, supersede). */
 export async function updateAiReview(
   tx: DrizzleDb,
   review: RequirementAiReview,
@@ -51,7 +50,6 @@ export async function getAiReviewById(
   return rows[0]?.payload;
 }
 
-/** Newest first, capped: the requirement page shows the latest and a short history. */
 export async function listAiReviewsForRequirement(
   tx: DrizzleDb,
   projectId: string,
@@ -72,7 +70,6 @@ export async function listAiReviewsForRequirement(
   return rows.map((row) => row.payload);
 }
 
-/** The most recent review of each given control, for the requirements list. */
 export async function latestAiReviewsByControl(
   tx: DrizzleDb,
   projectId: string,

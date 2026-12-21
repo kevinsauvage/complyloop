@@ -27,12 +27,10 @@ export function isPresentationRole(node: JsxTagNode): boolean {
   );
 }
 
-/** True when aria-hidden is statically true. Unknown expressions are not hidden. */
 function isAriaHidden(node: JsxTagNode): boolean {
   return booleanAttributeValue(getAttribute(node, "aria-hidden")) === true;
 }
 
-/** Shortcut for the common decorative-or-hidden guard used across naming checks. */
 export function isDecorativeOrHidden(node: JsxTagNode): boolean {
   return isAriaHidden(node) || isPresentationRole(node);
 }

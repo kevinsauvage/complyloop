@@ -56,7 +56,6 @@ export function buildDeveloperHandoff(
   control: Control,
   finding: Finding,
   remediation: Remediation,
-  /** When set, builds a file-based diff from the checkout; otherwise snippet fallback. */
   rootPath?: string,
 ): DeveloperHandoff {
   const title = `fix(a11y): ${control.code} — ${control.title}`;

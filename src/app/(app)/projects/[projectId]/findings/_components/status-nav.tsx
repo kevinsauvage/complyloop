@@ -11,7 +11,6 @@ const TABS: ReadonlyArray<{ tab: FindingsTab; label: string }> = [
   { tab: "dismissed", label: "Dismissed" },
 ];
 
-/** Finding lifecycle as a lateral rail (see `RailNav`). */
 export function FindingsStatusNav({
   projectId,
   listParams,

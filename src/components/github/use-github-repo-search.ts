@@ -105,11 +105,8 @@ export function useGitHubRepoSearch(options: {
     [],
   );
 
-  // Radix unmounts dialog content on close, so this refires per open —
-  // intentional: each open shows fresh repos. Effect-scoped controller keeps
-  // this StrictMode-safe: the simulated unmount aborts the first fetch and
-  // the remount retries instead of stranding `loading`. Deferred via timeout
-  // so the effect body itself doesn't synchronously set state.
+  // Refires per dialog open (Radix unmounts on close). The effect-scoped controller keeps StrictMode
+  // from stranding `loading`.
   useEffect(() => {
     if (!fetchOnMount) return;
     const controller = new AbortController();

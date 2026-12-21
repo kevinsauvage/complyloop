@@ -13,7 +13,6 @@ export async function insertAssessment(
   await tx.insert(assessments).values(assessmentToRow(assessment));
 }
 
-/** Full assessment history for many projects (org export only). */
 export async function listAssessmentsForProjects(
   drizzle: DrizzleDb,
   projectIds: readonly string[],
@@ -27,11 +26,7 @@ export async function listAssessmentsForProjects(
   return rows.map((row) => assessmentFromRow(row));
 }
 
-/**
- * Latest assessment only (newest-first, length 0 or 1). Webhook pushes append
- * assessment rows without bound; hot-path loads must not read the full
- * history when the app consumes only the latest (P2-3).
- */
+/** Webhook pushes append rows without bound: hot paths must not read the full history. */
 export async function listLatestAssessmentForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -45,11 +40,6 @@ export async function listLatestAssessmentForProject(
   return rows.map((row) => assessmentFromRow(row));
 }
 
-/**
- * Newest-first assessment history, capped for hot-path reads (trend
- * sparklines). Webhook pushes append rows without bound — callers that only
- * need the latest must use {@link listLatestAssessmentForProject}.
- */
 export async function listAssessmentHistoryForProject(
   drizzle: DrizzleDb,
   projectId: string,

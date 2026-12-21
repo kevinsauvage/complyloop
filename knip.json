@@ -13,20 +13,26 @@
   "workspaces": {
     ".": {
       "entry": [
-        "src/app/**/{page,layout,route,loading,error,global-error,not-found,template,default}.{ts,tsx}",
+        "src/app/**/{page,layout,route,loading,error,global-error,not-found,template,default}.{ts,tsx}!",
+        "src/{proxy,instrumentation,instrumentation-client}.ts!",
+        "scripts/*.{ts,mjs}!",
         "src/**/*.test.{ts,tsx}",
-        "scripts/*.ts",
         "e2e/**/*.spec.ts"
       ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts", "e2e/**/*.ts"]
+      "project": [
+        "src/**/*.{ts,tsx}!",
+        "!src/test-fixtures/**!",
+        "scripts/**/*.{ts,mjs}!",
+        "e2e/**/*.ts"
+      ]
     },
     "packages/analysis-core": {
       "entry": ["src/**/*.test.ts"],
-      "project": ["src/**/*.ts"]
+      "project": ["src/**/*.ts!"]
     },
     "packages/db": {
       "entry": ["src/**/*.test.ts", "src/test-fixtures/**/*.ts"],
-      "project": ["src/**/*.ts"]
+      "project": ["src/**/*.ts!"]
     }
   }
 }

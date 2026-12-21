@@ -7,10 +7,8 @@ import {
 import type { CustomViolation } from "./types.ts";
 
 /**
- * RGAA 5.7.2 and 5.7.5: a header declared as a column header (scope="col" or
- * role="columnheader") sits in a row of headers, a row header (scope="row" or
- * role="rowheader") sits in a row that also holds data cells. Tables with
- * merged cells are skipped: their layout cannot be judged this way.
+ * RGAA 5.7.2/5.7.5: column headers sit in a header row; row headers share a row with data.
+ * Tables with merged cells are skipped.
  */
 export async function tableHeaderOrientationViolation(
   page: Page,

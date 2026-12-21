@@ -80,10 +80,7 @@ export async function connectGitHubRepoAction(
       claimedInstallationId,
     });
 
-    // Permission check runs on the *user's* token, not the installation
-    // token: `repos.get` with an App installation token reports the App's
-    // permissions, which says nothing about what this human may do. Without
-    // this, a read-only collaborator could have the App open branches for them.
+    // The user's token, not the installation's: an installation token reports the App's permissions.
     const repo = await fetchRepo(userAccessToken, fullName);
     if (!repo.canPush) {
       throw new PublicError(
@@ -93,8 +90,7 @@ export async function connectGitHubRepoAction(
     }
     const accessToken = await createInstallationAccessToken(installationId);
 
-    // Validate (ephemeral clone) before taking the org write lock: the clone is
-    // the slow part and must not pin a pool connection + advisory lock.
+    // The clone is slow: run it before the org lock so it does not pin a connection and a lock.
     await assertGitHubRepoAssessable({ fullName, accessToken });
 
     await ensurePersonalOrgProvisioned(userId, githubLogin ?? "");
@@ -131,7 +127,6 @@ export async function connectGitHubRepoAction(
         private: repo.private,
         ownerUserId: userId,
         orgId,
-        accessToken,
         installationId,
       });
       return {

@@ -13,47 +13,25 @@ import type { DrizzleDb } from "../postgres.ts";
 import { alerts, assessments, findings, requirements } from "../schema.ts";
 import { listLatestAssessmentJobs } from "./assessment-jobs.ts";
 
-/**
- * One row per project for the org portfolio. Everything here is an aggregate:
- * the overview must cost one grouped query per metric, not a runtime load per
- * project (a project's history grows without bound).
- */
+/** One grouped query per metric, never a runtime load per project. */
 export interface PortfolioProjectRow {
   projectId: string;
-  /** Requirement verdicts, keyed by status (absent = 0). */
   requirements: Record<RequirementStatus, number>;
-  /** Open findings whose `kind` blocks the requirement (`violation`). */
   openViolations: number;
   unreadAlerts: number;
-  /** Newest completed assessment; null = never assessed. */
   lastCompletedAt: string | null;
-  /** Newest job for the project (any status), for the pipeline column. */
   latestJobStatus: string | null;
   latestJobAt: string | null;
 }
 
-/**
- * `timestamptz` in string mode comes back as the server's own text form
- * (`2026-01-01 01:00:00+01`), not ISO. The portfolio hands these to the UI and
- * sorts them as strings, so normalise to ISO-8601 UTC — the app's timestamp
- * form — instead of leaking the database timezone.
- */
+/** String-mode `timestamptz` comes back in the server's own form, not ISO: normalise. */
 function isoOrNull(value: string | null): string | null {
   if (!value) return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-/**
- * Portfolio rows for a set of projects, in one pass of grouped queries.
- * Projects with no rows yet still get a row (zeros / nulls) so the caller can
- * render "never assessed" instead of dropping the project from the list.
- *
- * `scopes` holds each project's preset control ids: requirement and violation
- * counts only cover those controls, like every other view of the project.
- * Rows from controls a preset change left behind are not counted. A project
- * without an entry counts the whole catalog.
- */
+/** Projects with no rows still get a row. Counts cover only each project's preset controls. */
 export async function listPortfolioForProjects(
   drizzle: DrizzleDb,
   projectIds: readonly string[],
@@ -105,10 +83,7 @@ export async function listPortfolioForProjects(
       .from(alerts)
       .where(and(inArray(alerts.projectId, ids), eq(alerts.read, false)))
       .groupBy(alerts.projectId),
-    // Newest completed run per project. `max()` would hand back the driver's
-    // own timestamp text; selecting the typed column keeps the ISO string the
-    // rest of the app reads. `NULLS LAST` matters: Postgres sorts DESC with
-    // nulls first, and an in-flight assessment has `completed_at` null.
+    // `max()` returns driver text; `NULLS LAST` because an in-flight run has `completed_at` null.
     drizzle
       .selectDistinctOn([assessments.projectId], {
         projectId: assessments.projectId,
@@ -122,7 +97,6 @@ export async function listPortfolioForProjects(
         sql`${assessments.startedAt} DESC NULLS LAST`,
         desc(assessments.id),
       ),
-    // Newest job per project without a per-project round trip.
     listLatestAssessmentJobs(drizzle, ids),
   ]);
 

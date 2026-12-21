@@ -7,7 +7,6 @@ import {
   isWebhookConfigured,
   verifyGitHubSignature,
 } from "@/server/github/webhook";
-import { claimWebhookDelivery } from "@/server/github/webhook-deliveries";
 import { reportError } from "@/server/observability";
 
 const githubWebhookHeadersSchema = z.object({
@@ -20,11 +19,6 @@ const githubWebhookHeadersSchema = z.object({
 
 const githubWebhookPayloadSchema = z.record(z.string(), z.unknown());
 
-/**
- * Hard cap on webhook bodies. The `content-length` fast path below is
- * advisory (absent under chunked transfer encoding), so the stream is also
- * read with a hard byte counter.
- */
 const MAX_WEBHOOK_BODY_BYTES = 5 * 1024 * 1024;
 
 function payloadTooLarge(): Response {
@@ -34,12 +28,7 @@ function payloadTooLarge(): Response {
   );
 }
 
-/**
- * Reads the body with a hard byte cap, aborting mid-stream once the cap is
- * exceeded. `request.text()` buffers the entire stream first, so a chunked
- * request (no `content-length`) could be read into memory unbounded before
- * signature verification. Returns null when oversized.
- */
+/** `request.text()` would buffer a chunked body unbounded before signature verification. */
 async function readBoundedBody(request: Request): Promise<string | null> {
   const body = request.body;
   if (!body) return "";
@@ -102,31 +91,11 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  let firstDelivery: boolean;
-  try {
-    firstDelivery = await claimWebhookDelivery(deliveryId);
-  } catch (error) {
-    // Delivery-claim write failed (DB down): GitHub retries on 503.
-    reportError(error, {
-      code: "github_webhook_claim_failed",
-      deliveryId,
-      eventName,
-    });
-    return Response.json(
-      {
-        error:
-          "Could not record the webhook delivery. GitHub may retry this delivery.",
-        deliveryId,
-      },
-      { status: 503 },
-    );
-  }
   let result: Awaited<ReturnType<typeof handleGitHubWebhookEvent>>;
   try {
     result = await handleGitHubWebhookEvent(eventName, payload, deliveryId);
   } catch (error) {
-    // GitHub retries on 503 — but without this log the queueing failure is
-    // invisible in Sentry and easy to miss in function logs.
+    // GitHub does not redeliver a failed delivery on its own; this log is the only trace.
     reportError(error, {
       code: "github_webhook_queue_failed",
       deliveryId,
@@ -135,24 +104,18 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(
       {
         error:
-          "Could not queue the webhook assessment. GitHub may retry this delivery.",
+          "Could not queue the webhook assessment. Redeliver it from the GitHub App settings.",
         deliveryId,
       },
       { status: 503 },
     );
   }
-  // Every handled delivery schedules a drain in `after()`: dev/e2e drains
-  // the queue inline, production kicks the GitHub Actions executor so pushes
-  // start scanning immediately. Each invocation claims one job
-  // (serial-per-project); the executor's 15-minute schedule is the backstop
-  // for failed dispatches, killed tasks, and expired leases. Manual runs
-  // share this queued path — the dashboard action enqueues and drains the
-  // same way.
+  // Each handled delivery schedules a drain; the executor's 15-minute schedule is the backstop.
   if (result.handled) {
     after(() => scheduleAssessmentDrain());
   }
   return Response.json(
-    { ...result, duplicate: !firstDelivery, deliveryId },
+    { ...result, deliveryId },
     { status: result.handled ? 200 : 202 },
   );
 }

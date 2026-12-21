@@ -81,7 +81,6 @@ function originOf(url: string | undefined): string | undefined {
   }
 }
 
-/** Route pathname of a runtime URL (query/hash dropped — preview tokens). */
 function pathnameOfUrl(url: string): string | null {
   try {
     const pathname = new URL(url).pathname.replace(/\/+$/, "");
@@ -91,11 +90,7 @@ function pathnameOfUrl(url: string): string | null {
   }
 }
 
-/**
- * Output of the scan phase: read from the checkout, nothing persisted. The
- * worker scans once and reconciles inside the apply transaction, on rows
- * reloaded there, so a slow scan cannot reconcile stale rows.
- */
+/** Nothing persisted: the worker reconciles inside the apply transaction on reloaded rows. */
 export interface AssessmentScanResult {
   assessmentId: string;
   startedAt: string;
@@ -104,7 +99,6 @@ export interface AssessmentScanResult {
   changeContext: string | undefined;
   previousGitHead: string | undefined;
   sourcesUnchanged: boolean;
-  /** `null` = full-tree scan. */
   scopedFileSet: Set<string> | null;
   rawFindings: RawFinding[];
   filesScanned: number;
@@ -131,10 +125,7 @@ export interface AssessmentScanResult {
   stageMs: Record<string, number>;
 }
 
-/**
- * Stage timer. Emits a start marker so a killed process still names the stage
- * it died in; the progress hook is best-effort and never fails the run.
- */
+/** A start marker names the stage a killed process died in. */
 export function createStageTimer(
   stageMs: Record<string, number>,
   onStage: RunAssessmentOptions["onStage"],
@@ -161,10 +152,6 @@ export function createStageTimer(
   };
 }
 
-/**
- * Scan phase: checkout → raw findings + source state. Reads `input`, mutates
- * nothing, writes no evidence.
- */
 export async function scanAssessment(
   input: AssessmentPipelineInput,
   options: RunAssessmentOptions,
@@ -230,14 +217,12 @@ export async function scanAssessment(
   const changedJsx = changes
     .map((change) => change.filePath)
     .filter((filePath) => /\.(tsx|jsx)$/i.test(filePath));
-  // A deleted file is never scanned, so its findings only clear through the
-  // invalidation set.
+  // A deleted file is never scanned: its findings clear only through the invalidation set.
   const deletedJsx = deletedFiles.filter((filePath) =>
     /\.(tsx|jsx)$/i.test(filePath),
   );
   const hasDeletion = deletedFiles.length > 0;
-  // Cross-file checks and deletions invalidate per-file assumptions, as does an
-  // incomparable range: all force a full-tree scan.
+  // Cross-file checks, deletions and an incomparable range all force a full-tree scan.
   const hasCrossFileChecks = scoped.some(
     (control) =>
       control.checkId !== null && requiresFullTreeScan(control.checkId),
@@ -252,8 +237,7 @@ export async function scanAssessment(
 
   const { astFindings, filesScanned, scanMode } = await timed("ast", () => {
     if (sourcesUnchanged) {
-      // `filesScanned` keeps the previous count (not 0): standard-authority
-      // derivation requires a real scan behind reused findings.
+      // Keep the previous count, not 0: standard authority needs a real scan behind reused findings.
       return {
         astFindings: [] as RawFinding[],
         filesScanned: previous?.filesScanned ?? 0,
@@ -281,8 +265,7 @@ export async function scanAssessment(
       ? new Set([...changedJsx, ...deletedJsx])
       : null;
 
-  // Live checks hit the configured URL only; a deployment just says which
-  // commit that URL now serves.
+  // Live checks hit the configured URL; a deployment only says which commit it serves.
   const deployedSha = options.deployedSha ?? project.lastDeployment?.sha;
   const runtimeBaseUrl = project.runtimeBaseUrl;
   const runtimeConfigured = Boolean(runtimeBaseUrl?.trim());
@@ -332,8 +315,7 @@ export async function scanAssessment(
     });
   }
 
-  // Untied (static URL, or a SHA mismatch) is advisory: a regression that is
-  // not deployed yet must not hide behind the previous deploy's DOM.
+  // Untied runs are advisory: an undeployed regression must not hide behind the previous deploy's DOM.
   const runtimeTied =
     runtimeRan &&
     head !== undefined &&
@@ -347,8 +329,7 @@ export async function scanAssessment(
     deployedSha,
   );
 
-  // `null` (no route↔file map, or a partial run) keeps AST findings: a false
-  // `passed` is worse than a duplicate finding.
+  // `null` keeps AST findings: a false `passed` is worse than a duplicate.
   const runtimeCoverage =
     runtimeTied && runtimeComplete
       ? buildRuntimeCoverage(rootPath, runtimeResult.scannedRoutes ?? [])

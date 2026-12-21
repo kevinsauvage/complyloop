@@ -18,11 +18,7 @@ import type { GitHubRepoSummary } from "./github-types";
 
 export type { GitHubRepoSummary } from "./github-types";
 
-/**
- * Token for clone / PR / Checks against a connected GitHub project.
- * Always a GitHub App installation token — short-lived, scoped to the repos
- * where the App is installed, independent of any dashboard session.
- */
+/** Always an installation token: short-lived and scoped to the App's repos. */
 export async function resolveProjectGitHubToken(
   project: Project,
 ): Promise<string | null> {
@@ -35,8 +31,6 @@ export async function resolveProjectGitHubToken(
     return createInstallationAccessToken(installationId);
   }
 
-  // E2E harness has no GitHub App installation: return the seeded stub
-  // token so fixture checkouts and PR flows can resolve a token offline.
   if (isE2EHarnessEnabled()) {
     return process.env.E2E_GITHUB_TOKEN ?? "ghx_e2e_mock_check";
   }
@@ -61,7 +55,6 @@ export async function fetchGitHubRepo(
   }
 }
 
-/** Branch names for the settings picker; empty when GitHub is unreachable. */
 export async function listBranchNames(project: Project): Promise<string[]> {
   try {
     const token = await resolveProjectGitHubToken(project);
@@ -79,11 +72,7 @@ export async function listBranchNames(project: Project): Promise<string[]> {
   }
 }
 
-/**
- * Fails with a user-facing message unless `branch` exists in the repository.
- * Used when a project is pointed at a tracked branch: a typo would otherwise
- * make every webhook for the project silently ignored.
- */
+/** A typo would make every webhook for the project silently ignored. */
 export async function assertBranchExists(
   accessToken: string,
   fullName: string,

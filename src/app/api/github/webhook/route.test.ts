@@ -5,7 +5,6 @@ import { POST } from "./route";
 const isWebhookConfigured = vi.hoisted(() => vi.fn());
 const verifyGitHubSignature = vi.hoisted(() => vi.fn());
 const handleGitHubWebhookEvent = vi.hoisted(() => vi.fn());
-const claimWebhookDelivery = vi.hoisted(() => vi.fn());
 const afterFn = vi.hoisted(() => vi.fn());
 
 vi.mock("next/server", () => ({
@@ -21,10 +20,6 @@ vi.mock("@/server/github/webhook", () => ({
   verifyGitHubSignature: (...args: unknown[]) => verifyGitHubSignature(...args),
   handleGitHubWebhookEvent: (...args: unknown[]) =>
     handleGitHubWebhookEvent(...args),
-}));
-
-vi.mock("@/server/github/webhook-deliveries", () => ({
-  claimWebhookDelivery: (...args: unknown[]) => claimWebhookDelivery(...args),
 }));
 
 vi.mock("@/server/observability", () => ({
@@ -49,11 +44,9 @@ beforeEach(() => {
   isWebhookConfigured.mockReset();
   verifyGitHubSignature.mockReset();
   handleGitHubWebhookEvent.mockReset();
-  claimWebhookDelivery.mockReset();
   afterFn.mockReset();
   isWebhookConfigured.mockReturnValue(true);
   verifyGitHubSignature.mockResolvedValue(true);
-  claimWebhookDelivery.mockResolvedValue(true);
   handleGitHubWebhookEvent.mockResolvedValue({
     handled: true,
     message: "ok",
@@ -68,26 +61,22 @@ describe("POST /api/github/webhook", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: expect.stringMatching(/not configured/i),
     });
-    expect(claimWebhookDelivery).not.toHaveBeenCalled();
   });
 
-  it("rejects invalid signatures before claiming a delivery", async () => {
+  it("rejects invalid signatures before handling the event", async () => {
     verifyGitHubSignature.mockResolvedValue(false);
     const response = await POST(
       webhookRequest("{}", { "x-github-delivery": "del-1" }),
     );
     expect(response.status).toBe(401);
-    expect(claimWebhookDelivery).not.toHaveBeenCalled();
   });
 
   it("requires x-github-delivery", async () => {
     const response = await POST(webhookRequest("{}"));
     expect(response.status).toBe(400);
-    expect(claimWebhookDelivery).not.toHaveBeenCalled();
   });
 
-  it("replays duplicate deliveries through idempotent queueing", async () => {
-    claimWebhookDelivery.mockResolvedValue(false);
+  it("handles a redelivered id again; job idempotency keys stop duplicate jobs", async () => {
     const response = await POST(
       webhookRequest('{"zen":"ok"}', {
         "x-github-delivery": "del-dup",
@@ -96,7 +85,6 @@ describe("POST /api/github/webhook", () => {
     );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      duplicate: true,
       deliveryId: "del-dup",
     });
     expect(handleGitHubWebhookEvent).toHaveBeenCalledWith(
@@ -106,7 +94,7 @@ describe("POST /api/github/webhook", () => {
     );
   });
 
-  it("handles a valid event after claiming the delivery", async () => {
+  it("handles a valid event", async () => {
     const response = await POST(
       webhookRequest('{"ref":"refs/heads/main"}', {
         "x-github-delivery": "del-ok",
@@ -114,7 +102,6 @@ describe("POST /api/github/webhook", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(claimWebhookDelivery).toHaveBeenCalledWith("del-ok");
     expect(handleGitHubWebhookEvent).toHaveBeenCalledWith(
       "push",
       { ref: "refs/heads/main" },
@@ -141,7 +128,7 @@ describe("POST /api/github/webhook", () => {
     expect(response.status).toBe(202);
   });
 
-  it("rejects malformed bodies before recording a delivery", async () => {
+  it("rejects malformed bodies without handling them", async () => {
     const first = await POST(
       webhookRequest("{not-json", {
         "x-github-delivery": "del-bad-json",
@@ -149,10 +136,8 @@ describe("POST /api/github/webhook", () => {
       }),
     );
     expect(first.status).toBe(400);
-    expect(claimWebhookDelivery).not.toHaveBeenCalled();
     expect(handleGitHubWebhookEvent).not.toHaveBeenCalled();
 
-    // A valid redelivery can still queue work because the malformed body was not claimed.
     const retry = await POST(
       webhookRequest('{"ref":"refs/heads/main"}', {
         "x-github-delivery": "del-bad-json",
@@ -177,14 +162,12 @@ describe("POST /api/github/webhook", () => {
       }),
     );
     expect(response.status).toBe(503);
-    expect(claimWebhookDelivery).toHaveBeenCalledWith("del-throw");
     expect(reportError).toHaveBeenCalledWith(expect.any(Error), {
       code: "github_webhook_queue_failed",
       deliveryId: "del-throw",
       eventName: "push",
     });
 
-    claimWebhookDelivery.mockResolvedValue(false);
     handleGitHubWebhookEvent.mockResolvedValue({
       handled: true,
       message: "queued",
@@ -196,28 +179,7 @@ describe("POST /api/github/webhook", () => {
       }),
     );
     expect(retry.status).toBe(200);
-    await expect(retry.json()).resolves.toMatchObject({ duplicate: true });
-  });
-
-  it("returns a retryable response when claiming the delivery throws", async () => {
-    const { reportError } = await import("@/server/observability");
-    claimWebhookDelivery.mockRejectedValueOnce(new Error("db down"));
-    const response = await POST(
-      webhookRequest('{"ref":"refs/heads/main"}', {
-        "x-github-delivery": "del-claim-throw",
-        "x-github-event": "push",
-      }),
-    );
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
-      deliveryId: "del-claim-throw",
-    });
-    expect(handleGitHubWebhookEvent).not.toHaveBeenCalled();
-    expect(reportError).toHaveBeenCalledWith(expect.any(Error), {
-      code: "github_webhook_claim_failed",
-      deliveryId: "del-claim-throw",
-      eventName: "push",
-    });
+    expect(handleGitHubWebhookEvent).toHaveBeenCalledTimes(2);
   });
 
   it("rejects oversized bodies without a content-length header", async () => {
@@ -247,7 +209,6 @@ describe("POST /api/github/webhook", () => {
       error: expect.stringMatching(/size limit/i),
     });
     expect(verifyGitHubSignature).not.toHaveBeenCalled();
-    expect(claimWebhookDelivery).not.toHaveBeenCalled();
     expect(handleGitHubWebhookEvent).not.toHaveBeenCalled();
   });
 });

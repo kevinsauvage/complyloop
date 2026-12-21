@@ -40,11 +40,7 @@ import {
   remediationEvidenceSummary,
 } from "./remediation-evidence";
 
-/**
- * Worker-side re-audit for runtime findings. It must not run in the server
- * action: that traced `playwright-core` (~80 MB) into the Vercel function.
- * Source findings verify through PR merge + re-assessment instead.
- */
+/** Not in the server action: it traced `playwright-core` (~80 MB) into the Vercel function. */
 
 const STILL_FAILING_VERIFY_MESSAGE =
   "Still failing — the finding is still detected at this location.";
@@ -62,11 +58,7 @@ class SiteVerifyTimeoutError extends Error {
   }
 }
 
-/**
- * Only the finding's own pages: the verdict reads one instance. Finding pages
- * are absolute snapshot URLs, fixtures join against the base. On timeout the
- * caller fails closed instead of hanging the job.
- */
+/** Only the finding's own pages. On timeout the caller fails closed. */
 async function scanSiteFindingForVerify(input: {
   runtimeBaseUrl?: string;
   runtimeRoutes?: string[];
@@ -111,7 +103,6 @@ interface VerifyVerdict {
   conclusive: boolean;
   engine: "runtime" | "site";
   note: string;
-  /** Shown on the finding page: retry, fix the preview, or fix the code. */
   stillFailingMessage?: string;
   audit: CheckAuditInput;
 }
@@ -134,8 +125,7 @@ async function computeVerifyVerdict(
           location,
         },
         undefined,
-        // Same conditions as the assessment that detected it: without them a
-        // dark-mode-only defect re-audits clean on the default theme.
+        // Same conditions as detection, or a dark-mode-only defect re-audits clean.
         { browserConditions: DEFAULT_THEME_CONDITIONS },
       );
       return {
@@ -194,15 +184,7 @@ async function computeVerifyVerdict(
     }
   }
 }
-/**
- * Runs a `verify_remediation` job: load → re-audit → apply, as the project's
- * system actor (no viewer session). A "still failing" verdict is a recorded
- * outcome, not a job failure — the job only fails when the re-audit itself
- * throws (retried by the queue like any other job).
- *
- * Writes are targeted: only the finding, remediation, requirement row(s) and
- * evidence this verdict changes, all read inside the project lock.
- */
+/** "Still failing" is a recorded outcome, not a job failure. Writes are targeted and read under the lock. */
 export async function runRemediationVerifyJob(
   findingId: string,
 ): Promise<void> {
@@ -228,9 +210,7 @@ export async function runRemediationVerifyJob(
       // verify (dismissed / removed).
       return;
     }
-    // Re-validate inside the lock: the finding may have moved between the
-    // read and the apply. Dismissed findings are never verifiable; resolved
-    // ones are (identical proof), but never against a drifted location.
+    // Re-validate under the lock: dismissed findings are never verifiable, nor a drifted location.
     if (
       (live.status !== "open" && live.status !== "resolved") ||
       !sameInstance(finding, live)
@@ -242,17 +222,13 @@ export async function runRemediationVerifyJob(
       return;
     }
 
-    // Re-read the project inside the lock: `controlsInScope` filters on the
-    // project's current preset, so a preset change during the re-audit would
-    // otherwise make the requirement refresh a silent no-op.
+    // Re-read under the lock: a preset change during the re-audit would make the refresh a silent no-op.
     const liveProject =
       (await getProjectById(tx, finding.projectId)) ?? project;
 
     if (verdict.present) {
       if (!verdict.conclusive) {
-        // Could not observe the page (timeout, preview down, zero pages):
-        // record the failed attempt without re-opening the finding or
-        // deriving a compliance status from an unobserved run.
+        // An unobserved page records the attempt without re-opening the finding or deriving a status.
         await recordInconclusiveVerify(tx, live, verdict.stillFailingMessage);
         return;
       }
@@ -265,13 +241,7 @@ export async function runRemediationVerifyJob(
 
 type ProjectTxDb = Parameters<typeof upsertFindings>[0];
 
-/**
- * A resolved finding proven live again must not stay closed: re-open it so
- * the loop reflects reality, and record the failed verification as evidence
- * (history alone would not survive the evidence-derived timeline). The
- * specific reason (timeout vs preview-down vs still-present) rides on the
- * evidence `note` so the finding page can explain the failure.
- */
+/** A resolved finding proven live again is re-opened; the reason rides on the evidence `note`. */
 async function applyStillFailing(
   tx: ProjectTxDb,
   project: Project,
@@ -294,9 +264,7 @@ async function applyStillFailing(
     findingId: finding.id,
     detail: remediationEvidenceDetail({ note }),
   });
-  // The control must reflect the re-opened finding: a proven regression that
-  // leaves the requirement at `passed` is the compliance claim this loop
-  // exists to prevent.
+  // A proven regression left at `passed` is the claim this loop exists to prevent.
   const refreshed = await refreshRequirementsForControls(
     tx,
     project,
@@ -312,7 +280,6 @@ async function applyStillFailing(
   await insertEvidenceRecords(tx, refreshed.evidence);
 }
 
-/** An unobserved run: record the attempt, change no finding or status. */
 async function recordInconclusiveVerify(
   tx: ProjectTxDb,
   finding: Finding,
@@ -362,9 +329,7 @@ async function applyVerified(
     }),
   });
 
-  // Re-derive the control from the rows that now exist: the resolved finding
-  // is excluded, the control's other open findings still count, and a sticky
-  // human decision keeps holding.
+  // The resolved finding is excluded; other open findings and a sticky decision still hold.
   const refreshed = await refreshRequirementsForControls(
     tx,
     project,

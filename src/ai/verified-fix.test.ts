@@ -7,11 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Finding } from "@complyloop/analysis-core/contract/entities";
 import type { RawFinding } from "@complyloop/analysis-core/types";
 
-import {
-  applyFileEdits,
-  complyLoopGate,
-  generatePatchCandidate,
-} from "./verified-fix";
+import { applyFileEdits } from "./patch-apply";
+import { complyLoopGate } from "./patch-gate";
+import { generatePatchCandidate } from "./verified-fix";
 
 const tempDirs: string[] = [];
 

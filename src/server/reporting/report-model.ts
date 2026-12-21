@@ -47,15 +47,11 @@ export interface ReportInput {
   framework: Framework;
   controls: Control[];
   requirements: Requirement[];
-  /** Open findings, most severe first; capped like list pages. */
   findings: Finding[];
-  /** Exact per-status finding counts in scope (`findings` may be capped). */
   findingCounts: Record<FindingStatus, number>;
   remediations: Remediation[];
   evidence: EvidenceRecord[];
-  /** Total evidence rows in the table (may exceed `evidence` when capped). */
   evidenceTotal: number;
-  /** True when the loader capped `evidence` to the newest window. */
   evidenceTruncated: boolean;
   exportedAt: string;
 }
@@ -71,7 +67,6 @@ export interface ReportHeaderModel {
   exportedAt: string;
 }
 
-/** Shared "kind — ref" label so HTML and markdown render the same source. */
 export function projectSourceLabel(
   header: Pick<ReportHeaderModel, "sourceKind" | "sourceRef">,
 ): string {
@@ -81,7 +76,6 @@ export function projectSourceLabel(
 export interface EngineeringFindingCard {
   code: string;
   locationRef: string;
-  /** Fenced-code language inferred from the location (tsx, ts, html, …). */
   language: string;
   requirementLine?: string;
   severity: string;
@@ -102,7 +96,6 @@ export interface EngineeringFindingCard {
 export interface EngineeringReportModel {
   header: ReportHeaderModel;
   findings: EngineeringFindingCard[];
-  /** Exact open count; `findings` lists fewer when the load was capped. */
   openFindingsTotal: number;
 }
 
@@ -172,7 +165,6 @@ function indexBy<T, K extends string>(
   return new Map(items.map((item) => [key(item), item]));
 }
 
-/** Fenced-code hint for a finding snippet, from its file extension or DOM kind. */
 function languageForLocation(location: FindingLocation): string {
   if (location.kind === "dom") return "html";
   if (location.kind !== "source") return "";

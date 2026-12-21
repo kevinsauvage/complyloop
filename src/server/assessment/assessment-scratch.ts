@@ -14,12 +14,6 @@ import {
   upsertRequirementsById,
 } from "./assessment-status";
 
-/**
- * Narrow pipeline input — the assessment needs project-scoped rows only, never
- * the full tenancy `WorkspaceSlice` (orgs, memberships, evidence window,
- * alerts). Use {@link toPipelineInput} to narrow a loaded slice at the single
- * call site.
- */
 export interface AssessmentPipelineInput {
   project: Project;
   findings: ReadonlyArray<Finding>;
@@ -28,7 +22,6 @@ export interface AssessmentPipelineInput {
   assessments: ReadonlyArray<Assessment>;
 }
 
-/** Narrow a loaded `WorkspaceSlice` to the pipeline input (single site). */
 export function toPipelineInput(
   db: WorkspaceSlice,
   projectId: string,
@@ -44,7 +37,6 @@ export function toPipelineInput(
   };
 }
 
-/** Assessment-owned scratch rows: clone project rows, drop expired temporary exceptions, seed run evidence. */
 export function createAssessmentScratch(
   input: AssessmentPipelineInput,
 ): ProjectRows {

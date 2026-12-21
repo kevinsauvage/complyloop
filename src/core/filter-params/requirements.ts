@@ -29,15 +29,6 @@ export function requirementsStatusHref(
   return href(projectPath(projectId, "requirements"), { status });
 }
 
-export function parsePresetIdParam(
-  raw: string | string[] | undefined,
-  isValidPresetId: (id: string) => boolean,
-): string | undefined {
-  const value = firstParam(raw);
-  if (!value) return undefined;
-  return isValidPresetId(value) ? value : undefined;
-}
-
 export function requirementsPageHref(options: {
   projectId: string;
   presetId?: string;

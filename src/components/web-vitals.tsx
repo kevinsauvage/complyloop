@@ -17,7 +17,7 @@ import { clientSentry } from "@/sentry/client";
 
 type Metric = Parameters<Parameters<typeof useReportWebVitals>[0]>[0];
 
-/** Stable reference — the hook re-reports whenever this identity changes. */
+/** Stable reference: the hook re-reports whenever this identity changes. */
 function reportWebVital(metric: Metric): void {
   if (metric.rating === "good") return;
   void clientSentry().then((Sentry) => {
@@ -33,7 +33,6 @@ function reportWebVital(metric: Metric): void {
       measurements: {
         [metric.name.toLowerCase()]: {
           value: metric.value,
-          // CLS is unitless; the rest are durations.
           unit: metric.name === "CLS" ? "none" : "millisecond",
         },
       },

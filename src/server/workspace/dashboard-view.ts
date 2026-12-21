@@ -1,4 +1,3 @@
-/** Dashboard view loader — data-shaping for the dashboard tab (no JSX here). */
 import "server-only";
 
 import type {
@@ -39,7 +38,6 @@ export interface DashboardView {
   latestAssessment: Assessment | undefined;
   counts: Record<(typeof REQUIREMENT_STATUSES)[number], number>;
   openFindings: Finding[];
-  /** Exact open total from an index-only count (loaded rows are capped). */
   openCount: number;
   unreadAlerts: Alert[];
   regressions: EvidenceRecord[];
@@ -60,16 +58,9 @@ export interface DashboardView {
     href: AppHref;
   } | null;
   showFirstRun: boolean;
-  /** Pass-rate history for the trend sparkline (oldest → newest, max 10). */
   trend: Array<{ at: string; passRate: number }>;
 }
 
-/**
- * Everything the dashboard renders: scoped runtime rows, status counts,
- * severity-ordered findings, alert/regression/evidence windows, and the
- * derived quick-stats + next-action cards. The run-assessment CTA and
- * coverage chip stay in the page (render decisions on `caps`).
- */
 export async function loadDashboardView(
   projectId: string,
 ): Promise<DashboardView> {
@@ -79,27 +70,21 @@ export async function loadDashboardView(
   const [runtime, attention, unreadAlerts, history] = await Promise.all([
     getProjectRuntime(project.id, {
       findingStatuses: ["open"],
-      // The activity card renders the six most severe; the header count comes
-      // from SQL, so loading the rest of the open set buys nothing.
+      // The header count comes from SQL, so loading the rest buys nothing.
       findingsLimit: 6,
       includeRemediations: false,
-      // Unread alerts are loaded directly; read rows are never rendered.
       includeAlerts: false,
     }),
-    // Also feeds the shell's nav badges — one cached count for both, since the
-    // loaded finding rows are capped and the displayed total must stay exact.
+    // Loaded rows are capped; the displayed total must stay exact.
     navAttentionForProject(project),
     listUnreadAlertsForProject(drizzle, project.id),
-    // Bounded history window, oldest → newest (max 10). runtime.assessments
-    // holds the latest assessment only, so the trend reads its own capped
-    // history — deriving it from the runtime slice could never reach 2 points.
+    // `runtime.assessments` holds the latest only, so the trend reads its own history.
     listAssessmentHistoryForProject(drizzle, project.id, 10),
   ]);
   const openCount = attention.openFindings;
   const latestAssessment = latestAssessmentFor(runtime.assessments, project.id);
   const requirements = requirementsInScope(runtime.requirements, project);
   const projectFindings = findingsInScope(runtime.findings, project);
-  // Severity-first display order (same order as the findings list).
   const openFindings = [...projectFindings].sort(compareFindingsBySeverity);
   const oldestFirstAlerts = [...unreadAlerts].reverse();
   const regressions = activeRegressions(
@@ -148,9 +133,6 @@ export async function loadDashboardView(
           ? ("signal" as const)
           : ("review" as const);
 
-  // Pass rate leads: it is the one number that answers "how compliant are
-  // we?". Unread alerts were dropped — the alerts card below owns them, and
-  // a permanent "0" in the strip read as noise.
   const quickStats: DashboardView["quickStats"] = latestAssessment
     ? [
         {
@@ -188,8 +170,6 @@ export async function loadDashboardView(
       ]
     : [];
 
-  // Single next action, most urgent first: alerts → failed
-  // requirements → open findings → preview-URL coverage gap.
   const nextAction: DashboardView["nextAction"] =
     oldestFirstAlerts.length > 0
       ? {

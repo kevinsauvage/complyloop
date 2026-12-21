@@ -82,12 +82,6 @@ function QuickStatItem({ stat }: { stat: DashboardQuickStat }) {
   return <div className={cn(className, "cursor-default")}>{inner}</div>;
 }
 
-/**
- * Compact project header: identity on the left, actions on the right, key
- * metrics on a single hairline-separated strip. Reading order is
- * what → where → how bad → what to do, so no region needs to out-shout the
- * others to be found.
- */
 export function DashboardOverview({
   title,
   description,
@@ -144,8 +138,6 @@ export function DashboardOverview({
           {stats.map((stat, index) => (
             <li
               key={stat.label}
-              // Two columns on phones, four from sm: vertical rules only on
-              // the 4-up layout, hairline rules inside the 2-up block.
               className={cn(
                 "min-w-0 border-border/60",
                 index > 0 && "border-l-0 max-sm:[&:nth-child(even)]:border-l",

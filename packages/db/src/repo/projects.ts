@@ -15,13 +15,8 @@ export async function insertProject(
 }
 
 /**
- * After connect, `lastDeployment` and the repository identity
- * (`github.defaultBranch`, `github.fullName`, `github.repoId`) are
- * written only by GitHub deliveries, which do not take the project write lock
- * (a delivery must answer within seconds, an assessment apply can hold that
- * lock longer). A whole-payload rewrite therefore keeps the stored values, so a
- * settings save racing a delivery cannot roll them back to its stale copy —
- * including after a repository rename.
+ * Written only by GitHub deliveries, which skip the project lock: a whole-payload rewrite keeps
+ * the stored values so a racing settings save cannot roll them back.
  */
 const DELIVERY_OWNED_PATHS = [
   "{lastDeployment}",
@@ -30,11 +25,7 @@ const DELIVERY_OWNED_PATHS = [
   "{github,repoId}",
 ] as const;
 
-/**
- * `excluded.payload` with each stored delivery-owned value put back. A path
- * whose parent is absent from the incoming payload (no `github`) stays absent:
- * `jsonb_set` does not create intermediate objects.
- */
+/** `jsonb_set` does not create intermediate objects: a path whose parent is absent stays absent. */
 const PAYLOAD_KEEPING_DELIVERY_FIELDS = DELIVERY_OWNED_PATHS.reduce<SQL>(
   (payload, path) => sql`CASE
     WHEN projects.payload #>> ${path}::text[] IS NOT NULL
@@ -61,12 +52,7 @@ export async function updateProject(
     });
 }
 
-/**
- * Records the repository's live default branch from a delivery. Compare-and-
- * set in one UPDATE (concurrent deliveries race here; IS DISTINCT FROM also
- * covers a missing value), then returns the stored value so every delivery
- * decides authority on the converged row.
- */
+/** Compare-and-set in one UPDATE: concurrent deliveries race here. */
 export async function recordProjectDefaultBranch(
   drizzle: DrizzleDb,
   projectId: string,
@@ -81,10 +67,6 @@ export async function recordProjectDefaultBranch(
   return (await getProjectById(drizzle, projectId))?.github?.defaultBranch;
 }
 
-/**
- * Records the newest deployed commit so manual runs can be tied to it.
- * Compare-and-set on the SHA: a redelivery is a no-op.
- */
 export async function recordProjectLastDeployment(
   drizzle: DrizzleDb,
   projectId: string,
@@ -98,12 +80,7 @@ export async function recordProjectLastDeployment(
   `);
 }
 
-/**
- * Records the stable repository identity from a delivery. A rename or transfer
- * changes only the name; the id is the compare-and-set key, so the update is a
- * no-op when the stored identity already matches. Delivery-owned, no project
- * lock — same rule as `lastDeployment` / `defaultBranch`.
- */
+/** The id is the compare-and-set key, so a rename updates only the name. */
 export async function recordProjectRepositoryIdentity(
   drizzle: DrizzleDb,
   projectId: string,
@@ -160,13 +137,7 @@ export async function getProjectById(
   return rows[0]?.payload;
 }
 
-/**
- * Look up GitHub-connected projects by owner/repo full name (webhooks).
- * Uniqueness is per-org, so the same public repo may be connected in several
- * orgs — returns every match in deterministic id order and lets the caller
- * disambiguate by installation id. Never `.limit(1)` here: picking an
- * arbitrary row is a cross-tenant mutation bug.
- */
+/** The same repo may be connected in several orgs: never `.limit(1)`, that is a cross-tenant bug. */
 export async function findProjectsByGithubFullName(
   drizzle: DrizzleDb,
   fullName: string,
@@ -178,11 +149,7 @@ export async function findProjectsByGithubFullName(
   );
 }
 
-/**
- * Stable-identity lookup: a repository id survives renames and transfers, so
- * deliveries try this before falling back to `fullName` (legacy rows connected
- * before the id was stored).
- */
+/** The repo id survives renames; `fullName` is the fallback for legacy rows. */
 export async function findProjectsByGithubRepoId(
   drizzle: DrizzleDb,
   repoId: number,

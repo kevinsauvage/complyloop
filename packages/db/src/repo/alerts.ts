@@ -29,7 +29,6 @@ export async function listAlertsForProject(
   return rows.map((row) => row.payload);
 }
 
-/** Unread alerts only — the dashboard never renders read ones. */
 export async function listUnreadAlertsForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -54,11 +53,8 @@ export async function listAlertsForProjects(
 }
 
 /**
- * Marks one alert read by id, re-reading inside the caller's project lock.
- * The permission check (`requireAlertAccess`) loads the alert *before* the
- * lock, so merging `read` onto that object would upsert a stale payload and
- * discard a concurrent assessment's refreshed alert. Returns false when the
- * row is gone (concurrently deleted) instead of inventing it.
+ * Re-read under the lock: the permission check loaded the alert before it, and upserting that
+ * stale payload would discard a concurrent assessment's refresh.
  */
 export async function markAlertReadById(
   tx: DrizzleDb,
@@ -90,11 +86,6 @@ export async function markAllProjectAlertsRead(
   return unread.length;
 }
 
-/**
- * Upserts alerts (same pattern as findings/remediations/requirements) so the
- * slice-diff write model can update an existing alert row without a
- * primary-key violation. `read` must be persisted along with `payload`.
- */
 export async function upsertAlerts(
   tx: DrizzleDb,
   items: ReadonlyArray<Alert>,

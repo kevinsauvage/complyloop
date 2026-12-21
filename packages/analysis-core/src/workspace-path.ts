@@ -1,9 +1,6 @@
 import path from "node:path";
 
-/**
- * Resolves `relativePath` under `rootPath` and rejects traversal outside the
- * workspace (e.g. `../etc/passwd`).
- */
+/** Rejects traversal outside the workspace (`../etc/passwd`). */
 export function resolveInside(rootPath: string, relativePath: string): string {
   const root = path.resolve(rootPath);
   const resolved = path.resolve(root, relativePath);

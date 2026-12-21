@@ -10,7 +10,6 @@ export function DeveloperHandoffCard({
   prUrl = null,
 }: {
   handoff: DeveloperHandoff;
-  /** When a PR already exists the patch is collapsed to keep the page dense. */
   prUrl?: string | null;
 }) {
   const patchFile = `${handoff.title.replace(/[^\w.-]+/g, "-").toLowerCase()}.patch`;

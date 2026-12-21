@@ -4,12 +4,6 @@ import { getWorkspace } from "@/server/workspace/workspace";
 
 import { OrgSwitcher } from "./org-switcher";
 
-/**
- * Active organization, shown at the top of the sidebar. Multi-org viewers get
- * the switcher (their only entry point); single-org viewers get a read-only
- * label so the sidebar always says which organization the pages are about.
- * Project navigation lives on `/projects` and in the project tabs, not here.
- */
 export async function WorkspaceSwitcher() {
   const { organizations, activeOrgId } = await getWorkspace();
   const active = organizations.find((org) => org.id === activeOrgId);

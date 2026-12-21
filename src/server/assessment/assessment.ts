@@ -31,11 +31,7 @@ import {
 } from "../workspace/project-scope";
 import { verifyRemediationOnResolve } from "./assessment-auto-verify";
 import { reconcileControlFindings } from "./assessment-findings";
-import {
-  type AssessmentScanResult,
-  createStageTimer,
-  scanAssessment,
-} from "./assessment-scan";
+import { type AssessmentScanResult, createStageTimer } from "./assessment-scan";
 import {
   type AssessmentPipelineInput,
   createAssessmentScratch,
@@ -45,20 +41,13 @@ import { type CompareCommits, summarizeChanges } from "./monitor";
 
 export interface RunAssessmentOptions {
   rootPath: string;
-  /** Test injections. */
   runtimeScanner?: RuntimePageScanner;
   runtimeLookup?: DnsLookup;
-  /** Test injection; `null` from production means "scan the whole tree". */
   compareCommits?: CompareCommits;
-  /** Commit now live (`deployment_status` jobs). */
   deployedSha?: string;
-  /**
-   * False for a preview scan: findings still resolve in memory but remediation
-   * auto-verification is skipped and nothing is persisted. Defaults to true.
-   */
+  /** False for a preview scan: nothing is persisted and auto-verification is skipped. */
   authoritative?: boolean;
   controls?: readonly Control[];
-  /** Best-effort progress hook; must never fail the run. */
   onStage?: (stage: AssessmentJobStage) => void;
   onRuntimeProgress?: ScanRuntimeOptions["onProgress"];
 }
@@ -72,11 +61,7 @@ export interface AssessmentRunResult {
   stageMs: Record<string, number>;
 }
 
-/**
- * Reconcile phase: match/create/resolve findings, refresh statuses, build the
- * record and its evidence. Mutates a scratch cloned from `input`; the caller
- * must hold the project write lock.
- */
+/** Mutates a scratch clone; the caller must hold the project write lock. */
 export async function reconcileAssessment(
   input: AssessmentPipelineInput,
   scan: AssessmentScanResult,
@@ -122,8 +107,6 @@ export async function reconcileAssessment(
 
   const summary = await timed("reconcile", () => {
     const fileTextCache = new Map<string, string>();
-    // Indexed once per run; rows created mid-pass are control-scoped, so the
-    // upfront slices stay exact.
     const openByControl = new Map<string, Finding[]>();
     const dismissedByControl = new Map<string, Finding[]>();
     const resolvedByControl = new Map<string, Finding[]>();
@@ -181,9 +164,8 @@ export async function reconcileAssessment(
                 }),
       });
     }
-    // Orphan reconcile: a scope change or a retired check leaves findings the
-    // per-control loop can never resolve. Close them with provenance (no
-    // auto-verify — no confirmed fix).
+    // A scope change or retired check leaves findings the per-control loop never resolves:
+    // close them with provenance, no auto-verify.
     const scopedControlIds = new Set(scoped.map((control) => control.id));
     for (const finding of rows.findings) {
       if (finding.projectId !== project.id || finding.status !== "open") {
@@ -285,13 +267,4 @@ export async function reconcileAssessment(
     requirements: rows.requirements,
     stageMs,
   };
-}
-
-/** Scan then reconcile, for callers that already hold the rows (tests). */
-export async function runAssessment(
-  input: AssessmentPipelineInput,
-  options: RunAssessmentOptions,
-): Promise<AssessmentRunResult> {
-  const scan = await scanAssessment(input, options);
-  return reconcileAssessment(input, scan, options);
 }

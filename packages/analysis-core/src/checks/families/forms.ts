@@ -49,12 +49,7 @@ const UNLABELED_EXEMPT_TYPES = new Set([
 
 const LABELED_TAGS = new Set(["input", "select", "textarea"]);
 
-/**
- * Comparable key for an `id`/`htmlFor` value: the string itself, or for a
- * template literal (`cookie-${name}`) its static parts with each substitution
- * collapsed to `${}`, so `htmlFor={`cookie-${name}`}` pairs with
- * `id={`cookie-${name}`}` even though the value is only known at runtime.
- */
+/** Template literals compare by static parts, so `cookie-${name}` ids pair up. */
 function idKeyOf(attr: ts.JsxAttribute | undefined): string | undefined {
   if (!attr) return undefined;
   const literal = stringValueOf(attr);
@@ -129,7 +124,6 @@ export const inputLabelCheck: AccessibilityCheck = {
         checkId: "input-label",
         kind: "violation",
         severity: "serious",
-        // The label association is only checked within the same file.
         confidence: "medium",
         reason: `<${tag}> has no associated <label>, aria-label, or aria-labelledby, so users cannot tell what to enter.`,
         location: locationOf(source, node),
@@ -150,11 +144,9 @@ const FORM_CONTROLS = new Set(["input", "select", "textarea"]);
 
 function isAriaTrue(attr: ReturnType<typeof getAttribute>): boolean {
   const value = booleanAttributeValue(attr);
-  // Dynamic expression — treat as potentially invalid so humans can review.
   return value === true || value === null;
 }
 
-/** Collects static string literals nested in an expression (ternaries, &&, templates). */
 function collectStringLiterals(node: ts.Node, into: Set<string>): void {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     for (const id of node.text.split(/\s+/)) {
@@ -192,12 +184,8 @@ function describedByIdsFromAttribute(attr: ts.JsxAttribute): Set<string> {
 }
 
 /**
- * An error-looking id (`email-error`) only needs an association when it
- * belongs to a control in this file (`email`). When the file declares controls
- * and none matches, the message is about something that is not a control here
- * — an invisible reCAPTCHA, a form-level summary — and has nothing to point
- * at. Files without declared controls, template ids and ids with no
- * recognizable base are kept, so they still reach a human.
+ * An error id only needs an association when it matches a control declared in this file
+ * (not an invisible reCAPTCHA or a form-level summary).
  */
 function errorTargetsAControl(
   errorId: string,
@@ -209,12 +197,6 @@ function errorTargetsAControl(
   return controlKeys.has(base);
 }
 
-/**
- * Pragmatic heuristics:
- * - aria-invalid without aria-describedby (error not associated)
- * - id containing "error" that nothing references via aria-describedby
- *   (including string literals inside conditional expressions)
- */
 export const formErrorAssociationCheck: AccessibilityCheck = {
   id: "form-error-association",
   run(source) {
@@ -609,8 +591,6 @@ function textAroundForm(formNode: JsxTagNode): string {
     const value = attr ? stringValueOf(attr) : undefined;
     if (value) parts.push(value);
   }
-  // Consent boilerplate ("Terms of Service", "Privacy Policy", …) is not a
-  // transaction signal — strip it before HIGH_RISK matching.
   return stripConsentBoilerplate(parts.join(" "));
 }
 
@@ -711,8 +691,6 @@ export const errorPreventionCheck: AccessibilityCheck = {
         const type = typeAttr
           ? stringValueOf(typeAttr)?.toLowerCase()
           : "submit";
-        // Only an absent attribute (HTML default) or an explicit literal counts
-        // as submit; a dynamic expression has an unknown type.
         return type === "submit";
       });
       if (!submitLike) return;
@@ -964,18 +942,13 @@ export const accessibleAuthEnhancedCheck: AccessibilityCheck = {
 
 const CAPTCHA_HOSTS = new Set<string>(CAPTCHA_COMPONENT_HOSTS);
 
-/**
- * reCAPTCHA v3 / invisible flows show users no challenge, so RGAA 1.5 has
- * nothing to offer an alternative to. Recognized by the calls that run them.
- */
+/** Invisible reCAPTCHA shows no challenge, so RGAA 1.5 has nothing to offer an alternative to. */
 const INVISIBLE_CAPTCHA =
   /\b(?:grecaptcha\.execute|executeRecaptcha|getRecaptchaToken|GoogleReCaptcha(?:Provider)?|useGoogleReCaptcha|recaptcha[-_ ]?v3)\b/i;
 
 function isCaptchaHost(node: JsxTagNode): boolean {
   const tag = tagNameOf(node);
   if (CAPTCHA_HOSTS.has(tag)) return true;
-  // An error/message element merely naming the captcha (`id="captcha-error"`)
-  // is not the challenge itself.
   const id = getAttribute(node, "id");
   if (id && /error|message|hint/i.test(idKeyOf(id) ?? "")) return false;
   if (INVISIBLE_CAPTCHA.test(node.getSourceFile().text)) return false;

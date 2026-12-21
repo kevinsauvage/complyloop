@@ -50,16 +50,10 @@ export function badgeAccessibleLabel(
     badgeKey === "openFindings"
       ? `open finding${count === 1 ? "" : "s"}`
       : `unread alert${count === 1 ? "" : "s"}`;
-  // Keep the visible text (`${label} ${count}`) as a contiguous substring of
-  // the accessible name so the link satisfies WCAG 2.5.3 (label in name).
+  // Visible text stays a contiguous substring of the accessible name (WCAG 2.5.3).
   return `${label} ${count} ${noun}`;
 }
 
-/**
- * Project-level navigation: a header naming the project plus a tab bar for the
- * pages that act on it. Rendered by the project layout, so it only ever appears
- * on project-scoped routes.
- */
 export function ProjectNav({
   projectId,
   project,
@@ -150,7 +144,6 @@ export function ProjectNav({
   );
 }
 
-/** Fallback while the project name and badge counts load. */
 export function ProjectNavSkeleton() {
   return (
     <div role="status" aria-label="Loading project navigation" className="mb-6">

@@ -15,7 +15,6 @@ import { HAS_VERTICAL_TEXT_SRC } from "./custom-checks/vertical-reflow.ts";
 
 export interface ApplicabilityObservation {
   checkId: CheckId;
-  /** Human-readable fact recorded as evidence when status becomes not_applicable. */
   fact: string;
   url: string;
 }
@@ -72,10 +71,6 @@ interface PageApplicabilityAbsent {
   verticalText: boolean;
 }
 
-/**
- * Deterministic DOM probes: when content is absent on a page, emit observations
- * that status derivation can map to `not_applicable` (after site-wide aggregation).
- */
 export async function applicabilityObservationsForPage(
   page: Page,
   url: string,
@@ -190,9 +185,7 @@ export async function applicabilityObservationsForPage(
   return observations;
 }
 
-/**
- * A check is site-level not_applicable only when every audited page confirms absence.
- */
+/** Not applicable only when every audited page confirms absence. */
 export function aggregateApplicabilityObservations(
   pages: ReadonlyArray<{
     applicabilityObservations?: ApplicabilityObservation[];

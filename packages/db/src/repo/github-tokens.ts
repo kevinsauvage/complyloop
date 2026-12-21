@@ -3,10 +3,6 @@ import { eq } from "drizzle-orm";
 import type { DrizzleDb } from "../postgres.ts";
 import { githubTokens } from "../schema.ts";
 
-/**
- * Stored GitHub OAuth token row (encrypted at rest — encryption lives in
- * `src/server/github/github-tokens.ts`; this module is persistence only).
- */
 export type GithubTokenRow = typeof githubTokens.$inferSelect;
 
 export async function upsertGithubTokenRow(

@@ -17,10 +17,7 @@ function isPlaceholderAuthSecret(secret: string): boolean {
   return PLACEHOLDER_AUTH_SECRETS.has(secret);
 }
 
-/**
- * Production must never fall back to the known dev secret — that would let
- * anyone forge sessions or decrypt stored GitHub tokens.
- */
+/** Production never falls back to the dev secret: it would let anyone forge sessions or decrypt tokens. */
 export function resolveAuthSecret(): string {
   if (process.env.AUTH_SECRET) {
     if (
@@ -42,18 +39,17 @@ export function resolveAuthSecret(): string {
 }
 
 /**
- * Auth.js sets `__Secure-`-prefixed session cookies whenever the request URL
- * is https (src/lib/init.ts: `useSecureCookies ?? url.protocol === "https:"`).
- * `getToken()` must be told the same so it reads the matching cookie name —
- * otherwise a valid session is invisible (seen in dev behind the https ngrok
- * tunnel, where NODE_ENV is "development" but the browser origin is https).
+ * Passed to Auth.js as `useSecureCookies` and to every `getToken()`, so the `__Secure-` cookie name
+ * always matches. Same URL precedence as Auth.js.
  */
 export function sessionCookieIsSecure(): boolean {
-  const authUrl = process.env.AUTH_URL;
-  if (authUrl) return authUrl.startsWith("https://");
-  const forwardedProto = process.env.X_FORWARDED_PROTO;
-  if (forwardedProto) return forwardedProto.split(",")[0]!.trim() === "https";
-  return false;
+  const url = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
+  if (!url) return false;
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 export { isProductionRuntime };

@@ -1,6 +1,3 @@
-/** Pure ops-threshold checks for `npm run ops:check`; dependency-free so `scripts/operations-check.ts` and tests share it. */
-
-/** Pipeline bookkeeping tables pruned on the worker tick (`repo/retention.ts`). */
 export const PIPELINE_TABLES = [
   "assessments",
   "assessment_job_events",
@@ -9,24 +6,18 @@ export const PIPELINE_TABLES = [
 export type PipelineTable = (typeof PIPELINE_TABLES)[number];
 
 export interface OpsSignals {
-  /** Jobs in `queued`/`running` (same count `/api/health` reports). */
   queuedJobs: number;
-  /** Age (ms) of the oldest `queued` job, or `null` if none; a single stale job is the only signal when the dispatch token is missing or the drain stopped. */
+  /** A single stale job is the only signal when the dispatch token is missing or the drain stopped. */
   oldestQueuedJobAgeMs: number | null;
-  /** `pg_total_relation_size('evidence')` in bytes. */
   evidenceBytes: number;
-  /** `pg_class.reltuples` estimate for `evidence` (no seq scan). */
   evidenceRowsEstimate: number;
-  /** Bytes per pipeline table; absent tables are not measured. */
   pipelineTableBytes?: Partial<Record<PipelineTable, number>>;
 }
 
 export interface OpsThresholds {
   maxQueuedJobs: number;
-  /** Fail when the oldest queued job is older than this (stalled-drain alarm). */
   maxQueuedJobAgeMs: number;
   maxEvidenceBytes: number;
-  /** Per-table ceiling for the pipeline tables retention keeps bounded. */
   maxPipelineTableBytes: number;
 }
 
@@ -37,15 +28,13 @@ export interface OpsEvaluation {
 
 export const DEFAULT_OPS_THRESHOLDS: OpsThresholds = {
   maxQueuedJobs: 50,
-  // 20 min: past the 15-min schedule backstop, so a normal dispatch delay never trips it but a stalled drain does.
+  // Past the 15-minute backstop, so a normal dispatch delay never trips it.
   maxQueuedJobAgeMs: 20 * 60 * 1000,
   maxEvidenceBytes: 1024 * 1024 * 1024,
-  // Retention keeps these at "last 30 assessments per project + 30 days of
-  // jobs"; 512 MiB means retention stopped running, not that the app is busy.
+  // 512 MiB means retention stopped running, not that the app is busy.
   maxPipelineTableBytes: 512 * 1024 * 1024,
 };
 
-/** MB shorthand for the `OPS_MAX_EVIDENCE_MB` env override. */
 export function evidenceBytesFromMb(mb: number): number {
   return mb * 1024 * 1024;
 }
@@ -64,7 +53,7 @@ function formatDuration(ms: number): string {
     : `${Math.round(minutes)} min`;
 }
 
-/** Fail-closed: every breached threshold is a failure so the workflow alerts; odd input fails explicitly rather than passing silently. */
+/** Fail closed: every breached threshold fails, and odd input fails explicitly. */
 export function evaluateOpsStatus(
   signals: OpsSignals,
   thresholds: OpsThresholds = DEFAULT_OPS_THRESHOLDS,

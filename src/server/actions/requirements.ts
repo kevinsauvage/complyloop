@@ -97,12 +97,7 @@ async function requireRequirement(
   return requirement;
 }
 
-/**
- * Clear one human override and re-derive the control's status from the rows
- * that remain. The cleared row is written first: the refresh reads the control's
- * requirement and open findings inside the same transaction, so a cleared
- * (non-sticky) requirement re-derives from its findings.
- */
+/** Written first: the refresh reads the control's rows in the same transaction. */
 async function clearRequirementOverride(
   ctx: ProjectTx,
   requirementId: string,

@@ -17,22 +17,12 @@ import {
 } from "./remediation-evidence";
 
 export interface ResolveVerifyScope {
-  /**
-   * Files this run re-scanned (`null` after a full-tree scan). A resolve only
-   * counts as fix-confirmed when the finding's file is among them.
-   */
+  /** A resolve counts as fix-confirmed only when the finding's file was re-scanned. */
   scopedFileSet: Set<string> | null;
-  /** True when sources were reused without any scan — nothing was re-checked. */
   sourcesUnchanged: boolean;
-  /** Checkout the run scanned — backs the deletion proof below. */
   rootPath: string;
-  /**
-   * True when a runtime audit superseded this check's AST findings. The source
-   * resolve is then a merge artifact, not a confirmed fix: only the runtime
-   * re-audit path may verify those checks.
-   */
+  /** Then the source resolve is a merge artifact: only the runtime re-audit may verify. */
   runtimeOwnsCheck?: boolean;
-  /** Test seam for the checkout existence check. */
   fileExists?: (filePath: string) => boolean;
 }
 
@@ -45,14 +35,8 @@ function fileExistsInCheckout(rootPath: string, filePath: string): boolean {
 }
 
 /**
- * Auto-verifies a remediation whose finding resolved with positive proof (see
- * below). Exported for unit tests of the re-scan scope guard.
- *
- * Applies to any `approved` or `implemented` remediation regardless of how it
- * was approved (draft PR, bulk approve, manual approve): the proof strength
- * is identical — the violation is gone from a re-scanned file with no
- * same-file sibling — so only PR-flow approvals verifying would leave every
- * other approval stuck short of `verified` forever.
+ * Any approved or implemented remediation: the proof (re-scanned file, no same-file sibling)
+ * is the same however it was approved.
  */
 export function verifyRemediationOnResolve(
   rows: ProjectRows,
@@ -61,9 +45,6 @@ export function verifyRemediationOnResolve(
   scope: ResolveVerifyScope,
 ): void {
   if (!isSourceLocation(finding.location)) return;
-  // A runtime audit owns these check ids at merge time (AST findings for them
-  // are dropped). Resolving a source finding because the merge dropped it is
-  // not proof the defect is fixed — a runtime re-audit is the only verifier.
   if (scope.runtimeOwnsCheck === true) {
     reportWarning("Skipping auto-verify: runtime authority owns this check", {
       code: "draft_pr_verify_runtime_owned",
@@ -85,10 +66,7 @@ export function verifyRemediationOnResolve(
     return;
   }
 
-  // A reconcile resolve is only a confirmed fix when the finding's location
-  // was actually re-scanned this run: full scans re-check the whole tree,
-  // scoped scans must include the finding's file. Otherwise the resolve may
-  // come from an identity mismatch — skip auto-verify instead of advancing.
+  // Only a re-scanned location confirms a fix; otherwise the resolve may be an identity mismatch.
   if (scope.sourcesUnchanged) {
     reportWarning(
       "Skipping auto-verify: sources unchanged, finding was not re-scanned",
@@ -118,12 +96,8 @@ export function verifyRemediationOnResolve(
     return;
   }
 
-  // Positive proof, not just absence. A resolve alone cannot verify: the file
-  // may have been deleted/renamed (resolves everything it contained) or the
-  // code may have changed shape (e.g. reformat — the violation persists under
-  // a new snippet next to the resolve). Both fail closed below. Note
-  // `assessmentId` is write-once, so the sibling check below marks exactly
-  // the rows created or re-detected in this run — not merely matched ones.
+  // Positive proof, not absence: a deleted file or a reshaped snippet resolves without a fix.
+  // `assessmentId` is write-once, so siblings are exactly rows created or re-detected this run.
   const filePath = finding.location.filePath;
   const exists = scope.fileExists
     ? scope.fileExists(filePath)
@@ -162,9 +136,6 @@ export function verifyRemediationOnResolve(
     return;
   }
 
-  // `approved` advances through `implemented` (the fix landed outside the
-  // tracked PR flow — the resolve with proof above is the implementation
-  // evidence); `implemented` advances straight to `verified`.
   const wasApproved = remediation.status === "approved";
   const implemented = wasApproved
     ? advanceRemediation(remediation, "implemented")

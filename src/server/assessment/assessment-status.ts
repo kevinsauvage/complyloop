@@ -1,11 +1,4 @@
-/**
- * Assessment status application layer.
- *
- * Orchestrates rows and evidence around the single derivation entry point
- * `deriveStatusForCheck` (`@complyloop/analysis-core/check-authority`). All
- * status law — authority classes, sticky human gates, engine gates — lives in
- * analysis-core; this module never re-maps check ids or redefines derivation.
- */
+/** All status law lives in analysis-core (`deriveStatusForCheck`); never re-map check ids here. */
 import "server-only";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
@@ -53,10 +46,6 @@ export interface ClearExpiredExceptionsResult {
   evidence: EvidenceRecord[];
 }
 
-/**
- * Clears temporary exceptions whose expiresAt is in the past. Returns new
- * requirement values and evidence — does not mutate the input array.
- */
 export function clearExpiredExceptions(
   requirements: ReadonlyArray<Requirement>,
   projectId: string,
@@ -64,7 +53,6 @@ export function clearExpiredExceptions(
 ): ClearExpiredExceptionsResult {
   const evidence: EvidenceRecord[] = [];
   const updated: Requirement[] = [];
-  // Build the catalog index once instead of scanning per expired exception.
   const controlById = new Map(
     shippedCatalog().controls.map((control) => [control.id, control]),
   );
@@ -99,31 +87,22 @@ export function clearExpiredExceptions(
 export interface RefreshRequirementStatusesOptions {
   assessmentId?: string;
   changeContext?: string;
-  /** When false, runtime-only checks with no findings stay unable_to_verify. */
   runtimeRan?: boolean;
-  /** Runtime checks that need ≥2 audited routes use this flag. */
   siteLevelChecksRan?: boolean;
-  /** html-validate structural pass succeeded on at least one page. */
   htmlValidateRan?: boolean;
-  /** Check ids whose runtime probe crashed or timed out: they cannot pass. */
   failedCheckIds?: ReadonlySet<string>;
   /** A one-page re-check cannot clear "unable to verify" into a pass. */
   holdUnableToVerify?: boolean;
-  /** Check ids confirmed not applicable on every audited page (checkId → fact). */
   applicabilityFacts?: ReadonlyMap<string, string>;
-  /** Number of source files scanned during AST analysis. */
   filesScanned?: number;
-  /** Test override; production uses the shipped catalog. */
   controls?: readonly Control[];
 }
 
 export interface RefreshRequirementStatusesResult {
-  /** Created or updated requirements (for payload upsert). */
   requirements: Requirement[];
   evidence: EvidenceRecord[];
 }
 
-/** Later id wins — used when merging refresh/clearance results into scratch rows. */
 export function upsertRequirementsById(
   existing: ReadonlyArray<Requirement>,
   updates: ReadonlyArray<Requirement>,
@@ -139,11 +118,7 @@ export function upsertRequirementsById(
 
 type TrackRequirement = (requirement: Requirement) => void;
 
-/**
- * A manual control (no check) is `unable_to_verify` until a person decides, or
- * until a human-review finding is open: a violation fails it, a warning asks
- * for review. Nothing else ever derives a verdict for it.
- */
+/** A manual control stays `unable_to_verify` until a person decides or a human-review finding is open. */
 function deriveManualStatus(
   openFindings: readonly Finding[],
 ): RequirementStatus {
@@ -153,7 +128,6 @@ function deriveManualStatus(
   return openFindings.length > 0 ? "needs_review" : "unable_to_verify";
 }
 
-/** Apply a newly derived status; record evidence when the status actually changes. */
 function applyDerivedStatusChange(input: {
   existing: Requirement;
   status: RequirementStatus;
@@ -212,11 +186,7 @@ function applyDerivedStatusChange(input: {
   });
 }
 
-/**
- * Revoke a sticky human decision because violations were detected after it:
- * the decision judged the findings a human saw, not later regressions. The
- * cleared decision is kept in evidence so the history stays auditable.
- */
+/** The decision judged the findings a person saw, not later regressions; the cleared decision stays in evidence. */
 function rearmStickyDecision(input: {
   existing: Requirement;
   decisionAt: string | undefined;
@@ -305,9 +275,7 @@ function refreshRequirementForControl(
 
   let existing = workingByControlId.get(control.id);
   const openFindings = openFindingsByControlId.get(control.id) ?? [];
-  // Human exceptions / human passes are sticky until explicitly cleared
-  // (temporary exceptions may expire earlier — see clearExpiredExceptions)
-  // or re-armed by a violation the decision never judged.
+  // Sticky until cleared, expired, or re-armed by a violation the decision never judged.
   if (existing && requirementIsSticky(existing)) {
     const decisionAt = stickyDecisionAt(existing);
     if (!hasViolationsSinceDecision(openFindings, decisionAt)) return;
@@ -381,10 +349,6 @@ function scopedControlsForRefresh(
   return base.filter((control) => controlIdSet.has(control.id));
 }
 
-/**
- * Re-derives requirement statuses from findings. Returns new requirement
- * values and evidence only — does not mutate inputs.
- */
 export function refreshRequirementStatuses(input: {
   project: Project;
   findings: ReadonlyArray<Finding>;
@@ -411,8 +375,6 @@ export function refreshRequirementStatuses(input: {
     options.controls,
   );
 
-  // Index open findings by control once instead of scanning the full array for
-  // every scoped control (O(controls × findings) → O(findings + controls)).
   const openFindingsByControlId = new Map<string, Finding[]>();
   for (const finding of findings) {
     if (finding.projectId !== project.id || finding.status !== "open") continue;
@@ -436,11 +398,6 @@ export function refreshRequirementStatuses(input: {
   return { requirements: [...touchedById.values()], evidence };
 }
 
-/**
- * Apply status refresh into working ProjectRows. Omit `controlIds` for a
- * full-scope refresh (assessment); pass a list to refresh only those controls.
- * Assessment-only: interactive writes use {@link refreshRequirementsForControls}.
- */
 export function applyRequirementStatusRefresh(
   rows: ProjectRows,
   project: Project,
@@ -464,16 +421,6 @@ export function applyRequirementStatusRefresh(
   rows.evidence.push(...result.evidence);
 }
 
-/**
- * Interactive requirement refresh: re-derives the given controls' statuses from
- * the rows that actually exist (their requirement rows and their open
- * findings) instead of a whole-project slice. Returns only the requirements
- * whose status changed, plus the evidence to append — the caller writes them.
- *
- * Call it after the row change that motivates the refresh (a dismissal, a
- * cleared exception): the read runs in the caller's transaction, so it sees
- * those writes.
- */
 export async function refreshRequirementsForControls(
   tx: DrizzleDb,
   project: Project,

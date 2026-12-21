@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createOctokit,
   filterReposByQuery,
-  githubCloneUrl,
   githubPublicCloneUrl,
   lookupGitHubUser,
   mapGitHubRepo,
@@ -43,8 +42,8 @@ describe("githubPublicCloneUrl", () => {
 
 describe("redactCloneUrl", () => {
   it("strips the token from an authenticated clone URL", () => {
-    const url = githubCloneUrl("octo/repo", "gho_secret_token");
-    expect(url).toContain("gho_secret_token");
+    const url =
+      "https://x-access-token:gho_secret_token@github.com/octo/repo.git";
     const redacted = redactCloneUrl(
       `fatal: unable to access '${url}': auth failed`,
     );

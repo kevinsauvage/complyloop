@@ -28,14 +28,12 @@ const AI_REVIEW_UNAVAILABLE_MESSAGE =
 const AI_KEY_UNREADABLE_MESSAGE =
   "Your organization's AI key can't be read. An admin must re-enter it under Organization → AI.";
 
-/** Operator fallback; leaving either variable unset turns it off. */
 function platformCredentials(): { apiKey: string; model: string } | null {
   const apiKey = aiGatewayApiKey();
   const model = aiModel();
   return apiKey && model ? { apiKey, model } : null;
 }
 
-/** Decrypts a stored row's key; throws `SecretBoxError` on a bad envelope. */
 export function decryptOrgAiKey(row: OrgAiSettingsRow): string {
   return openSecret(row, row.orgId);
 }
@@ -55,11 +53,7 @@ function orgAiConfig(row: OrgAiSettingsRow): AiConfig {
   }
 }
 
-/**
- * The org's own gateway key wins; otherwise the operator's; otherwise AI is
- * off. An unreadable org key never falls back to the operator's key: spend and
- * data must not move to the operator's account behind an admin's back.
- */
+/** An unreadable org key never falls back to the operator's key: spend and data must not move behind an admin's back. */
 export async function prepareAiCallForOrg(
   orgId: string,
   unavailableMessage: string = AI_UNAVAILABLE_MESSAGE,
@@ -76,10 +70,7 @@ export async function prepareAiCallForOrg(
   throw new PublicError(unavailableMessage, "ai_unavailable");
 }
 
-/**
- * Reviews of manual requirements read customer page content, so they only run
- * on the organization's own key: no operator fallback.
- */
+/** Reviews read customer page content: org key only, no operator fallback. */
 export async function prepareOrgOwnAiCall(orgId: string): Promise<AiConfig> {
   const row = await findOrgAiSettings(await getDrizzle(), orgId);
   if (!row)
@@ -93,7 +84,7 @@ export async function loadOrgAiSettings(
   return findOrgAiSettings(await getDrizzle(), orgId);
 }
 
-/** Read-only view for UI gating. Does not decrypt, so the page always renders. */
+/** Does not decrypt, so the page always renders. */
 export async function aiStatusForOrg(orgId: string): Promise<AiStatus> {
   const row = await findOrgAiSettings(await getDrizzle(), orgId);
   const encryptionConfigured = isSecretBoxConfigured();
@@ -127,10 +118,7 @@ export interface OrgAiSettingsView {
   recentChanges: OrgAiSettingsEventRow[];
 }
 
-/**
- * Org page read. Read-only roles see whether AI is on and the model, not the
- * key's last characters, who configured it, or the change history.
- */
+/** Read-only roles see whether AI is on and the model, not the key's last characters or history. */
 export async function loadOrgAiSettingsView(
   orgId: string,
   canManage: boolean,

@@ -8,14 +8,9 @@ import {
 } from "../env";
 import { reportWarning } from "../observability";
 
-/** `repository_dispatch` type the `assessment-worker` workflow listens for. */
 export const ASSESSMENT_DRAIN_EVENT_TYPE = "assessment-drain";
 
-/**
- * Upper bound for the kick itself: it runs inside `after()`, where a hung
- * socket would hold the task past any useful window (the 15-min schedule
- * backstop covers whatever this misses).
- */
+/** Runs inside `after()`: a hung socket must not hold the task. */
 const DISPATCH_TIMEOUT_MS = 15_000;
 
 function appRepo(): { owner: string; repo: string } | null {
@@ -26,18 +21,12 @@ function appRepo(): { owner: string; repo: string } | null {
       return { owner: owner.trim(), repo: repo.trim() };
     }
   }
-  // Vercel sets these automatically for git-connected projects.
   const owner = vercelGitRepoOwner();
   const repo = vercelGitRepoSlug();
   return owner && repo ? { owner, repo } : null;
 }
 
-/**
- * Kicks the GitHub Actions executor via `repository_dispatch`. Returns true
- * when GitHub accepted the event, false when unconfigured or rejected.
- * Never throws and never logs the token — a failed dispatch leaves the job
- * queued for the executor's 15-minute schedule (lease recovery reclaims it).
- */
+/** Never throws or logs the token; a failed dispatch waits for the 15-minute schedule. */
 export async function dispatchAssessmentWorker(): Promise<boolean> {
   try {
     const token = workerDispatchToken();

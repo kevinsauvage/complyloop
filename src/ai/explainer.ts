@@ -35,12 +35,7 @@ export function deterministicExplanation(
   };
 }
 
-/**
- * Generates a developer-oriented explanation with an LLM. Returns null when the
- * resolved config is null (AI unavailable) or the call fails — the
- * deterministic explanation remains the baseline either way, per the product
- * principle that AI is never the source of truth.
- */
+/** Null when AI is unavailable or fails: the deterministic explanation stays the baseline. */
 export async function generateAiExplanation(
   finding: Finding,
   control: Control,

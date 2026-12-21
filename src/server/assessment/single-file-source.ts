@@ -18,11 +18,6 @@ import { requireProjectRepoAccess } from "../github/github-connector";
 import { refForProjectCheckout } from "../github/tracked-branch";
 import { withFixtureCheckout } from "./fixture-checkout";
 
-/**
- * Reads one file at the project's tracked branch through the contents API.
- * Used by request handlers that need a single source file (patch generation),
- * so a full clone stays worker-only.
- */
 export async function readProjectFile(
   project: Project,
   filePath: string,
@@ -61,11 +56,7 @@ export async function readProjectFile(
   }
 }
 
-/**
- * Materialises one repository file at its project-relative path in a temp
- * directory, then deletes it. The AST scan and edit application only need the
- * Finding's file, so patch generation must not pay for a clone.
- */
+/** Patch generation only needs the finding's file: no clone. */
 export async function withProjectFileWorkspace<T>(
   project: Project,
   filePath: string,

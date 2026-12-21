@@ -20,7 +20,6 @@ export function InviteMemberForm({
 }: {
   action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
   orgId: string;
-  /** Owners may invite admins; admins may only invite member/viewer. */
   canAssignAdmin?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(

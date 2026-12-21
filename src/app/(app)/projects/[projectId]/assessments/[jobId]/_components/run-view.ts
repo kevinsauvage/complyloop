@@ -5,7 +5,6 @@ export type PageCheck = NonNullable<
   Extract<AssessmentJobEvent, { kind: "page" }>["detail"]["checks"]
 >[number];
 
-/** Catalog text for a check, in theme order; out-of-scope checks have none. */
 export type CheckLabels = Record<
   string,
   { code: string; title: string; description: string; theme: string }
@@ -38,7 +37,6 @@ export interface PageView {
 const secondsBetween = (from: string, to: string) =>
   Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
 
-/** The newest attempt only; a stage lasts until the next one starts. */
 export function buildRunView(
   events: readonly AssessmentJobEvent[],
   {
@@ -46,7 +44,6 @@ export function buildRunView(
     labels,
     routes,
   }: {
-    /** Undefined once the queue has deleted the job. */
     status: AssessmentJob["status"] | undefined;
     labels: CheckLabels;
     routes: readonly string[];

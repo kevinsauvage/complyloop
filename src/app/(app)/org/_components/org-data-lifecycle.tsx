@@ -49,8 +49,7 @@ export function OrgDataLifecycle({
   );
   useActionToast(deleteState, deletePending);
 
-  // Keep the confirm dialog open while the delete settles: success navigates
-  // away (org gone), failure stays open with the inline error below.
+  // Stay open while the delete settles: success navigates away, failure shows the error.
   const wasDeletePending = useRef(false);
   useEffect(() => {
     if (deletePending) {

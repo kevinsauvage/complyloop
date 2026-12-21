@@ -7,13 +7,7 @@ import { STATUS_TONE_DOT } from "@/core/display/report-tones";
 import { requirementStatusDisplay } from "@/core/display/status";
 import { requirementsStatusHref } from "@/core/filter-params/requirements";
 import { cn } from "@/lib/utils";
-/**
- * Attention-first order for the dashboard. The shared
- * `REQUIREMENT_STATUS_DISPLAY_ORDER` stays the canonical list (filters,
- * reports); here the statuses that need a decision come before the healthy
- * ones. `unable_to_verify` moves up because it is the largest actionable gap
- * on a fresh project and used to sit last, reading as an afterthought.
- */
+/** Attention first: `unable_to_verify` is the largest actionable gap on a fresh project. */
 const DASHBOARD_STATUS_ORDER: RequirementStatus[] = [
   "failed",
   "needs_review",
@@ -91,18 +85,14 @@ export function DashboardStatusCounts({
             count > 0 ? requirementsStatusHref(projectId, status) : undefined;
           const share = total > 0 ? Math.round((count / total) * 100) : 0;
           const display = requirementStatusDisplay(status);
-          // Plain dot + label instead of RequirementStatusBadge: the badge
-          // carries a cursor-help tooltip + sr-only description that fights
-          // the row link (wrong affordance, heavy DOM). Full context stays
-          // in the row's accessible name.
+          // Not RequirementStatusBadge: its tooltip and sr-only text fight the row link.
           const row = (
             <>
               <span
                 className={cn(
                   "size-2 shrink-0 rounded-full",
                   STATUS_TONE_DOT[display.tone],
-                  // Dim the mark, never the text: a zero count is real data
-                  // and must stay at full contrast.
+                  // Dim the mark, never the text: a zero count is real data.
                   count === 0 && "opacity-40",
                 )}
                 aria-hidden

@@ -1,7 +1,4 @@
-/**
- * Leaf browser helpers for rich hit capture — no imports, close over nothing.
- * Stringified into {@link BROWSER_HIT_CAPTURE_SRC}; Vite SSR must not rewrite them.
- */
+/** No imports, close over nothing: stringified into the page. */
 
 export function escapeAttr(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -54,7 +51,6 @@ export function accessibleNameOf(element: HTMLElement): string {
   return "";
 }
 
-/** Stable CSS-path locator (id / testid / path with nth-of-type). */
 export function buildCssSelector(element: Element): string {
   if (element.id) {
     return `#${element.id.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, "\\$1")}`;

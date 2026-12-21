@@ -22,19 +22,11 @@ export interface RawFindingFromDomInput {
   doctypeIncludedInInput?: boolean;
 }
 
-/**
- * JSONB-safe text: JSON (and Postgres' jsonb parser) forbids raw control
- * characters (U+0000–U+001F) inside strings. DOM content is external input
- * (attribute values, rendered HTML) that can legally contain such bytes in
- * the wild; strip them at this conversion boundary so a single hostile element
- * cannot fail the whole assessment persist (PG error "unsupported Unicode
- * escape sequence" on `\u0000`).
- */
+/** jsonb rejects raw U+0000–U+001F; one hostile DOM element must not fail the whole persist. */
 function jsonbSafe(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, "");
 }
 
-/** Shared runtime `dom` finding constructor for axe, custom probes, and html-validate. */
 export function rawFindingFromDom(input: RawFindingFromDomInput): RawFinding {
   return {
     checkId: input.checkId,

@@ -1,10 +1,3 @@
-/**
- * AST orchestration entry (stage 1 of the analysis pipeline): file discovery
- * (`source-files.ts`) → per-file checks (`checks/registry.ts` + jsx-a11y) →
- * `ScanResult`. Engines stay behind this entry — server code never imports
- * `checks/*` internals. Shared AST leaves (`parse.ts`,
- * `a11y-aria.ts`) are engine-agnostic. See `packages/analysis-core/README.md`.
- */
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,10 +19,6 @@ export interface ScanResult {
   scanMode: "full" | "scoped";
 }
 
-/**
- * Resolves `filePath` (relative to `rootPath`) to an absolute path,
- * returning `null` if it escapes `rootPath` or doesn't exist on disk.
- */
 function resolveExistingFile(
   rootPath: string,
   filePath: string,
@@ -42,7 +31,6 @@ function resolveExistingFile(
   }
 }
 
-/** Runs every check against a single file. `filePath` is relative to `rootPath`. */
 export function scanFile(rootPath: string, filePath: string): RawFinding[] {
   const absolute = resolveExistingFile(rootPath, filePath);
   if (!absolute) return [];
@@ -81,10 +69,6 @@ export function scanProject(rootPath: string): ScanResult {
   };
 }
 
-/**
- * Scans only the given relative JSX/TSX paths (and skips missing deleted files).
- * Used for continuous re-assessment over the changed-file set.
- */
 export function scanChangedFiles(
   rootPath: string,
   relativePaths: ReadonlyArray<string>,

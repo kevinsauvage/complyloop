@@ -51,9 +51,7 @@ export default async function LoginPage({
     }
   }
 
-  // A fresh sign-in with missing prod App config throws inside the jwt
-  // callback and never reaches the Configuration copy above — surface it
-  // proactively instead of letting the button explode.
+  // Missing prod App config throws inside the jwt callback before the copy above: surface it up front.
   const showConfigurationError =
     isProductionRuntime() &&
     isGitHubAuthConfigured() &&

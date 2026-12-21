@@ -12,7 +12,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-/** Compact trigger for connecting another project when one is already active. */
 export function ConnectProjectDialog({
   children,
   triggerLabel = "Create project",

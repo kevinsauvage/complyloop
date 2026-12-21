@@ -9,7 +9,7 @@ import {
   claimNextAssessmentJob,
   completeAssessmentJob,
   failAssessmentJob,
-  refreshAssessmentJobLease,
+  touchAssessmentJob,
   updateAssessmentJobStage,
 } from "./assessment-job-lease";
 import { createJobProgress } from "./assessment-job-progress";
@@ -25,10 +25,7 @@ import {
 import { scanAssessment } from "./assessment-scan";
 import { withProjectCheckout } from "./repo-checkout";
 
-/**
- * Only a manual run, a default-branch push or a default-branch deployment may
- * derive persistent state. Anything else is non-authoritative: fail closed.
- */
+/** Only a manual run, a default-branch push or deployment derives persistent state: fail closed. */
 export function resolveJobAuthoritative(job: AssessmentJob): boolean {
   if (job.trigger === "manual") return true;
   if (job.trigger !== "webhook") return false;
@@ -38,10 +35,7 @@ export function resolveJobAuthoritative(job: AssessmentJob): boolean {
   );
 }
 
-/**
- * Alerts come from webhook runs — except when deployments are reported: a push
- * run is untied there, and the commit-tied run of the same push alerts instead.
- */
+/** Where deployments are reported, the commit-tied run of a push alerts instead of the untied push run. */
 export function shouldCollectAlerts(
   job: AssessmentJob,
   project: { lastDeployment?: unknown },
@@ -55,57 +49,51 @@ export function shouldCollectAlerts(
   return !deferToDeployment;
 }
 
+/** pg-boss retries a job whose heartbeat lapses, even while it still runs. */
+function startHeartbeat(
+  job: AssessmentJob,
+  onJobLeftRunning: () => void = () => {},
+): () => void {
+  let touchInFlight = false;
+  const heartbeat = setInterval(() => {
+    if (touchInFlight) return;
+    touchInFlight = true;
+    void (async () => {
+      try {
+        if (!(await touchAssessmentJob(job))) {
+          clearInterval(heartbeat);
+          onJobLeftRunning();
+        }
+      } catch (error) {
+        reportWarning("Assessment job heartbeat failed", {
+          code: "assessment_job_heartbeat_failed",
+          jobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        touchInFlight = false;
+      }
+    })();
+  }, ASSESSMENT_JOB_HEARTBEAT_MS);
+  heartbeat.unref();
+  return () => clearInterval(heartbeat);
+}
+
 async function runClaimedAssessmentJob(
   job: AssessmentJob,
-  onLeaseRenewed?: (leaseExpiresAt: string) => void,
 ): Promise<{ cancelled: boolean }> {
   const db = await loadProjectDb(job.projectId);
   const pipelineInput = toPipelineInput(db, job.projectId);
   const { project } = pipelineInput;
 
   const authoritative = resolveJobAuthoritative(job);
-
-  // Heartbeat: a long scan must not expire mid-run. Seeing the job leave
-  // `running` means the user cancelled → skip complete/fail/evidence.
-  let expectedLease = job.leaseExpiresAt;
-  let cancelledRemotely = false;
-  let renewInFlight = false;
-  const heartbeat =
-    expectedLease && job.startedAt
-      ? setInterval(() => {
-          // Overlapping renews carry a stale lease, read as a remote cancel.
-          if (renewInFlight) return;
-          renewInFlight = true;
-          void (async () => {
-            try {
-              const renewed = await refreshAssessmentJobLease({
-                id: job.id,
-                attempts: job.attempts,
-                leaseExpiresAt: expectedLease as string,
-                startedAt: job.startedAt as string,
-              });
-              if (renewed) {
-                expectedLease = renewed;
-                onLeaseRenewed?.(renewed);
-              } else {
-                cancelledRemotely = true;
-                clearInterval(heartbeat ?? undefined);
-              }
-            } catch (error) {
-              reportWarning("Assessment job heartbeat failed", {
-                code: "assessment_job_heartbeat_failed",
-                jobId: job.id,
-                error: error instanceof Error ? error.message : String(error),
-              });
-            } finally {
-              renewInFlight = false;
-            }
-          })();
-        }, ASSESSMENT_JOB_HEARTBEAT_MS)
-      : null;
-  if (heartbeat && typeof heartbeat.unref === "function") heartbeat.unref();
-
   const progress = createJobProgress(job);
+
+  // Set when the heartbeat sees the job leave `running` (a cancel): the apply is skipped.
+  let cancelledRemotely = false;
+  const stopHeartbeat = startHeartbeat(job, () => {
+    cancelledRemotely = true;
+  });
 
   try {
     const reportStage = (stage: AssessmentJobStage): void => {
@@ -187,7 +175,7 @@ async function runClaimedAssessmentJob(
   } finally {
     // Before the job is settled, so a finished run already has its whole log.
     await progress.flush();
-    if (heartbeat) clearInterval(heartbeat);
+    stopHeartbeat();
   }
 }
 
@@ -203,10 +191,7 @@ export type RunningAssessmentJobResult = Exclude<
   { kind: "idle" }
 >;
 
-/**
- * Re-audits one implemented remediation and applies the verdict. Short enough
- * to skip the heartbeat; dynamically imported to keep the static graph clean.
- */
+/** Short enough to skip the heartbeat; dynamically imported to keep the static graph clean. */
 async function settleRunningVerifyJob(
   job: AssessmentJob,
 ): Promise<RunningAssessmentJobResult> {
@@ -258,13 +243,16 @@ async function settleRunningReviewJob(
     await failAssessmentJob(job, new Error("Review job missing reviewId."));
     return { kind: "failed", jobId: job.id };
   }
+  const stopHeartbeat = startHeartbeat(job);
   try {
     const { runRequirementReviewJob } =
       await import("./requirement-review-worker");
     await runRequirementReviewJob(reviewId);
+    stopHeartbeat();
     await completeAssessmentJob(job);
     return { kind: "succeeded", jobId: job.id };
   } catch (error) {
+    stopHeartbeat();
     const status = await failAssessmentJob(job, error);
     if (status === "failed") {
       const { failQueuedReview } = await import("./requirement-review-worker");
@@ -284,7 +272,6 @@ async function settleRunningReviewJob(
   }
 }
 
-/** Runs an already-`running` job to a terminal state. */
 export async function settleRunningAssessmentJob(
   job: AssessmentJob,
 ): Promise<RunningAssessmentJobResult> {
@@ -301,13 +288,8 @@ export async function settleRunningAssessmentJob(
     trigger: job.trigger,
     attempts: job.attempts,
   });
-  // Complete/fail match on (startedAt, leaseExpiresAt): it must be the renewed
-  // lease, or any scan longer than a heartbeat no-ops and gets re-run.
-  let effectiveJob = job;
   try {
-    const outcome = await runClaimedAssessmentJob(job, (leaseExpiresAt) => {
-      effectiveJob = { ...job, leaseExpiresAt };
-    });
+    const outcome = await runClaimedAssessmentJob(job);
     if (outcome.cancelled) {
       reportEvent("assessment job cancelled", {
         code: "assessment_job_cancelled",
@@ -316,7 +298,7 @@ export async function settleRunningAssessmentJob(
       });
       return { kind: "cancelled", jobId: job.id };
     }
-    await completeAssessmentJob(effectiveJob);
+    await completeAssessmentJob(job);
     reportEvent("assessment job completed", {
       code: "assessment_job_succeeded",
       jobId: job.id,
@@ -324,10 +306,10 @@ export async function settleRunningAssessmentJob(
     });
     return { kind: "succeeded", jobId: job.id };
   } catch (error) {
-    const status = await failAssessmentJob(effectiveJob, error);
+    const status = await failAssessmentJob(job, error);
     await recordAssessmentFailureEvidence({
-      projectId: effectiveJob.projectId,
-      job: effectiveJob,
+      projectId: job.projectId,
+      job,
       error,
       phase: status === "failed" ? "failed" : "retrying",
     });
@@ -352,7 +334,6 @@ export async function processNextAssessmentJob(): Promise<AssessmentWorkerResult
   return settleRunningAssessmentJob(job);
 }
 
-/** Drain-script teardown: release the browser and DB pool so Node can exit. */
 export async function closeAssessmentWorker(): Promise<void> {
   try {
     const { closeRuntimeBrowser } =

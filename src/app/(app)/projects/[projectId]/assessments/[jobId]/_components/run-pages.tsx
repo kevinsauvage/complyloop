@@ -72,7 +72,6 @@ function Checks({
   checks: PageCheck[];
   labels: CheckLabels;
 }) {
-  // `labels` is in theme order, so grouping by its keys keeps that order.
   const themes = new Map<string, PageCheck[]>();
   for (const [checkId, { theme }] of Object.entries(labels)) {
     const check = checks.find((c) => c.checkId === checkId);
@@ -101,7 +100,6 @@ export function RunPages({
   pages: PageView[];
   labels: CheckLabels;
   filter: OutcomeFilter;
-  /** While running, only this page is open; `null` opens them all. */
   openIndex: number | null;
 }) {
   return (
@@ -110,7 +108,6 @@ export function RunPages({
         const shown = page.checks.filter(
           (check) => filter === "all" || check.outcome === filter,
         );
-        // Nothing to show means nothing to open.
         const expandable = shown.length > 0 || page.skippedProbes > 0;
         const summary = (
           <>

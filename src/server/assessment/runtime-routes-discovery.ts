@@ -13,46 +13,30 @@ import {
   type DnsLookup,
 } from "@complyloop/analysis-core/runtime/url-safety";
 
-/** Ceiling on one sitemap/robots response, before decompression. */
 const MAX_DOCUMENT_BYTES = 1_000_000;
-/** Ceiling on the decompressed text (a gzip sitemap is a zip-bomb surface). */
+/** A gzip sitemap is a zip-bomb surface. */
 const MAX_DECOMPRESSED_BYTES = 2_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_REDIRECT_HOPS = 5;
-/**
- * Wall-clock budget for the whole discovery. One request per document is
- * bounded by {@link REQUEST_TIMEOUT_MS}, but robots plus five documents plus
- * redirect hops would otherwise add up to minutes inside one handler.
- */
+/** Robots plus five documents plus redirect hops would otherwise add up to minutes. */
 const TOTAL_BUDGET_MS = 20_000;
 
 export interface DiscoveredRuntimeRoutes {
-  /** Where the offered paths came from; `none` means "add pages by hand". */
   source: "robots" | "sitemap" | "none";
   paths: string[];
-  /** True when the sitemap declared more pages than the picker offers. */
   truncated: boolean;
 }
 
 /**
- * Reads the preview site's sitemap and returns the page paths it declares, so
- * the settings picker can offer real URLs instead of asking the user to type
- * them.
- *
- * Every hop goes through {@link assertSafeRuntimeUrl} — this fetches a URL the
- * user just typed, so it is an SSRF surface exactly like the audit itself.
- * Redirects are followed by hand for that reason (`redirect: "manual"`), and
- * a site with no sitemap is a normal `source: "none"` result, not an error.
- * The caller owns authorization and rate limiting.
+ * SSRF surface like the audit: every hop goes through `assertSafeRuntimeUrl` and redirects are
+ * followed by hand. The caller owns authorization and rate limiting.
  */
 export async function discoverRuntimeRoutes(
   baseUrl: string,
   options?: { lookup?: DnsLookup },
 ): Promise<DiscoveredRuntimeRoutes> {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
-  // The base URL is the one value the user typed: refusing it is an error they
-  // can act on. Everything below it is discovered content, so a refusal there
-  // degrades to "no sitemap" instead of blaming the live site URL.
+  // Refusing the typed base URL is an error the user can act on; refusing discovered content degrades to "no sitemap".
   const safeBase = await assertSafeRuntimeUrl(baseUrl, options);
   const origin = new URL(safeBase).origin;
 
@@ -66,7 +50,6 @@ export async function discoverRuntimeRoutes(
   let truncated = false;
   let foundDocument = false;
 
-  // Breadth-first over the index: children are appended while the cap holds.
   const queue = [...candidates];
   while (queue.length > 0 && visited.size < SITEMAP_MAX_DOCUMENTS) {
     if (Date.now() >= deadline) {
@@ -88,8 +71,7 @@ export async function discoverRuntimeRoutes(
     if (parsed.kind === "index") {
       for (const child of parsed.locs) {
         if (queue.length + visited.size >= SITEMAP_MAX_DOCUMENTS) {
-          // More child sitemaps than the budget allows: say so rather than
-          // presenting a subset as the site's full page list.
+          // Say so rather than present a subset as the full page list.
           truncated = true;
           break;
         }
@@ -100,8 +82,7 @@ export async function discoverRuntimeRoutes(
     locs.push(...parsed.locs);
   }
 
-  // Running out of budget before reading anything is "we gave up", not "the
-  // site has no sitemap" — keep the flag so the picker can say so.
+  // Out of budget before reading anything is "gave up", not "no sitemap".
   if (!foundDocument) return { source: "none", paths: [], truncated };
 
   const result = sitemapPathsFromLocs(locs, origin);
@@ -112,12 +93,6 @@ export async function discoverRuntimeRoutes(
   };
 }
 
-/**
- * Guarded GET returning the decoded body, or null when the document is
- * missing, unreachable, not a document, or over the size ceiling. A refused
- * URL (private host, bad port, unresolvable) throws — the caller turns that
- * into a form error, since it means the URL itself is wrong.
- */
 async function fetchDocument(
   rawUrl: string,
   options: { lookup?: DnsLookup } | undefined,
@@ -127,9 +102,7 @@ async function fetchDocument(
   try {
     url = await assertSafeRuntimeUrl(rawUrl, options);
   } catch {
-    // Content-derived URL (a robots/txt directive, an index child, a redirect
-    // target): the guard refusing it means "skip this document", not "the
-    // live site URL is wrong".
+    // A content-derived URL refused by the guard means skip this document.
     return null;
   }
 
@@ -149,8 +122,7 @@ async function fetchDocument(
       } catch {
         return null;
       }
-      // Stop before starting another guard+request past the budget; the guard
-      // itself resolves DNS, which this module cannot time out.
+      // The guard resolves DNS, which this module cannot time out.
       if (Date.now() >= deadline) return null;
       // Each hop is re-checked: a redirect is how an SSRF filter gets bypassed.
       try {
@@ -200,11 +172,7 @@ function isRedirect(status: number): boolean {
   );
 }
 
-/**
- * Reads at most {@link MAX_DOCUMENT_BYTES} from the body, aborting as soon as
- * the ceiling is crossed — checking `content-length` alone would trust the
- * server we are guarding against.
- */
+/** `content-length` alone would trust the server we are guarding against. */
 async function readBounded(response: Response): Promise<Uint8Array | null> {
   const body = response.body;
   if (body === null) return null;

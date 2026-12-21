@@ -49,7 +49,6 @@ export interface RequirementReviewResult {
 const VISION_MODEL_PATTERN =
   /(?:^|\/)(?:claude-|gpt-4o|gpt-4\.1|gpt-5|o[134]\b|gemini-|grok-.*vision|pixtral|llama-4|qwen.*vl)/i;
 
-/** Gateway model ids that take images. An unknown id is treated as text-only. */
 export function modelAcceptsImages(modelId: string): boolean {
   return VISION_MODEL_PATTERN.test(modelId);
 }
@@ -74,10 +73,8 @@ export function packPromptLines(pack: readonly ReviewPackItem[]): string[] {
 }
 
 /**
- * Drafts a verdict on one manual requirement. Returns null when AI is off or
- * the call fails: no review is stored then. A verdict is only a draft for a
- * person to accept or reject; it never changes a status. Vision criteria
- * without pictures are capped at `unsure`: text alone cannot confirm them.
+ * A draft for a person to accept or reject; it never changes a status.
+ * Vision criteria without pictures are capped at `unsure`.
  */
 export async function draftRequirementReview(input: {
   control: Control;

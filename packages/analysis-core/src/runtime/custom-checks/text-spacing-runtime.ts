@@ -34,8 +34,7 @@ export async function textSpacingRuntimeViolation(
         );
       }
 
-      // Text that is already clipped at the page's own spacing (line-clamp,
-      // intentional ellipsis) is not caused by the user's spacing override.
+      // Text already clipped at the page's own spacing is not caused by the override.
       const clippedBefore = new Set<Element>();
       for (const el of document.querySelectorAll(
         "p, li, label, button, a, input, textarea",
@@ -64,8 +63,7 @@ export async function textSpacingRuntimeViolation(
 
       for (const el of candidates) {
         if (!(el instanceof HTMLElement)) continue;
-        // Skip links and other sr-only content clip by design; flagging
-        // their 1px box as "clipped text" is noise, not a violation.
+        // sr-only content clips by design.
         if (isHidden(el)) continue;
         const computed = getComputedStyle(el);
         if (computed.display === "none" || computed.visibility === "hidden")

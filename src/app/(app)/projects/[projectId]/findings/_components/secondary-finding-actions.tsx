@@ -8,7 +8,6 @@ import { dismissFindingAction } from "@/server/actions/remediation";
 
 import { DismissFindingFields } from "./dismiss-finding-fields";
 
-/** Persistent secondary actions: dismiss (with confirm) + jump to fix notes. */
 export function SecondaryFindingActions({
   findingId,
   showHandoff,

@@ -1,8 +1,4 @@
-/**
- * Sitemap parsing for the preview-URL picker: pure and network-free, bounded
- * (a hostile document must not grow memory or the option list). `fast-xml-parser`
- * scans linearly where a `<loc>` regex backtracked quadratically.
- */
+/** Bounded and linear: a hostile document must not grow memory; a `<loc>` regex backtracked quadratically. */
 
 import { XMLParser } from "fast-xml-parser";
 
@@ -38,10 +34,7 @@ function rootKind(tree: object): SitemapDocumentKind {
   return "unknown";
 }
 
-/**
- * `<loc>` values in document order, wherever nested: generators do wrap their
- * root. `image:loc` never matches — its key carries the prefix.
- */
+/** Generators wrap their root, so search everywhere; `image:loc` never matches. */
 function collectLocs(
   node: unknown,
   depth: number,
@@ -71,10 +64,6 @@ function collectLocs(
   }
 }
 
-/**
- * A broken document yields `kind: "unknown"` and no locations — the picker
- * already lets the user add pages by hand.
- */
 export function parseSitemapDocument(xml: string): ParsedSitemapDocument {
   let tree: unknown;
   try {
@@ -92,7 +81,6 @@ export function parseSitemapDocument(xml: string): ParsedSitemapDocument {
   return { kind: rootKind(tree), locs, truncated: state.truncated };
 }
 
-/** `Sitemap:` directives: absolute or site-relative; unparseable ones are dropped. */
 export function robotsSitemapUrls(
   robotsTxt: string,
   baseUrl: string,
@@ -128,10 +116,7 @@ function parseHttpUrl(raw: string, base?: URL): URL | null {
   return parsed;
 }
 
-/**
- * Same-origin paths in document order. Cross-origin is dropped (the audit only
- * visits the preview origin); an audit identifies a page by path.
- */
+/** Cross-origin is dropped: the audit only visits the preview origin. */
 export function sitemapPathsFromLocs(
   locs: readonly string[],
   baseUrl: string,

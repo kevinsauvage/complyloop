@@ -17,9 +17,7 @@ export function PaginationNav({
   total: number;
   basePath: AppHref;
   label?: string;
-  /** Extra query params preserved on page links (e.g. `{ tab: "resolved" }`). */
   query?: Record<string, string>;
-  /** Items per page — used for the "Showing A–B of N" label. */
   pageSize?: number;
 }) {
   const hrefFor = (target: number): AppHref => {
@@ -31,7 +29,6 @@ export function PaginationNav({
   };
   /* basePath is a validated route (static or project-scoped); the search suffix is allowed by Route. */
 
-  // Numbered window: first … current±1 … last (max 5 numbers + ellipses).
   const windowPages: (number | "gap-start" | "gap-end")[] = [];
   if (totalPages > 1) {
     const candidates = new Set<number>([
@@ -61,8 +58,7 @@ export function PaginationNav({
         ? "1 item"
         : `${total} items`;
 
-  // Always render the nav slot so single-page lists don't shift layout when
-  // filters change the result count.
+  // Always render the slot so single-page lists don't shift layout.
   if (totalPages <= 1) {
     return (
       <nav

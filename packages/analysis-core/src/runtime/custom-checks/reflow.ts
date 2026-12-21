@@ -6,10 +6,7 @@ import { selectorOf } from "./widget-keyboard-utils.ts";
 
 export const REFLOW_VIEWPORT = { width: 320, height: 568 } as const;
 
-/**
- * WCAG 1.4.10 two-dimensional layout exceptions. Horizontal scrolling is
- * legitimate for tables, maps, diagrams, video, and similar content.
- */
+/** WCAG 1.4.10 exceptions: tables, maps, diagrams and video may scroll sideways. */
 export function isTwoDimensionalLayout(
   tagName: string,
   role: string | null,
@@ -44,9 +41,7 @@ export async function reflowViolation(
           `return (${twoDSrc})`,
         )() as typeof isTwoDimensionalLayout;
 
-        // An over-wide element clipped by an ancestor (`overflow: hidden/clip`,
-        // e.g. a decorative blurred circle inside a hero) cannot widen the
-        // page; only unclipped ones can be the cause.
+        // An over-wide element clipped by an ancestor cannot widen the page.
         function isClippedByAncestor(el: Element): boolean {
           let current = el.parentElement;
           while (current && current !== document.body) {
@@ -86,10 +81,7 @@ export async function reflowViolation(
           document.body.scrollWidth > document.body.clientWidth + 1;
         if (!overflow) return null;
 
-        // Candidate-first: rect reads share one layout, while the exemption
-        // walk calls getComputedStyle per ancestor (forced style recalc each
-        // time). Only ancestors of over-wide elements pay for that walk —
-        // same first-wide-non-exempt result, far fewer style reads.
+        // Candidate-first: only ancestors of over-wide elements pay the getComputedStyle walk.
         const limit = root.clientWidth + 1;
         let wide: HTMLElement | null = null;
         let sawExempt = false;
@@ -113,9 +105,7 @@ export async function reflowViolation(
         }
 
         if (wide) return captureHit(wide);
-        // The page scrolls sideways, no exempt 2D content explains it, and the
-        // only over-wide elements are clipped by an ancestor: something else
-        // widens the page. Report the document, not an innocent clipped node.
+        // Only clipped elements are wide: report the document, not an innocent clipped node.
         if (sawClipped && !sawExempt) return captureHit(root);
         return null;
       },

@@ -1,4 +1,3 @@
-/** Evidence view loader — data-shaping for the `(app)/evidence` route (no JSX here). */
 import "server-only";
 
 import type {
@@ -47,10 +46,6 @@ export interface EvidenceView {
   filtersActive: boolean;
 }
 
-/**
- * Everything the evidence page renders: parsed filters, the evidence window
- * query, and totals derived without extra `count(*)` scans.
- */
 export async function loadEvidenceView(
   projectId: string,
   rawParams: Record<string, string | string[] | undefined>,
@@ -85,8 +80,6 @@ export async function loadEvidenceView(
       { kind: kindFilter, ...filters },
       hasTextOrDateFilter,
     );
-  // The unfiltered total is the sum of the per-kind counts; the kind-only
-  // total is one bucket — no extra count(*) scans needed.
   const totalUnfiltered = [...kindCounts.values()].reduce(
     (sum, value) => sum + value,
     0,

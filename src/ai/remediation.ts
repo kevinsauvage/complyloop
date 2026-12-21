@@ -15,14 +15,7 @@ import {
 } from "./ai-call";
 import type { AiConfig } from "./ai-config";
 
-/**
- * Bounded at the AI output boundary: `attributeValue` flows into
- * `finding.fix.value` and later a source edit, so cap the length and reject
- * characters that cannot land in an HTML/JSX attribute value (`<`, `>`,
- * `"`, backtick, braces, control chars) — they could break out of the
- * `attr="…"` insertion and inject code. Single quotes stay allowed for values
- * like `l'image`.
- */
+/** `attributeValue` lands in a source edit: reject characters that could break out of `attr="…"`. */
 const attributeValueSchema = z
   .string()
   .max(256, { error: "Attribute value is too long." })
@@ -33,22 +26,15 @@ const attributeValueSchema = z
 export const remediationSchema = z.object({
   description: z.string().max(AI_TEXT_MAX_CHARS),
   proposedSnippet: z.string().max(AI_SNIPPET_MAX_CHARS),
-  /** Suggested attribute value when the fix inserts/edits an attribute. */
   attributeValue: attributeValueSchema.optional(),
   confidence: confidenceSchema,
 });
 
 export interface AiRemediationResult {
   suggestion: RemediationSuggestion;
-  /** When present, replace an editable insert_attribute fix value. */
   attributeValue?: string;
 }
 
-/**
- * Asks the model for a remediation proposal. Returns null without a resolved
- * config or on failure. Never applies changes — callers put the result at
- * `suggested`.
- */
 export async function generateAiRemediation(
   finding: Finding,
   control: Control,

@@ -1,4 +1,3 @@
-/** Settings view loader — data-shaping for the settings tab (no JSX here). */
 import "server-only";
 
 import {
@@ -33,15 +32,11 @@ export interface SettingsView {
   branches: string[];
 }
 
-/** Everything the settings page renders, derived in one place. */
 export async function loadSettingsView(
   projectId: string,
 ): Promise<SettingsView> {
   const { project, caps } = await loadProjectPage(projectId);
 
-  // Only the latest assessment record is rendered here. The full runtime load
-  // would read every requirement row plus the workspace evidence window for
-  // data this page never shows.
   const latestAssessments = await listLatestAssessmentForProject(
     await getDrizzle(),
     project.id,

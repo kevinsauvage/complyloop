@@ -61,7 +61,6 @@ function severityDotClass(severity: Severity): string {
   }
 }
 
-/** Scannable row: severity dot + title first, meta as muted text (no badge stack). */
 function FindingsBulkRowContent({
   projectId,
   finding,

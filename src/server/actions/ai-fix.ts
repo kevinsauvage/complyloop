@@ -35,8 +35,6 @@ export async function generateAiFixAction(
   void _formData;
   return runAction(async () => {
     const findingId = parseEntityId(findingIdRaw);
-    // Light preview reads (single finding row + project guard) instead of the
-    // full tenancy load: checkout + AI run outside the write transaction below.
     const finding = await requireFinding(findingId);
     const project = await requireProjectAccess(
       finding.projectId,
@@ -53,20 +51,17 @@ export async function generateAiFixAction(
         "Connect a GitHub repository before generating a patch.",
       );
     }
-    // Rate-limit before any GitHub I/O: even a deterministic fix reads the
-    // file and re-scans it through `generatePatchCandidateForFinding`.
+    // Rate-limit before any GitHub I/O.
     const sessionUserId = (await getSession())?.user?.id;
     if (sessionUserId) await assertAiRateLimit(sessionUserId);
     await assertAiOrgRateLimit(project.orgId);
     const control = controlById(finding.controlId);
-    // Deterministic fixes must keep working without AI; only the AI path
-    // resolves credentials.
+    // Deterministic fixes must keep working without AI.
     const needsAi = !hasSafeDeterministicFix(finding);
     const config = needsAi
       ? await prepareAiCallForOrg(project.orgId, AI_PATCH_UNAVAILABLE_MESSAGE)
       : null;
-    // File read + AI + re-verify run outside any write lock (see P2-8 /
-    // remediation-verify.ts); the transaction below only persists the candidate.
+    // File read, AI and re-verify run outside any write lock.
     const candidate = await generatePatchCandidateForFinding(
       project,
       finding,

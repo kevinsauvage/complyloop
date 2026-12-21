@@ -53,12 +53,7 @@ const CAROUSEL_TAGS = new Set([
   "Flickity",
 ]);
 const NONE_VALUES = new Set(["none", "unset", "initial", "inherit"]);
-/**
- * Tailwind's built-in looping utilities only. A project's own
- * `animate-pulse-subtle` / `animate-spin-slow` is defined in CSS this file
- * cannot read (it may be a 5% opacity shift, or finite), so it is not guessed
- * to be looping motion.
- */
+/** Tailwind's own looping utilities only: a project's `animate-*` lives in CSS this file cannot read. */
 const INFINITE_TAILWIND = /\banimate-(?:spin|pulse|bounce|ping)(?![\w-])/i;
 const ENTRANCE_MOTION =
   /\banimate-(?:in|out)\b|\b(?:fade|slide|zoom)-(?:in|out)\b/i;
@@ -115,18 +110,14 @@ function styleHasInfiniteAnimation(node: JsxTagNode): boolean {
   return infinite && hasAnimationCue;
 }
 
-/** Variants that only apply once the user hovers, focuses or presses. */
 const USER_TRIGGERED_VARIANT =
   /^(?:(?:group|peer)(?:\/[\w-]+)?-)?(?:hover|focus|focus-visible|focus-within|active)$/;
-/** `[animation-iteration-count:5]`: the animation stops by itself. */
 const FINITE_ITERATION_COUNT = /\[animation-iteration-count:\d+\]/;
 
 function classNameHasInfiniteMotion(className: string): boolean {
   if (!className) return false;
   if (ENTRANCE_MOTION.test(className)) return false;
   if (FINITE_ITERATION_COUNT.test(className)) return false;
-  // Only classes that apply on load can move on their own: `group-hover:` or
-  // `focus:` animations need a user gesture first.
   const autoClasses = className
     .split(/\s+/)
     .filter(
@@ -140,14 +131,8 @@ function classNameHasInfiniteMotion(className: string): boolean {
   return INFINITE_TAILWIND.test(autoClasses);
 }
 
-/**
- * A loading spinner inside a status region is an essential activity
- * indicator (WCAG 2.2.2 exempts it), not decorative motion to pause.
- */
+/** A spinner in a status region is an essential indicator (WCAG 2.2.2 exempt). */
 function insideStatusIndicator(node: JsxTagNode): boolean {
-  // The element is itself a loading indicator: a `Loader2`/`Spinner`
-  // component, or a decorative (aria-hidden) spinning icon. Nothing else
-  // legitimately spins on a timer.
   if (/loader|spinner|loading/i.test(tagNameOf(node))) return true;
   const spins = /\banimate-spin\b/.test(classNameTextOf(node));
   if (spins && getAttribute(node, "aria-hidden") !== undefined) return true;
@@ -278,9 +263,7 @@ function carouselLikelyAutoAdvances(node: JsxTagNode): boolean {
     }
   }
 
-  // No autoplay prop and no interval (`absent`): carousels do not auto-advance
-  // by default (Swiper/Embla need an explicit autoplay module), so a missing
-  // prop is not evidence. A dynamic `autoplay={maybe}` still warns.
+  // Carousels don't auto-advance by default, so a missing prop is not evidence.
   return autoplay === "unknown";
 }
 

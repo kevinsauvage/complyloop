@@ -1,9 +1,4 @@
-/**
- * "Copy for AI" handoffs: Markdown prompts a developer pastes into their own
- * coding assistant. Plain text only — nothing here calls a model, writes
- * evidence, or changes a status; the assistant's answer re-enters the product
- * only through the normal human-approved remediation flow.
- */
+/** Plain text: nothing here calls a model, writes evidence or changes a status. */
 import "server-only";
 
 import type { Finding } from "@complyloop/analysis-core/contract/entities";
@@ -27,7 +22,6 @@ type HandoffProject = Pick<Project, "name" | "github" | "runtimeBaseUrl">;
 
 export type UnverifiableRequirementHandoff = {
   control: HandoffControl;
-  /** Human label for why automation could not decide (`unableToVerifyReasonLabel`). */
   reason: string;
 };
 
@@ -57,7 +51,7 @@ function controlRef(control: HandoffControl): string {
   return `${codes.join(" · ")} — ${control.title}`;
 }
 
-/** Fence longer than any backtick run in `text`, so snippets cannot break out. */
+/** Fence longer than any backtick run, so snippets cannot break out. */
 function fenced(text: string, lang = ""): string {
   const longestRun = Math.max(
     0,
@@ -122,7 +116,6 @@ function findingBody(item: FindingHandoff): string[] {
   ];
 }
 
-/** All `unable_to_verify` requirements → one manual-review prompt. */
 export function unableToVerifyHandoff(
   project: HandoffProject,
   items: readonly UnverifiableRequirementHandoff[],
@@ -155,7 +148,6 @@ export function unableToVerifyHandoff(
   return `${lines.join("\n")}\n`;
 }
 
-/** One finding → a focused fix prompt. */
 export function findingHandoff(
   project: HandoffProject,
   item: FindingHandoff,
@@ -176,7 +168,6 @@ export function findingHandoff(
   return `${lines.join("\n")}\n`;
 }
 
-/** Several findings (e.g. the open findings on a list page) → one batch prompt. */
 export function findingsBatchHandoff(
   project: HandoffProject,
   items: readonly FindingHandoff[],

@@ -35,14 +35,8 @@ import {
 } from "@complyloop/analysis-core/contract/statuses";
 
 /**
- * Source of truth is the typed `payload` (JSONB); the sibling indexed columns
- * are projections of that payload. Indexes need columns, so we keep a few
- * (projectId, status, …) in sync via the repo mappers — the only writers. No
- * full normalization: a column never holds anything the payload does not.
- * Evidence is a dedicated table: insert-only from the app (never updated/deleted).
- *
- * Foreign keys use ON DELETE CASCADE on mutable tables. Evidence has no FKs —
- * rows outlive project disconnect and organization deletion.
+ * `payload` is the source of truth; columns are projections written by the repo mappers only.
+ * Evidence is insert-only and has no FKs: rows outlive project disconnect and org deletion.
  */
 
 function sqlIn(column: ReturnType<typeof sql>, values: readonly string[]) {
@@ -71,23 +65,15 @@ export const memberships = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     userId: text("user_id"),
     githubLogin: text("github_login").notNull(),
-    /** GitHub numeric account id a pending invite is bound to. */
     githubUserId: text("github_user_id"),
     role: text("role").notNull(),
     payload: jsonb("payload").$type<OrgMembership>().notNull(),
   },
   (table) => [
-    index("memberships_org_id_idx").on(table.orgId),
     index("memberships_user_id_idx").on(table.userId),
     index("memberships_github_user_id_unclaimed_idx")
       .on(table.githubUserId)
       .where(sql`${table.userId} IS NULL`),
-    index("memberships_github_login_idx").on(table.githubLogin),
-    // Login lookup without an org (`lower(github_login) = $1`) cannot use the
-    // composite (org_id, lower(...)) unique index.
-    index("memberships_github_login_lower_idx").on(
-      sql`lower(${table.githubLogin})`,
-    ),
     uniqueIndex("memberships_org_user_uidx")
       .on(table.orgId, table.userId)
       .where(sql`${table.userId} IS NOT NULL`),
@@ -114,11 +100,9 @@ export const projects = pgTable(
   },
   (table) => [
     index("projects_org_id_idx").on(table.orgId),
-    // Webhook path looks up a repo by lower(fullName) with no org_id.
     index("projects_github_fullname_lower_idx").on(
       sql`lower((${table.payload}->'github'->>'fullName'))`,
     ),
-    // Webhook path resolves by the stable repo id first (survives renames).
     index("projects_github_repo_id_idx")
       .on(sql`(${table.payload}->'github'->>'repoId')`)
       .where(sql`${table.payload}->'github'->>'repoId' IS NOT NULL`),
@@ -152,7 +136,6 @@ export const requirements = pgTable(
   ],
 );
 
-/** Assessment payload: the whole entity. Source state rides in the JSONB. */
 export type AssessmentPayload = Assessment;
 
 export const assessments = pgTable(
@@ -162,9 +145,7 @@ export const assessments = pgTable(
     projectId: text("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    /** Denormalized `payload.startedAt` — assessments always sort on it. */
     startedAt: timestamp("started_at", { withTimezone: true, mode: "string" }),
-    /** Denormalized `payload.completedAt` — assessments always sort on it. */
     completedAt: timestamp("completed_at", {
       withTimezone: true,
       mode: "string",
@@ -173,7 +154,6 @@ export const assessments = pgTable(
   },
   (table) => [
     index("assessments_project_id_idx").on(table.projectId),
-    // Latest-per-project ordering on real columns (see 0006).
     index("assessments_project_completed_at_idx").on(
       table.projectId,
       table.completedAt.desc(),
@@ -194,31 +174,11 @@ export const findings = pgTable(
       .notNull()
       .references(() => assessments.id, { onDelete: "cascade" }),
     status: text("status").notNull(),
-    /**
-     * Denormalized `payload.kind` (`violation` = hard fail that blocks a
-     * requirement, `warning` = review signal). The org portfolio groups open
-     * violations per project, so it must not be a JSON path.
-     */
+    /** `violation` blocks a requirement, `warning` is a review signal. */
     kind: text("kind").notNull(),
-    /**
-     * Denormalized engine bucket (`ast`/`runtime`, derived from `analyzerId`
-     * via `engineFor` at write time) so list filters run in SQL. Synced from
-     * the payload by the repo mappers — the only writers.
-     */
     engine: text("engine").notNull(),
-    /**
-     * Denormalized `SEVERITY_RANK` (contract/statuses): lower sorts first.
-     * Lets list loads order + cap in SQL (`ORDER BY severity_rank, id`) with
-     * the same order as the JS fallback sort. Synced from the payload by the
-     * repo mappers — the only writers.
-     */
     severityRank: integer("severity_rank").notNull(),
-    /**
-     * Denormalized `payload.detectedAt` as a real timestamp: a sticky human
-     * decision is re-armed by violations detected after it, which compared ISO
-     * strings as text before. Nullable — a legacy row with no parseable value
-     * reads as "unknown", never "long ago".
-     */
+    /** Nullable: an unparseable legacy value reads as "unknown", never "long ago". */
     detectedAt: timestamp("detected_at", {
       withTimezone: true,
       mode: "string",
@@ -231,20 +191,16 @@ export const findings = pgTable(
       table.projectId,
       table.assessmentId,
     ),
-    // Severity-first list loads: status-scoped, ordered, capped.
     index("findings_project_status_severity_idx").on(
       table.projectId,
       table.status,
       table.severityRank,
       table.id,
     ),
-    // Control-scoped list filter + open-count group-by.
     index("findings_project_control_idx").on(table.projectId, table.controlId),
-    // Sticky-decision re-arm: open findings per control detected after a date.
     index("findings_open_detected_idx")
       .on(table.projectId, table.controlId, table.detectedAt)
       .where(sql`${table.status} = 'open'`),
-    // Open-violation counts per project (portfolio table).
     index("findings_project_status_kind_idx").on(
       table.projectId,
       table.status,
@@ -296,14 +252,12 @@ export const alerts = pgTable(
   },
   (table) => [
     index("alerts_project_id_idx").on(table.projectId),
-    // Nav attention counts unread alerts per project on every page.
     index("alerts_project_unread_idx")
       .on(table.projectId)
       .where(sql`${table.read} = false`),
   ],
 );
 
-/** AI-drafted reviews of manual requirements; a person decides each one. */
 export const requirementAiReviews = pgTable(
   "requirement_ai_reviews",
   {
@@ -345,7 +299,6 @@ export const evidence = pgTable(
     controlId: text("control_id"),
     findingId: text("finding_id"),
     assessmentId: text("assessment_id"),
-    /** Who caused the entry (GitHub login or user id); null = automated. */
     actor: text("actor"),
     detail: jsonb("detail").$type<Record<string, unknown>>(),
   },
@@ -361,7 +314,6 @@ export const evidence = pgTable(
   ],
 );
 
-/** Encrypted GitHub OAuth tokens (AES-256-GCM fields; plaintext never stored). */
 export const githubTokens = pgTable("github_tokens", {
   userId: text("user_id").primaryKey(),
   v: integer("v").notNull(),
@@ -378,22 +330,6 @@ export const githubTokens = pgTable("github_tokens", {
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
 });
 
-/** Idempotency keys for GitHub webhook deliveries (`x-github-delivery`). */
-export const webhookDeliveries = pgTable(
-  "webhook_deliveries",
-  {
-    deliveryId: text("delivery_id").primaryKey(),
-    processedAt: timestamp("processed_at", {
-      withTimezone: true,
-      mode: "string",
-    }).notNull(),
-  },
-  (table) => [
-    index("webhook_deliveries_processed_at_idx").on(table.processedAt),
-  ],
-);
-
-/** Persistent, cross-instance action limits. Rows expire logically by window. */
 export const rateLimitBuckets = pgTable(
   "rate_limit_buckets",
   {
@@ -414,11 +350,7 @@ export const rateLimitBuckets = pgTable(
   ],
 );
 
-/**
- * Organization-level AI Gateway key (BYOK). AES-256-GCM envelope sealed with
- * `AI_KEYS_ENCRYPTION_KEY` and the org id as AAD (`src/server/ai/secret-box.ts`);
- * never plaintext. One row per org.
- */
+/** Sealed with `AI_KEYS_ENCRYPTION_KEY` and the org id as AAD; never plaintext. */
 export const orgAiSettings = pgTable("org_ai_settings", {
   orgId: text("org_id")
     .primaryKey()
@@ -427,7 +359,6 @@ export const orgAiSettings = pgTable("org_ai_settings", {
   iv: text("iv").notNull(),
   tag: text("tag").notNull(),
   ciphertext: text("ciphertext").notNull(),
-  /** Last four characters of the key, for the "••••abcd" display only. */
   keyLast4: text("key_last4").notNull(),
   updatedBy: text("updated_by").notNull(),
   updatedAt: timestamp("updated_at", {
@@ -438,11 +369,7 @@ export const orgAiSettings = pgTable("org_ai_settings", {
     .defaultNow(),
 });
 
-/**
- * Append-friendly audit trail for AI configuration changes. Org-level events
- * cannot use the project-scoped compliance evidence stream (frozen vocabulary,
- * project-bound reads), and the key is never recorded here.
- */
+/** Org-level events cannot use the project-scoped evidence stream; the key is never recorded. */
 export const orgAiSettingsEvents = pgTable(
   "org_ai_settings_events",
   {
@@ -451,7 +378,6 @@ export const orgAiSettingsEvents = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     at: timestamp("at", { withTimezone: true, mode: "string" }).notNull(),
-    /** GitHub login or user id of the admin who made the change. */
     actor: text("actor").notNull(),
     action: text("action").notNull(),
     model: text("model"),

@@ -11,18 +11,13 @@ const IGNORED_DIRECTORIES = [
   "__mocks__",
 ];
 
-/**
- * Test, spec and story files are not shipped UI: scanning them reports
- * fixtures (`<FormError id="x-error" />` in a unit test) as product defects.
- */
+/** Scanning tests and stories reports fixtures as product defects. */
 const NON_SHIPPED_FILE = /\.(?:test|spec|stories|story)\.[cm]?[jt]sx?$/;
 
 export type SourceExtensionSet = "jsx" | "script";
 
 const EXTENSIONS: Record<SourceExtensionSet, ReadonlySet<string>> = {
-  /** Assessed UI sources (AST checks). */
   jsx: new Set(["tsx", "jsx"]),
-  /** Broader tree for connectability checks. */
   script: new Set(["tsx", "jsx", "ts", "js"]),
 };
 
@@ -32,10 +27,8 @@ function matchesSourceSet(
 ): boolean {
   const segments = relativePath.split(path.sep);
   const basename = segments[segments.length - 1] ?? "";
-  // No dot-segment at any level (the old `dot: false`).
   if (segments.some((segment) => segment.startsWith("."))) return false;
-  // Shared `**/<dir>/**` ignores apply to directories, not to a root-level
-  // file that merely shares the name (e.g. `dist.ts` is still a source).
+  // Directory ignores do not apply to a root file sharing the name (`dist.ts` is a source).
   if (
     segments
       .slice(0, -1)
@@ -60,8 +53,6 @@ function walkSourceFiles(
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
-      // Missing/unreadable root (e.g. a checkout that never landed) lists
-      // nothing, matching the old glob's empty result.
       return;
     }
     for (const entry of entries) {
@@ -87,10 +78,6 @@ function walkSourceFiles(
   return results;
 }
 
-/**
- * Absolute paths to source files under `rootPath`, sorted.
- * Shares one ignore/extension predicate with scan, monitor, and connect.
- */
 export function listSourceFiles(
   rootPath: string,
   extensions: SourceExtensionSet = "jsx",

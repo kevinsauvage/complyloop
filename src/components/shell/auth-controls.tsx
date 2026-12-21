@@ -17,11 +17,7 @@ import { signOutAction } from "@/server/actions/auth";
 
 import { SignInWithGitHubButton } from "./sign-in-with-github-button";
 
-/**
- * Sign-out row for the account menu. The form lives outside the menu item and
- * the item submits it via `onSelect`, so screen readers and keyboards get a
- * full-row target instead of a nested form-in-menu-item.
- */
+/** The form sits outside the menu item, which submits it via `onSelect`: no form nested in a menu item. */
 function SignOutMenuItem() {
   const formId = useId();
   return (
@@ -80,11 +76,7 @@ export function AuthControls({
           >
             <Avatar className="size-7">
               {user.image ? (
-                // Radix `AvatarImage` keeps the fallback/error logic; `asChild`
-                // lets it drive a `next/image` (intrinsic 28px size → no CLS,
-                // optimized + `remotePatterns` allowlisted in next.config.ts).
-                // `src` is required on `AvatarImage` itself: that is what Radix
-                // probes to decide when to swap the fallback for the image.
+                // `src` must stay on `AvatarImage`: Radix probes it to swap the fallback.
                 <AvatarImage asChild src={user.image}>
                   <Image src={user.image} alt="" width={28} height={28} />
                 </AvatarImage>

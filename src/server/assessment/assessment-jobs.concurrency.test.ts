@@ -11,8 +11,8 @@ import {
 import {
   claimNextAssessmentJob,
   completeAssessmentJob,
-  refreshAssessmentJobLease,
   releaseInFlightAssessmentJobs,
+  touchAssessmentJob,
 } from "./assessment-job-lease";
 import {
   activeAssessmentJobForProject,
@@ -101,6 +101,29 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
     });
   });
 
+  it("does not roll a coalesced job back when a folded delivery is redelivered", async () => {
+    const push = (key: string, ref: string) =>
+      enqueueAssessmentJob({
+        projectId: projectA,
+        trigger: "webhook",
+        idempotencyKey: `${key}-${suffix}`,
+        payload: { ref, eventName: "push" },
+      });
+    const first = await push("d1", "sha-a");
+    await push("d2", "sha-b");
+    await push("d3", "sha-c");
+
+    const redelivered = await push("d2", "sha-b");
+    expect(redelivered.id).toBe(first.id);
+    expect(redelivered.payload.ref).toBe("sha-c");
+
+    const job = await claimOurs();
+    expect(job?.id).toBe(first.id);
+    if (job) await completeAssessmentJob(job);
+    const afterRun = await push("d2", "sha-b");
+    expect(afterRun.id).toBe(first.id);
+  });
+
   it("fails a malformed payload instead of scanning it", async () => {
     await createJobQueue(await getDrizzle()).send(
       ASSESSMENT_QUEUE,
@@ -133,21 +156,15 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
   it("stops the heartbeat once the job is cancelled", async () => {
     await enqueueAssessmentJob({ projectId: projectA, trigger: "manual" });
     const job = await claimOurs();
-    if (!job?.leaseExpiresAt || !job.startedAt) throw new Error("no lease");
-    const lease = {
-      id: job.id,
-      attempts: job.attempts,
-      leaseExpiresAt: job.leaseExpiresAt,
-      startedAt: job.startedAt,
-    };
-    expect(await refreshAssessmentJobLease(lease)).toBe(job.leaseExpiresAt);
+    if (!job) throw new Error("no job");
+    expect(await touchAssessmentJob(job)).toBe(true);
 
     const cancelled = await cancelAssessmentJob({
       projectId: projectA,
       jobId: job.id,
     });
     expect(cancelled?.status).toBe("cancelled");
-    expect(await refreshAssessmentJobLease(lease)).toBeNull();
+    expect(await touchAssessmentJob(job)).toBe(false);
     expect(
       await cancelAssessmentJob({ projectId: projectB, jobId: job.id }),
     ).toBeNull();
@@ -156,7 +173,7 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
   it("fences out a worker whose job another worker re-claimed", async () => {
     await enqueueAssessmentJob({ projectId: projectA, trigger: "manual" });
     const first = await claimOurs();
-    if (!first?.leaseExpiresAt || !first.startedAt) throw new Error("no lease");
+    if (!first) throw new Error("no job");
     await releaseInFlightAssessmentJobs("heartbeat lapsed");
     const drizzle = await getDrizzle();
     await drizzle.execute(sql`
@@ -165,13 +182,7 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
     const second = await claimOurs();
     expect(second).toMatchObject({ id: first.id, attempts: 2 });
 
-    const staleLease = {
-      id: first.id,
-      attempts: first.attempts,
-      leaseExpiresAt: first.leaseExpiresAt,
-      startedAt: first.startedAt,
-    };
-    expect(await refreshAssessmentJobLease(staleLease)).toBeNull();
+    expect(await touchAssessmentJob(first)).toBe(false);
     expect(
       await getAssessmentJobStatus(drizzle, first.id, first.attempts),
     ).toBeUndefined();

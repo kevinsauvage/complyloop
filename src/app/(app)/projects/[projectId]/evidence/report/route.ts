@@ -1,6 +1,3 @@
-// Colocated with the evidence page on purpose: this download endpoint serves
-// that page's export menu (route handlers don't inherit layouts, so the (app)
-// group here is organizational only).
 import { loadReportInput } from "@/server/reporting/report";
 import { buildReportMarkdown } from "@/server/reporting/report-markdown";
 
@@ -24,8 +21,6 @@ export async function GET(
   if (!context.ok) return context.response;
 
   const { project, input } = context;
-  // Markdown is the engineering view: the handoff engineers paste into a PR or
-  // a ticket. The audit artifact is the HTML report.
   const markdown = buildReportMarkdown(input);
 
   const safeName = sanitizeDownloadFilename(project.name, "project");

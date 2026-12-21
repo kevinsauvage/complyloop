@@ -32,12 +32,7 @@ function baselineExplanation(finding: Finding): Explanation | undefined {
   );
 }
 
-/**
- * Rendered-page location block. Axe findings historically carried no
- * `elementLabel`, so derive `tag "visible text"` from the stored snippet —
- * existing rows become readable without a re-scan. The selector stays as a
- * copyable DevTools locator, never the headline.
- */
+/** Older axe findings have no `elementLabel`: derive one from the snippet, no re-scan needed. */
 function DomElementBlock({ finding }: { finding: Finding }) {
   if (!isDomLocation(finding.location)) return null;
   const location = finding.location;
@@ -117,11 +112,9 @@ export function FindingUnderstandCard({
   finding: Finding;
   canRemediate: boolean;
   aiAvailable: boolean;
-  /** Why AI is blocked, replacing the generic unavailable copy. */
   aiUnavailableMessage?: string | null;
   /** The project's own org: it may not be the active one. */
   aiSettingsHref: `/org?${string}`;
-  /** `owner/repo` — enables the exact-line GitHub blob link. */
   githubFullName?: string;
   defaultBranch?: string;
 }) {

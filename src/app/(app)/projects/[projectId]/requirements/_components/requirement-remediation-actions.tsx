@@ -51,12 +51,9 @@ export function RequirementRemediationActions({
 }: {
   control: Control;
   requirement: Requirement;
-  /** Temporary exception past its expiry, awaiting the next clearing pass. */
   exceptionLapsed: boolean;
   canDecide: boolean;
 }) {
-  // Drives the conditional `required` on the expiry date (server enforces it
-  // too — this just surfaces the requirement before submit).
   const [exceptionReason, setExceptionReason] = useState("not_applicable");
 
   if (!canDecide && !requirement.humanPass && !requirement.exception) {

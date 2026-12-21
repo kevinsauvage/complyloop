@@ -3,17 +3,13 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { DrizzleDb } from "../postgres.ts";
 import { orgAiSettings, orgAiSettingsEvents } from "../schema.ts";
 
-/**
- * Stored org AI Gateway configuration. The key is an encrypted envelope:
- * sealing and opening live in `src/server/ai/secret-box.ts`.
- */
+/** The key is an encrypted envelope sealed in `src/server/ai/secret-box.ts`. */
 export interface OrgAiSettingsRow {
   orgId: string;
   model: string;
   iv: string;
   tag: string;
   ciphertext: string;
-  /** Last four characters of the API key, for display only. */
   keyLast4: string;
   updatedBy: string;
   updatedAt: string;
@@ -48,7 +44,6 @@ export async function deleteOrgAiSettings(
   await db.delete(orgAiSettings).where(eq(orgAiSettings.orgId, orgId));
 }
 
-/** Ops signal: stored keys exist, so the encryption secret is required. */
 export async function countOrgAiSettings(db: DrizzleDb): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -70,7 +65,6 @@ export interface OrgAiSettingsEventRow {
   id: string;
   orgId: string;
   at: string;
-  /** GitHub login or user id of the admin. */
   actor: string;
   action: OrgAiEventAction;
   model: string | null;

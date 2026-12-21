@@ -1,24 +1,6 @@
 /**
- * GitHub connector facade — the single entry point for app/assessment code
- * that needs GitHub *operations* (repo listing, install tokens, PRs).
- * Internal modules (`github.ts`, `github-app.ts`, `github-access.ts`,
- * `pr.ts`, `github-tokens.ts`, `webhook-deliveries.ts`)
- * are leaves: Octokit details, token cryptography, and git plumbing stay
- * behind this facade.
- *
- * Deliberate direct-leaf imports (not facade violations):
- * - `github-tokens.ts` crypto + `access-token.ts` request vault (`next/*`):
- *   the auth root (`src/auth.ts`), `access-token.ts` consumers, and token
- *   seeding import these directly. The connector must stay worker-bundle-safe
- *   (the GH action bundles it via `scripts/build-worker.mjs` — no `next/*`
- *   imports allowed here), so the request-scoped token vault stays a leaf.
- * - `webhook-deliveries.ts` idempotency: owned by the webhook route.
- * - `assertProductionGitHubApp` in the auth root: composition-root config
- *   gate, not an operation.
- *
- * Out of scope (different owners): ephemeral checkouts
- * (`assessment/repo-checkout.ts` composes token + clone), and webhook delivery
- * idempotency (the webhook route).
+ * Facade for GitHub operations. Must stay worker-bundle-safe (no `next/*`), so the request-scoped
+ * token vault (`access-token.ts`) stays a leaf imported directly.
  */
 import "server-only";
 
@@ -42,13 +24,8 @@ export type { GitHubRepoSummary };
 export { assertBranchExists, isGitHubAppConfigured };
 export { createInstallationAccessToken, resolveUserInstallationForRepo };
 
-/** Installation token for clone / PR / Checks. Null when not App-connected. */
 export { resolveProjectGitHubToken as getProjectToken };
 
-/**
- * The project's repository and an installation token, or a `PublicError`
- * saying what to repair (missing metadata, or not connected via the App).
- */
 export async function requireProjectRepoAccess(
   project: Project,
 ): Promise<{ fullName: string; accessToken: string }> {
@@ -71,10 +48,8 @@ export async function requireProjectRepoAccess(
   return { fullName, accessToken };
 }
 
-/** Public install URL for the GitHub App (repair banner, picker empty state). */
 export { githubAppInstallUrl };
 
-/** Repositories available to connect for a signed-in user's access token. */
 export function listAvailableRepos(options: {
   accessToken: string;
   perPage?: number;
@@ -89,14 +64,9 @@ export function listAvailableRepos(options: {
   });
 }
 
-/** Single repository metadata for a user access token (connect flow). */
 export { fetchGitHubRepo as fetchRepo };
 
-/**
- * Files that differ between two commits of a connected project, or `null` when
- * the range cannot be compared (force-push, API or token failure, 300+ files).
- * `null` means "scan the whole tree".
- */
+/** `null` means "scan the whole tree". */
 export async function compareProjectCommits(
   project: Project,
   base: string,
@@ -104,8 +74,7 @@ export async function compareProjectCommits(
 ): Promise<ChangedPath[] | null> {
   const fullName = project.github?.fullName;
   if (!fullName) return null;
-  // A token failure is one more "cannot compare": scan the whole tree rather
-  // than fail the run.
+  // A token failure is one more "cannot compare": scan the whole tree.
   const accessToken = await resolveProjectGitHubToken(project).catch(
     () => null,
   );
@@ -113,8 +82,4 @@ export async function compareProjectCommits(
   return compareCommitFiles({ fullName, accessToken, base, head });
 }
 
-/**
- * Apply a verified patch on a fresh checkout, then commit, push, and open a
- * draft PR. Checkout + token handling stay inside `pr.ts`.
- */
 export { preparePullRequest as createProjectPullRequest };

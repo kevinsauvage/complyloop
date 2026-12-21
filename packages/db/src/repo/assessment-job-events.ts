@@ -33,10 +33,6 @@ export async function listJobEvents(
     .limit(1_000);
 }
 
-/**
- * Assessment id → job, from the completion evidence (written with the results,
- * unlike events), for runs recent enough to still have their step detail.
- */
 export async function jobIdsByAssessment(
   drizzle: DrizzleDb,
   projectId: string,

@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 
-import { resolveAuthSecret } from "@/auth-secret";
+import { resolveAuthSecret, sessionCookieIsSecure } from "@/auth-secret";
 import {
   assertProductionGitHubAuth,
   isGitHubAuthConfigured,
@@ -30,13 +30,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     : [],
   secret: authSecret,
   trustHost: true,
-  // Explicit session lifetimes (not NextAuth defaults): 30-day sessions with
-  // a daily refresh so active users keep a sliding window without re-login.
+  useSecureCookies: sessionCookieIsSecure(),
   session: { maxAge: 30 * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
   events: {
     async signIn(message) {
-      // Without a DB adapter, Auth.js mints a random UUID as `user.id`. Identity
-      // in this app is GitHub's stable account id (same as jwt.sub).
+      // Without a DB adapter, Auth.js mints a random UUID as `user.id`; identity is GitHub's account id.
       const account = message.account;
       if (account?.provider !== "github" || !account.providerAccountId) return;
       const userId = String(account.providerAccountId);
@@ -62,16 +60,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     async jwt({ token, account, profile }) {
-      // Only enforce production GitHub App / AUTH_URL on fresh OAuth sign-in.
-      // Decoding an existing session (including Playwright-minted JWTs) must not
-      // throw JWTSessionError when App env is absent.
+      // Enforce production config only on fresh sign-in: decoding an existing session must not throw.
       if (account) {
         assertProductionGitHubAuth();
       }
 
-      // Definitive identity: Auth.js v5 mints a random UUID as user.id on each
-      // OAuth sign-in without a DB adapter. Always use GitHub's stable account
-      // id so ownerUserId, memberships, and github_tokens stay aligned.
       if (account?.provider === "github" && account.providerAccountId) {
         token.sub = String(account.providerAccountId);
       }

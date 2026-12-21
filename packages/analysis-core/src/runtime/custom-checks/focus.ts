@@ -40,12 +40,7 @@ export function snapshotFocusStyles(
   };
 }
 
-/**
- * Focus-visibility comparison (WCAG 2.4.7 / RGAA 10.7). Looking at the focused
- * computed style alone false-positives border-only indicators and false-negatives
- * persistent shadows. The indicator is the *difference* between focused and
- * unfocused appearance. Self-contained so it serializes into `page.evaluate`.
- */
+/** The indicator is the difference between focused and unfocused styles; self-contained for `page.evaluate`. */
 export function hasVisibleFocusIndicator(
   focused: FocusStyleSnapshot,
   unfocused: FocusStyleSnapshot,
@@ -104,10 +99,6 @@ export function hasVisibleFocusIndicator(
   return focused.backgroundColor !== unfocused.backgroundColor;
 }
 
-/**
- * Returns true when recent Tab focus keys cycle among very few elements — a
- * signal of an unintentional keyboard trap (modals are excluded upstream).
- */
 export function isSuspectedKeyboardTrap(
   sequence: readonly string[],
   tailLength = 12,
@@ -121,27 +112,14 @@ export function isSuspectedKeyboardTrap(
   return unique.size <= maxUniqueFocusables;
 }
 
-/**
- * Tab-walk budget per page. Long enough for real-world tab orders (a dense
- * marketing page is ~150 focusables) while bounding the sequential
- * Tab + evaluate round trips a single page can cost. A walk that exceeds it
- * is reported as truncated (see `focusWalkAdvisories`), never as a clean pass.
- */
+/** A walk over budget is reported as truncated, never as a pass. */
 export const MAX_FOCUS_TAB_STEPS = 200;
 const SNAPSHOT_FOCUS_STYLES_SOURCE = snapshotFocusStyles.toString();
 const HAS_VISIBLE_FOCUS_INDICATOR_SOURCE = hasVisibleFocusIndicator.toString();
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/**
- * Single shared Tab traversal for every focus check on the page.
- *
- * The collectors below used to walk up to MAX_TAB_STEPS each (plus a fifth
- * walk for trap detection) — ~400 sequential Tab + evaluate round trips per
- * page, each paying full price on throttled serverless CPU. One walk
- * evaluates every predicate per stop instead: same per-stop coverage and
- * step cap, roughly a quarter of the round trips.
- */
+/** One shared Tab walk for every focus check: a quarter of the round trips. */
 export async function focusCustomViolations(
   page: Page,
   options: { maxStops?: number } = {},
@@ -203,11 +181,7 @@ export async function focusCustomViolations(
   return violations;
 }
 
-/**
- * Every focus check derives from the same walk, so a truncated walk leaves
- * all three unverified — for the checks that found no violation, the honest
- * verdict is `needs_review`, not a silent pass.
- */
+/** A truncated walk leaves every focus check unverified: `needs_review`, not a pass. */
 function focusWalkAdvisories(truncated: {
   walkedStops: number;
   focusableCount: number;
@@ -277,12 +251,6 @@ function takeFocusHit(
   return true;
 }
 
-/**
- * One Tab traversal feeding every focus check: per stop a single evaluate
- * computes the visible/obscured predicates for the focused
- * element and the trap-analysis sequence key. Predicates are verbatim copies
- * of the former per-collector bodies — only the traversal is shared.
- */
 async function collectFocusWalkViolations(
   page: Page,
   maxTabStops: number,
@@ -291,7 +259,6 @@ async function collectFocusWalkViolations(
   trap: CustomViolationNode | null;
   obscured: CustomViolationNode[];
   removed: CustomViolationNode[];
-  /** Set when the tab order is longer than the walk budget. */
   truncated: { walkedStops: number; focusableCount: number } | null;
 }> {
   const visible: CustomViolationNode[] = [];
@@ -364,10 +331,7 @@ async function collectFocusWalkViolations(
     },
   );
 
-  // Walk the whole tab order, not "until a stop adds nothing new": quitting
-  // after the first quiet stop meant everything past the first ~10 stops was
-  // never inspected. Short pages stop once they have cycled, but never before
-  // the 12-stop tail the trap detector needs.
+  // Walk the whole tab order: stopping at the first quiet stop skipped everything past ~10 stops.
   const maxStops = Math.min(maxTabStops, Math.max(focusableCount + 2, 14));
   try {
     for (let stop = 0; stop < maxStops; stop++) {
@@ -391,10 +355,7 @@ async function collectFocusWalkViolations(
             ) {
               return "modal";
             }
-            // Identity is the element's position in the tab order. Keying on
-            // tag + class collapsed sibling links that share a class (a footer
-            // of `a.link-underline`) into one "element", which made a plain
-            // walk through them look like focus cycling between two targets.
+            // Identity is tab-order position: tag + class merged sibling links and faked cycling.
             const position = Array.from(
               document.querySelectorAll(selector),
             ).indexOf(active);
@@ -415,9 +376,7 @@ async function collectFocusWalkViolations(
             );
           }
 
-          // WCAG 2.4.11 fails only when the focused control is *entirely*
-          // hidden, so every sample point (corners + centre) must be covered.
-          // A sticky bar overlapping one edge of a button is not a failure.
+          // WCAG 2.4.11 fails only when the control is entirely hidden, so every sample point must be covered.
           function fullyObscuredAt(
             target: Element,
           ): { x: number; y: number; corner: string } | undefined {
@@ -459,9 +418,7 @@ async function collectFocusWalkViolations(
           }
           if (!el.matches(":focus-visible")) return none;
 
-          // A focus ring that fades in (`transition-all duration-200`) has not
-          // started when the key press returns: settle the element's own
-          // transitions so the focused style is what a user sees, not frame zero.
+          // Settle the focus ring's transitions, or we measure frame zero.
           for (const animation of el.getAnimations()) {
             if (animation instanceof CSSTransition) {
               try {
@@ -548,8 +505,6 @@ async function collectFocusWalkViolations(
     trap,
     obscured,
     removed,
-    // `focusableCount + 2` would need more stops than the budget allows: part
-    // of the tab order was never rendered or inspected.
     truncated:
       focusableCount + 2 > maxStops
         ? { walkedStops: maxStops, focusableCount }

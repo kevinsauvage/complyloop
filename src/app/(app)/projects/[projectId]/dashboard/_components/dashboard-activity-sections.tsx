@@ -106,12 +106,6 @@ function requirementStatus(value: unknown): RequirementStatus | null {
   return REQUIREMENT_STATUSES.find((status) => status === value) ?? null;
 }
 
-/**
- * Regression evidence stores the attribution as
- * `"216 file(s) changed: a.tsx, b.tsx, …"`. The dashboard shows the count and
- * leaves the file list in the evidence log — printing 200 paths made the
- * banner unreadable while adding nothing a reader could act on.
- */
 function changedFilesLabel(changeContext: unknown): string | null {
   if (typeof changeContext !== "string") return null;
   const match = /^(\d+)\s+file(?:s|\(s\))?\s+changed/i.exec(changeContext);
@@ -120,7 +114,6 @@ function changedFilesLabel(changeContext: unknown): string | null {
   return `${count} file${count === 1 ? "" : "s"} changed`;
 }
 
-/** Regressions worth a decision: one compact row each, not a paragraph. */
 export function DashboardRegressionsBanner({
   projectId,
   regressions,
@@ -128,7 +121,6 @@ export function DashboardRegressionsBanner({
 }: {
   projectId: string;
   regressions: EvidenceRecord[];
-  /** Same control resolver the findings queue uses (catalog display). */
   controlById: (controlId: string) => Control;
 }) {
   if (regressions.length === 0) return null;
@@ -207,7 +199,6 @@ export function DashboardRegressionsBanner({
   );
 }
 
-/** Primary work queue: open findings in severity order. */
 export function DashboardFindingsQueue({
   projectId,
   openFindings,
@@ -290,7 +281,6 @@ export function DashboardFindingsQueue({
   );
 }
 
-/** Files touched since the previous scan — the context behind a regression. */
 export function DashboardChangesCard({
   recentChanges,
 }: {
@@ -326,18 +316,13 @@ export function DashboardChangesCard({
   );
 }
 
-/**
- * Job lifecycle evidence repeats what the assessment record already says
- * ("Assessment job completed" followed by "Assessment completed" for the same
- * run). The pipeline card owns live job state; the feed keeps the result.
- */
+/** The pipeline card owns live job state; job lifecycle rows only repeat the assessment record. */
 function isJobLifecycleNoise(record: EvidenceRecord): boolean {
   if (record.kind !== "assessment_job") return false;
   const phase = record.detail?.phase;
   return phase === "queued" || phase === "started" || phase === "completed";
 }
 
-/** Verification + evidence timeline: the project's history, newest first. */
 export function DashboardActivityFeed({
   projectId,
   recentVerified,

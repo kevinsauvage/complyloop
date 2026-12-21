@@ -20,7 +20,6 @@ import { canOnProject } from "@/core/rbac";
 import { withRepoCheckout } from "../assessment/repo-checkout";
 import { normalizeGitHubFullName } from "../github/github";
 
-/** Short filesystem-safe name from a GitHub `owner/repo` full name. */
 export function deriveProjectName(fullName: string): string {
   const base = fullName.trim().split("/").filter(Boolean).at(-1) ?? "project";
   const cleaned = base
@@ -52,13 +51,7 @@ export function uniqueProjectName(db: WorkspaceSlice, desired: string): string {
   );
 }
 
-/**
- * A GitHub repo is already connected for this org when it belongs to the
- * active org. Matches connect-action duplicate detection. The stable repo id
- * also counts: a repo renamed since it was connected still carries its old
- * name until a delivery heals it, and must not be connected a second time
- * under the new one (both projects would then receive every delivery).
- */
+/** The repo id counts too: a renamed repo must not be connected twice (both would get every delivery). */
 export function isConnectedGitHubProject(
   project: Project,
   normalizedFullName: string,
@@ -88,10 +81,6 @@ export function findConnectedGitHubProject(
   );
 }
 
-/**
- * fullName (any casing) → project id for repos already connected in the
- * active org — used by the GitHub picker Connected / Disconnect UI.
- */
 export function connectedGitHubProjectsByFullName(
   projects: ReadonlyArray<Project>,
   activeOrgId: string | null,
@@ -108,23 +97,15 @@ export function connectedGitHubProjectsByFullName(
 
 interface ConnectGitHubRepoInput {
   fullName: string;
-  /** Stable GitHub repository id: the webhook identity that survives renames. */
   repoId: number;
   defaultBranch: string;
   private: boolean;
   ownerUserId: string;
   orgId: string;
-  accessToken: string;
-  /** GitHub App installation id when connecting under least-privilege App access. */
   installationId?: number;
 }
 
-/**
- * Validates that the repository can be assessed (has source files and a
- * supported root). Runs an ephemeral checkout, so callers must invoke it
- * *before* taking the org write lock — a clone takes minutes and would pin a
- * connection + advisory lock for the whole connect.
- */
+/** Clones: call before the org write lock, or the clone pins a connection and a lock. */
 export async function assertGitHubRepoAssessable(input: {
   fullName: string;
   accessToken: string;
@@ -137,11 +118,6 @@ export async function assertGitHubRepoAssessable(input: {
   );
 }
 
-/**
- * Records a validated GitHub repo in the store (no durable workspace on disk).
- * The caller must run `assertGitHubRepoAssessable` first, outside the write
- * lock — the clone is the slow part and must not pin a transaction.
- */
 export async function connectGitHubRepo(
   db: WorkspaceSlice,
   input: ConnectGitHubRepoInput,
@@ -167,12 +143,9 @@ export async function connectGitHubRepo(
     input.repoId,
   );
   if (existing) {
-    // Already connected: no-op, no duplicate evidence.
     return { project: existing, evidence: [] };
   }
 
-  // Validation (ephemeral clone) is the caller's job, before it takes the
-  // org write lock: see `assertGitHubRepoAssessable`.
   const name = uniqueProjectName(db, deriveProjectName(fullName));
   const github: ProjectGitHubMeta = {
     fullName,
@@ -216,17 +189,7 @@ export async function connectGitHubRepo(
   };
 }
 
-/**
- * Disconnects a GitHub project when the actor has `project.connect`.
- * Returns what to persist (scoped rows drop via the project FK cascade).
- * Does not mutate `db`.
- *
- * Retention: disconnecting drops the project's findings/remediations/
- * requirements — only the `project_disconnected` evidence row survives
- * (evidence is FK-less and retained by design; see docs/vercel.md §6). Its
- * `orgId` is the only link left from that evidence to its org once the
- * project row is gone: `deleteEvidenceForOrg` erases by it.
- */
+// Only the FK-less `project_disconnected` evidence survives; its `orgId` is what `deleteEvidenceForOrg` erases by.
 export function disconnectGitHubRepo(
   db: WorkspaceSlice,
   projectId: string,

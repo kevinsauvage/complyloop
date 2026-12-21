@@ -14,7 +14,6 @@ function createErrorRef(): string {
   return crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 }
 
-/** Public copy, or a generic message plus a short reference after logging. */
 export function publicErrorMessage(error: unknown): string {
   if (isPublicError(error)) return error.message;
   const errorRef = createErrorRef();
@@ -22,11 +21,7 @@ export function publicErrorMessage(error: unknown): string {
   return unexpectedActionMessage(errorRef);
 }
 
-/**
- * Canonical server-action idiom: throw `PublicError`, catch here. The callback
- * returns a message, nothing, or `{ message, redirectTo }` when success also
- * moves the client (see `ActionState.redirectTo`).
- */
+/** Throw `PublicError`, catch here. */
 export async function runAction(
   run: () => Promise<string | void | { message: string; redirectTo?: AppHref }>,
 ): Promise<ActionState> {

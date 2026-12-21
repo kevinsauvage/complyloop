@@ -68,8 +68,6 @@ export default async function RequirementsPage({
     targetLabel,
   } = view;
 
-  // "Copy for AI" covers every unable-to-verify requirement in the preset,
-  // not just the current page or filter.
   const controlsById = new Map(
     shippedCatalog().controls.map((control) => [control.id, control]),
   );

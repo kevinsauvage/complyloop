@@ -1,8 +1,3 @@
-/**
- * "Copy summary" on the dashboard: a short Markdown status update to paste
- * into Slack, a standup note, or a PR comment. Plain text built from what the
- * dashboard already loaded — no extra queries, nothing persisted.
- */
 import "server-only";
 
 import type {
@@ -24,23 +19,19 @@ import { formatDateTimeWithZone } from "@/core/datetime";
 import { requirementStatusDisplay } from "@/core/display/status";
 import { effectiveBranch } from "@/server/github/tracked-branch";
 
-/** How many open findings the summary names before "and N more". */
 export const SUMMARY_TOP_FINDINGS = 5;
 
 export type StatusSummaryInput = {
   project: Pick<Project, "name" | "github">;
   latestAssessment: Pick<Assessment, "completedAt" | "filesScanned">;
   counts: Record<RequirementStatus, number>;
-  /** Oldest → newest pass rates from assessment history. */
   trend: ReadonlyArray<{ passRate: number }>;
   openCount: number;
   regressionCount: number;
-  /** Severity-sorted open findings (only the first few are listed). */
   topFindings: ReadonlyArray<{
     finding: Pick<Finding, "id" | "severity" | "location">;
     control: Pick<Control, "code" | "title">;
   }>;
-  /** Absolute app origin, e.g. `https://complyloop.vercel.app`. */
   origin: string;
 };
 
@@ -54,8 +45,7 @@ function passRateLine(
 ): string {
   const rate = passRatePercent(counts);
   if (rate === null) return "- Pass rate: —";
-  // The newest trend point is this assessment; compare the shown (current)
-  // rate with the run before it so the delta matches the number on screen.
+  // Compare with the run before this one so the delta matches the number on screen.
   const previous = trend.length >= 2 ? trend[trend.length - 2] : undefined;
   if (!previous) return `- Pass rate: **${rate}%**`;
   const delta = rate - previous.passRate;

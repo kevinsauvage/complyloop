@@ -10,16 +10,8 @@ import {
 } from "./env";
 
 /**
- * True when the Playwright e2e harness env is explicitly enabled. Key names
- * (`E2E_AUTH_ENABLED`, `E2E_PROD_HARNESS`, `E2E_FIXTURE_ROOT`) are owned by
- * `./env` — `E2E_PROD_HARNESS` is set ONLY by `playwright.config.ts` on its
- * dedicated `next start` server, never on a real deployment. This module
- * owns the enablement semantics.
- *
- * Fail-fast: in `NODE_ENV=production` the harness requires `E2E_PROD_HARNESS=1`
- * (which only Playwright sets). Without it we throw instead of silently
- * swapping real GitHub checkouts for a local fixture tree, skipping
- * production GitHub App enforcement, and running assessment jobs in-request.
+ * In production the harness requires `E2E_PROD_HARNESS=1` (set only by Playwright): otherwise throw
+ * rather than swap real checkouts for a fixture and skip App enforcement.
  */
 export function isE2EHarnessEnabled(): boolean {
   if (!e2eAuthEnabled()) return false;
@@ -35,10 +27,6 @@ export function isE2EHarnessEnabled(): boolean {
   return true;
 }
 
-/**
- * Returns the absolute fixture root when the harness is enabled.
- * Throws when enabled without a usable `E2E_FIXTURE_ROOT`.
- */
 export function assertE2EFixtureRoot(): string {
   if (!isE2EHarnessEnabled()) {
     throw new Error("E2E harness is not enabled.");

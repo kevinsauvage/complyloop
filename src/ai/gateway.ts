@@ -5,20 +5,15 @@ export type AiProviderOptions = NonNullable<
 >;
 
 /**
- * Sent on every call: zero-data-retention routing and no prompt training.
- * OpenAI's strict structured outputs reject our optional schema fields, so
- * strict mode is off; every result is parsed with zod before use.
+ * Zero data retention and no training on every call. Strict mode off: OpenAI rejects optional fields;
+ * results are parsed with zod.
  */
 export const GATEWAY_PROVIDER_OPTIONS: AiProviderOptions = {
   gateway: { zeroDataRetention: true, disallowPromptTraining: true },
   openai: { strictJsonSchema: false },
 };
 
-/**
- * Explicit gateway instance. A bare `provider/model` string would make the SDK
- * resolve credentials itself (on Vercel, the deployment's OIDC token), so a
- * customer's call could silently bill the operator.
- */
+/** A bare `provider/model` string would resolve the deployment's OIDC token and bill the operator. */
 export function gatewayModel(apiKey: string, modelId: string): LanguageModel {
   return createGateway({ apiKey })(modelId);
 }

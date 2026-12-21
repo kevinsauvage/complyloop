@@ -17,11 +17,8 @@ function findingFingerprint(finding: RawFinding): string {
 }
 
 /**
- * Passes when the patch removed the target and introduced nothing. A file can
- * hold several instances of the Finding's rule, and lines shift under an
- * edit, so the target counts as fixed when its rule-in-file count drops
- * (siblings may remain). New failures are counted as a multiset: a second
- * copy of an existing failure is new too.
+ * Lines shift under an edit, so the target counts as fixed when its rule-in-file count drops.
+ * New failures count as a multiset.
  */
 export function complyLoopGate(
   finding: Finding,

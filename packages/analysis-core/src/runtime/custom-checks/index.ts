@@ -44,8 +44,7 @@ export function findingsFromCustomViolations(
 ): RawFinding[] {
   const findings: RawFinding[] = [];
   for (const violation of violations) {
-    // An advisory is the probe reporting its own coverage, not a defect: it
-    // must never fail a requirement, and it must never count as a pass either.
+    // Advisory = probe coverage, not a defect: never fails a requirement, never counts as a pass.
     const downgrade = violation.advisory
       ? {
           kind: "warning" as const,
@@ -79,12 +78,7 @@ export function findingsFromCustomViolations(
 
 export interface CustomChecksResult {
   findings: RawFinding[];
-  /**
-   * Probe ids that threw. Per-probe containment contract (P2-5): a flaky
-   * probe (frozen matchMedia emulation, a page that hangs an evaluate) must
-   * not abort the rest of the runtime pass — the failure is recorded on the
-   * audit result instead, mirroring the html-validate treatment in scan.ts.
-   */
+  /** A flaky probe must not abort the runtime pass; its failure is recorded here. */
   probeFailures: string[];
 }
 
@@ -95,11 +89,7 @@ interface GuardedProbe {
   run: (page: Page) => Promise<ProbeResult>;
 }
 
-/**
- * Upper bound per probe (P2-5 containment): a probe that hangs — a page that
- * never settles an evaluate — is recorded in `probeFailures` instead of
- * stalling the whole runtime pass until the function is killed.
- */
+/** A hung evaluate is recorded in `probeFailures` instead of stalling the whole pass. */
 const PROBE_TIMEOUT_MS = 60_000;
 
 async function runProbe(
@@ -128,13 +118,7 @@ async function runProbe(
   }
 }
 
-/**
- * Pristine-page reset between probes. Probes used to run concurrently while
- * mutating shared page state (hover, focus, injected styles, zoom), so each
- * probe measured the others' transient state and verdicts depended on
- * CPU-speed interleaving — stable per environment, divergent across them.
- * Every probe now starts from blur + top + neutral pointer.
- */
+/** Each probe starts from blur + top + neutral pointer: concurrent probes measured each other's state. */
 async function quiescePageForProbe(page: Page): Promise<void> {
   await page.evaluate(() => {
     const el = document.activeElement;
@@ -181,11 +165,7 @@ const MEASUREMENT_PROBES: readonly GuardedProbe[] = [
   ...REVIEW_MEASUREMENT_PROBES,
 ];
 
-/**
- * Mutating probes. css-off restores styles in-page; form submit, live-region,
- * and hover mutate DOM state — run sequentially, then reload before the
- * viewport probes so later checks stay clean.
- */
+/** These mutate DOM state: run sequentially, then reload before the viewport probes. */
 const INTERACTION_PROBES: readonly GuardedProbe[] = [
   { id: "focus", run: (page) => focusCustomViolations(page) },
   { id: "dialog-focus", run: (page) => dialogFocusViolations(page) },
@@ -216,11 +196,6 @@ const VIEWPORT_PROBES: readonly GuardedProbe[] = [
   ...REVIEW_VIEWPORT_PROBES,
 ];
 
-/**
- * Reload the audit URL after probes that submit forms, hover tooltips, or
- * otherwise mutate DOM state so later sequential checks see a pristine page.
- * Single consumer (the harness below) — kept here instead of its own module.
- */
 async function restorePageAfterMutatingProbes(page: Page): Promise<void> {
   const url = page.url();
   await page.goto(url, {
@@ -243,8 +218,7 @@ async function collectCustomViolations(
   const probeFailures: string[] = [];
   const run = async (probe: GuardedProbe): Promise<CustomViolation[]> => {
     await quiescePageForProbe(page);
-    // Per-probe markers: the last started-but-unfinished probe names the
-    // stall when a run dies mid-pass.
+    // The last started-but-unfinished probe names the stall when a run dies.
     console.info(`[progress] runtime probe ${probe.id} started`);
     const start = Date.now();
     try {
@@ -275,7 +249,6 @@ async function collectCustomViolations(
   return { violations, probeFailures };
 }
 
-/** Playwright checks that axe / html-validate do not cover. */
 export async function runCustomRuntimeChecks(
   page: Page,
   pageUrl: string,
@@ -287,11 +260,7 @@ export async function runCustomRuntimeChecks(
   };
 }
 
-/**
- * Theme-sensitive subset of the custom checks, for the browser-condition
- * (color-scheme) pass. These are the checks whose outcome can genuinely change
- * under dark/light emulation; everything else is condition-neutral.
- */
+/** Only checks whose outcome can change under color-scheme emulation. */
 export async function runThemeSensitiveCustomChecks(
   page: Page,
   pageUrl: string,

@@ -74,11 +74,7 @@ function hasOrientationMediaQuery(): boolean {
   return false;
 }
 
-/**
- * RGAA 13.9.1: the content is the same in portrait and landscape. Pages with no
- * orientation media query differ between the two only by width, which the
- * criterion does not regulate, so they are not rendered twice.
- */
+/** Pages without an orientation media query differ only by width, which 13.9.1 does not regulate. */
 export async function orientationContentViolation(
   page: Page,
 ): Promise<CustomViolation | null> {
@@ -115,11 +111,7 @@ export async function orientationContentViolation(
   }
 }
 
-/**
- * RGAA 10.4: text enlarged to 200 % stays complete. A headless browser has no
- * text-only zoom, so every font size is doubled in place and clipped text is
- * flagged for a person to confirm.
- */
+/** No text-only zoom in headless Chromium: font sizes are doubled in place and clipping is flagged. */
 export async function textZoomViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

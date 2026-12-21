@@ -11,12 +11,7 @@ const AUTH_ERROR_COPY: Record<string, string> = {
 const FALLBACK_AUTH_ERROR_COPY =
   "Sign-in with GitHub failed. Please try again — if it keeps failing, contact your administrator.";
 
-/**
- * Public copy for an `?error=` code. Uses `Object.hasOwn` (not `??` on a
- * direct index): crafted codes like `?error=constructor` resolve through the
- * prototype chain to a function, which React cannot render (500). Unknown
- * codes fall back to the generic copy; empty input renders nothing.
- */
+/** `Object.hasOwn`, not an index: `?error=constructor` resolves to a function React cannot render. */
 export function authErrorCopy(error: string | null): string | null {
   if (!error) return null;
   const copy = Object.hasOwn(AUTH_ERROR_COPY, error)

@@ -3,9 +3,7 @@ import type { CheckId } from "../../check-registry.ts";
 export interface CustomViolationNode {
   html: string;
   target: string[];
-  /** Human-readable element identity for the UI. */
   elementLabel?: string;
-  /** Extra context (e.g. obscuring element). */
   failureSummary?: string;
 }
 
@@ -15,11 +13,7 @@ export interface CustomViolation {
   description: string;
   help: string;
   nodes: CustomViolationNode[];
-  /**
-   * A coverage note, not a defect: the probe proved something about its own
-   * confidence (e.g. the focus walk was truncated), so the finding must land
-   * as `warning`/`needs_review` instead of a pass or a hard failure.
-   */
+  /** Probe coverage note, not a defect: lands as `needs_review`, never a pass or a failure. */
   advisory?: boolean;
 }
 

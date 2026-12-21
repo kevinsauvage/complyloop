@@ -12,6 +12,8 @@ const recordProjectRepositoryIdentity = vi.hoisted(() => vi.fn());
 const enqueueAssessmentJob = vi.hoisted(() => vi.fn());
 const assertRateLimit = vi.hoisted(() => vi.fn());
 const latestWebhookJobRef = vi.hoisted(() => vi.fn());
+const appConfigured = vi.hoisted(() => vi.fn(() => false));
+const repositoryRequest = vi.hoisted(() => vi.fn());
 
 vi.mock("@complyloop/db/postgres", () => ({ getDrizzle: async () => ({}) }));
 vi.mock("@complyloop/db/repo/projects", () => ({
@@ -31,6 +33,13 @@ vi.mock("../assessment/assessment-jobs", () => ({
   latestWebhookJobRef,
 }));
 vi.mock("../rate-limit", () => ({ assertRateLimit }));
+vi.mock("./github-app", () => ({
+  isGitHubAppConfigured: () => appConfigured(),
+  createInstallationAccessToken: async () => "installation-token",
+}));
+vi.mock("./github", () => ({
+  createOctokit: () => ({ request: repositoryRequest }),
+}));
 
 beforeEach(() => {
   findProjectsByGithubFullName.mockResolvedValue([]);
@@ -40,6 +49,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.GITHUB_WEBHOOK_SECRET;
+  appConfigured.mockReturnValue(false);
   vi.clearAllMocks();
   findProjectsByGithubRepoId.mockReset();
   recordProjectRepositoryIdentity.mockReset();
@@ -294,6 +304,79 @@ describe("handleGitHubWebhookEvent", () => {
     );
 
     expect(recordProjectRepositoryIdentity).not.toHaveBeenCalled();
+  });
+
+  describe("with the GitHub App, a payload that disagrees with the stored repo", () => {
+    const sha = "f".repeat(40);
+    const stored = {
+      id: "p1",
+      orgId: "org-1",
+      fullName: "acme/new-name",
+      repoId: 42,
+      defaultBranch: "trunk",
+      installationId: 7,
+    };
+    const replayedPush = () =>
+      handleGitHubWebhookEvent(
+        "push",
+        {
+          repository: {
+            id: 42,
+            full_name: "acme/old-name",
+            default_branch: "main",
+          },
+          installation: { id: 7 },
+          ref: "refs/heads/trunk",
+          after: sha,
+        },
+        "delivery-replayed",
+      );
+
+    beforeEach(() => {
+      appConfigured.mockReturnValue(true);
+      findProjectsByGithubRepoId.mockResolvedValue([stored]);
+      enqueueAssessmentJob.mockResolvedValue({ id: "job-replayed" });
+    });
+
+    it("keeps the stored name and branch when GitHub confirms them (a replay)", async () => {
+      repositoryRequest.mockResolvedValue({
+        data: { full_name: "acme/new-name", default_branch: "trunk" },
+      });
+
+      const result = await replayedPush();
+
+      expect(repositoryRequest).toHaveBeenCalledWith(
+        "GET /repositories/{repository_id}",
+        { repository_id: 42 },
+      );
+      expect(recordProjectRepositoryIdentity).not.toHaveBeenCalled();
+      expect(recordProjectDefaultBranch).not.toHaveBeenCalled();
+      expect(result.jobIds).toEqual(["job-replayed"]);
+    });
+
+    it("writes what GitHub reports, not the payload", async () => {
+      repositoryRequest.mockResolvedValue({
+        data: { full_name: "acme/newest-name", default_branch: "trunk" },
+      });
+
+      await replayedPush();
+
+      expect(recordProjectRepositoryIdentity).toHaveBeenCalledWith({}, "p1", {
+        repoId: 42,
+        fullName: "acme/newest-name",
+      });
+      expect(recordProjectDefaultBranch).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing but still queues the scan when GitHub cannot be reached", async () => {
+      repositoryRequest.mockRejectedValue(new Error("502"));
+
+      const result = await replayedPush();
+
+      expect(recordProjectRepositoryIdentity).not.toHaveBeenCalled();
+      expect(recordProjectDefaultBranch).not.toHaveBeenCalled();
+      expect(result.jobIds).toEqual(["job-replayed"]);
+    });
   });
 
   describe("deployment_status", () => {

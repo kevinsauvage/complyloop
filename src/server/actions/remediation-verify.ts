@@ -56,11 +56,7 @@ const IMPLEMENT_REQUIRES_APPROVED_MESSAGE =
 
 const FINDING_NOT_VERIFIABLE_MESSAGE = "Finding is no longer open.";
 
-/**
- * A finding is only verifiable from `open`/`resolved` — a dismissed finding
- * must never be re-audited into `verified` (the dismissal was a deliberate
- * decision, not a fix). Fails closed on any other status.
- */
+/** A dismissed finding must never be re-audited into `verified`: fail closed. */
 function assertVerifiableFinding(finding: { status: string }): void {
   if (finding.status !== "open" && finding.status !== "resolved") {
     throw new PublicError(FINDING_NOT_VERIFIABLE_MESSAGE);
@@ -76,13 +72,9 @@ export async function verifyRemediationAction(
   void formData;
   return runAction(async () => {
     const findingId = parseEntityId(findingIdRaw);
-    // Lock-free read only to resolve the finding's project. Every guard below
-    // re-runs inside the transaction, under the project lock.
     const preview = await requireFinding(findingId);
 
-    // The runtime re-audit itself runs on the worker (a `verify_remediation`
-    // job) — never in this request, which keeps Playwright/chromium out of the
-    // Vercel function bundle.
+    // The re-audit runs on the worker, keeping Playwright out of the Vercel bundle.
     await withProjectTx(preview.projectId, "project.remediate", async (ctx) => {
       const live = await getFindingById(ctx.tx, findingId);
       if (!live) throw new PublicError("Unknown finding.");
@@ -102,8 +94,7 @@ export async function verifyRemediationAction(
       if (live.analyzerId === "human-review") {
         throw new PublicError(HUMAN_REVIEW_VERIFY_MESSAGE);
       }
-      // Re-validate under the lock: a concurrent write may have dismissed
-      // the finding since the preview read.
+      // Re-validate under the lock: a concurrent write may have dismissed it.
       assertVerifiableFinding(live);
 
       const job = await enqueueAssessmentJob(
@@ -141,10 +132,6 @@ export async function verifyRemediationAction(
   });
 }
 
-/**
- * Marks an approved remediation as implemented when the engineer applied the
- * change outside ComplyLoop (or there is no automatable fix).
- */
 export async function markRemediationImplementedAction(
   findingIdRaw: string,
   _previous: ActionState,
@@ -199,15 +186,7 @@ const attestVerifiedInput = z.object({
 const ATTEST_REQUIRES_RESOLVED_MESSAGE =
   "Manual confirmation is only available for resolved findings — verify open findings with the automated re-check.";
 
-/**
- * Manually confirms a fix the automated paths cannot prove: the finding
- * already resolved (re-assessment no longer flags it) with the remediation
- * implemented, but no re-audit or re-scan verified it — the DOM case that
- * used to freeze at `implemented` forever. Writes
- * `remediation_manually_verified` (previously never written) with the
- * engineer's note as the provenance. Source findings are excluded: they
- * verify through PR merge + re-assessment.
- */
+/** For DOM findings the automated paths cannot prove. Source findings verify through PR merge + re-assessment. */
 export async function attestRemediationVerifiedAction(
   findingIdRaw: string,
   previous: ActionState,

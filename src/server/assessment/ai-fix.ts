@@ -54,9 +54,7 @@ export type PatchUiState =
 export interface RunAiFixOnCheckoutOptions {
   propose?: GeneratePatchCandidateOptions["propose"];
   scan?: GeneratePatchCandidateOptions["scan"];
-  /** Resolved AI configuration; `null` fails patch generation fast. */
   aiConfig?: AiConfig | null;
-  /** Gateway-failure hook; defaults to observability reporting. */
   onError?: AiCallOnError;
 }
 
@@ -77,8 +75,7 @@ function deterministicProposal(
   return {
     description: describeFix(fix),
     provenance: "deterministic",
-    // Only the changed window, never the whole file: this candidate lands in
-    // append-only evidence.
+    // Only the changed window: this lands in append-only evidence.
     edits: [boundFileEdit(path, original, updated)],
   };
 }
@@ -133,12 +130,6 @@ export async function runAiFixOnCheckout(
   });
 }
 
-/**
- * Single-file workspace composition for the action layer: fetches the
- * Finding's file at the tracked branch through the contents API (no clone),
- * then runs `runAiFixOnCheckout` against it. Actions call this (never the
- * workspace helper directly) so wiring stays in one module.
- */
 export async function generatePatchCandidateForFinding(
   project: Project,
   finding: Finding,
@@ -205,10 +196,8 @@ export async function persistPatchCandidate(
   actor: string | undefined,
 ): Promise<void> {
   const location = formatLocationRef(finding.location);
-  // Evidence is append-only, so a credential-shaped string inside the stored
-  // diff can never be removed. Redacting it would silently corrupt the patch
-  // the PR flow replays from this row (a changed `newText` would be committed,
-  // a changed `oldText` would never apply), so refuse instead of storing.
+  // Append-only: a credential in the stored diff could never be removed, and redacting it would corrupt
+  // the patch the PR flow replays, so refuse instead.
   const storedCandidate: PatchCandidate = {
     ...candidate,
     edits: candidate.edits.map((edit) => {
@@ -230,12 +219,9 @@ export async function persistPatchCandidate(
   };
   const detail = {
     ...patchCandidateToDetail(storedCandidate),
-    // Staleness anchor (see remediation-ai.ts): suggestion-time location.
     locationRef: location,
   };
-  // Evidence is append-only: repeated clicks with an identical candidate
-  // would stack byte-identical full-file rows forever. Skip the append when
-  // the finding already carries this exact patch evidence.
+  // Append-only: skip identical candidates instead of stacking duplicate rows.
   const existingEvidence = await listEvidenceForFinding(tx, finding.id);
   const duplicate = existingEvidence.some(
     (row) =>
@@ -271,9 +257,7 @@ export async function persistPatchCandidate(
       : {}),
   };
   if (remediation.status !== "detected" && remediation.status !== "suggested") {
-    // The remediation advanced while the patch was generating, so the ready
-    // patch is not persisted — applying it onto a moved-forward state would
-    // be unsound.
+    // The remediation advanced meanwhile: applying onto a moved-forward state would be unsound.
     reportWarning(
       "AI patch ready but remediation already advanced; suggestion not persisted.",
       {

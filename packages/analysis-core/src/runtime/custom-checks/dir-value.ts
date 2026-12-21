@@ -6,7 +6,7 @@ import {
 } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
 
-/** RGAA 8.10.2: a dir attribute holds `ltr` or `rtl`. `auto` is valid HTML, so it is only flagged. */
+/** `auto` is valid HTML, so it is only flagged. */
 export async function dirValueViolations(
   page: Page,
 ): Promise<CustomViolation[]> {

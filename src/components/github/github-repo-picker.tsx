@@ -18,14 +18,9 @@ export function GitHubRepoPicker({
   appInstallUrl,
   fetchOnMount = false,
 }: {
-  /** Optional first page from the server — search and pagination use the API. */
   initialRepos?: GitHubRepoSummary[];
-  /** GitHub fullName (lowercase) → connected project id for this workspace. */
   connectedByFullName: Record<string, string>;
-  /** `https://github.com/apps/<slug>/installations/new` when `GITHUB_APP_SLUG` is set. */
   appInstallUrl?: string;
-  /** Fetch page 1 on mount — used when the server skipped the eager fetch
-   * because the picker mounts inside a lazily-opened dialog. */
   fetchOnMount?: boolean;
 }) {
   const filterId = useId();

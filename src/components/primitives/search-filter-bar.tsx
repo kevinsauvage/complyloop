@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 
 import { filterChipClass } from "./filter-chip-list";
 
-/** A removable active-filter chip: a link to the same view without it. */
 export function ActiveFilterChip({
   href,
   clearLabel,
@@ -36,13 +35,7 @@ export function ActiveFilterChip({
   );
 }
 
-/**
- * The one search + filter bar for list pages (findings, evidence,
- * requirements): a search field with its Search button, optional secondary
- * fields behind a native disclosure (open while any filter is active), then
- * the active-filter chips with a reset link. Plain GET form — filters live in
- * the URL and nothing auto-submits.
- */
+/** Plain GET form: filters live in the URL and nothing auto-submits. */
 export function SearchFilterBar({
   action,
   label,
@@ -55,21 +48,15 @@ export function SearchFilterBar({
   onSearchClick,
   children,
 }: {
-  /** Path the GET form submits to, e.g. `/evidence`. */
   action: string;
-  /** Accessible name of the search form and field, e.g. "Search evidence". */
   label: string;
   inputId: string;
   placeholder: string;
   defaultValue?: string;
-  /** State the form must carry across a search (current tab, kind, …). */
   hiddenFields?: Record<string, string | undefined>;
-  /** Pre-built `ActiveFilterChip`s, one per applied filter. */
   activeChips?: readonly ReactNode[];
-  /** Where "Reset" goes; shown only while a filter is active. */
   resetHref?: string;
   onSearchClick?: () => void;
-  /** Secondary filter fields (selects, dates…), laid out in a grid. */
   children?: ReactNode;
 }) {
   const activeCount = activeChips.length;
@@ -157,7 +144,6 @@ export function SearchFilterBar({
   );
 }
 
-/** Label + control stack used for the secondary fields. */
 export function FilterField({
   id,
   label,

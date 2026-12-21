@@ -6,11 +6,7 @@ import {
 } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
 
-/**
- * RGAA 13.8.1 (CSS part): a CSS animation that starts on load and never ends
- * or lasts over 5 s. Must run before axe, which shortens every animation.
- * Whether a pause control exists is for a person to decide.
- */
+/** Must run before axe, which shortens every animation. */
 export async function cssAnimationViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

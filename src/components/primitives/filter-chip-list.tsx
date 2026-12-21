@@ -10,7 +10,6 @@ export function filterChipClass(selected: boolean): string {
   );
 }
 
-/** Shared "N empty categories" note for chip filters (§21: explain what is empty). */
 export function HiddenCategoriesNote({
   count,
   noun,

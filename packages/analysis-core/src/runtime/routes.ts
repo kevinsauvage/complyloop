@@ -1,12 +1,6 @@
 /**
- * Shared route normalization for runtime audits.
- *
- * Trims entries, drops empties, and ensures a leading `/` on plain paths.
- * Absolute http(s) URLs pass through untouched so the scan-time SSRF gate
- * (`assertSafeRuntimeUrl`) can still see and refuse them. Does NOT apply the
- * scan-time `["/"]` default — storage keeps `[]` for "not configured" so the
- * settings UI can distinguish blank from explicit, while
- * {@link runtimeRoutesFor} applies the default at scan time.
+ * Absolute URLs pass through so the scan-time SSRF gate can refuse them.
+ * No `["/"]` default here: storage keeps `[]` for "not configured".
  */
 export function normalizeRoutes(routes: ReadonlyArray<string>): string[] {
   return routes

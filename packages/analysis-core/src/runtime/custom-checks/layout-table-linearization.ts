@@ -15,7 +15,6 @@ export function isLayoutTable(table: HTMLTableElement): boolean {
   return table.querySelectorAll("td").length > 1;
 }
 
-/** Reconstruct with `new Function(\`return (${IS_LAYOUT_TABLE_SRC})\`)()`. */
 export const IS_LAYOUT_TABLE_SRC = isLayoutTable.toString();
 
 export async function layoutTableLinearizationViolation(

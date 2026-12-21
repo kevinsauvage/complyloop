@@ -1,6 +1,5 @@
 import type { Finding } from "@complyloop/analysis-core/contract/entities";
 
-/** Default open source finding for server/component tests. */
 export function testFinding(partial: Partial<Finding> = {}): Finding {
   return {
     id: "f1",

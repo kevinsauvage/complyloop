@@ -16,7 +16,6 @@ export interface AccessContext {
   memberships: ReadonlyArray<OrgMembership>;
 }
 
-/** Builds AccessContext from the in-memory store collections. */
 export function accessFromStore(
   store: {
     organizations: ReadonlyArray<Organization>;
@@ -33,7 +32,6 @@ export function accessFromStore(
   };
 }
 
-/** Project visibility requires org membership. */
 export function isProjectVisible(
   project: Project,
   ctx: AccessContext,
@@ -58,7 +56,6 @@ export function assertProjectPermission(
   }
 }
 
-/** Org-scoped authorization (members, AI settings) — not tied to a project. */
 export function assertOrgPermission(
   memberships: ReadonlyArray<OrgMembership>,
   userId: string | null | undefined,

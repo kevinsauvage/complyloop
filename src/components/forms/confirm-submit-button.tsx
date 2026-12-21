@@ -24,11 +24,7 @@ function resolveSubmitLabel(
   return pending ? (pendingLabel ?? "Working…") : label;
 }
 
-/**
- * Submit control. With `confirmMessage`, gates submission behind an AlertDialog
- * (replaces `window.confirm`); without it, renders a plain submit button. Uses
- * the HTML form= attribute so the confirm action still submits a portaled dialog.
- */
+/** Uses the `form=` attribute so a portaled dialog action still submits. */
 export function ConfirmSubmitButton({
   label,
   pendingLabel,
@@ -42,15 +38,12 @@ export function ConfirmSubmitButton({
 }: {
   label: string;
   pendingLabel?: string;
-  /** When omitted, renders a plain submit button with no confirmation dialog. */
   confirmMessage?: string;
   confirmTitle?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
   className?: string;
-  /** Required when the dialog action is portaled outside the form. */
   formId?: string;
-  /** Disables the trigger (state already satisfied). */
   disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
@@ -59,9 +52,7 @@ export function ConfirmSubmitButton({
   const formId = formIdProp ?? generatedId;
   const triggerDisabled = pending || disabled;
 
-  // Close only after the action settles — never on click. Closing early
-  // strands failures below a dead trigger; closing on settle returns focus
-  // to the trigger while the inline `role="alert"` announces the result.
+  // Close only after the action settles: closing early strands failures below a dead trigger.
   const wasPending = useRef(false);
   useEffect(() => {
     if (pending) {

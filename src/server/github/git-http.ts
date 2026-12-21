@@ -1,13 +1,8 @@
 import "server-only";
 
 /**
- * HTTP transport auth for pure-JS git (isomorphic-git) — replaces the old
- * `git.ts` child-process env plumbing, which died with the `git` CLI on
- * serverless. The token travels per-request in an `Authorization` header and
- * is never persisted to repo config: GitHub's git endpoints expect the token
- * as the password of an HTTP Basic credential (`x-access-token:<token>`);
- * `Authorization: Bearer` is accepted by the REST API but rejected by
- * git-over-HTTPS.
+ * Git over HTTPS expects the token as the Basic password (`x-access-token:<token>`);
+ * `Bearer` works for REST but not git. Never persisted to repo config.
  */
 export interface GitHttpAuth {
   headers: Record<string, string>;
@@ -20,7 +15,6 @@ export function gitBasicAuthHeader(accessToken: string): GitHttpAuth {
   return { headers: { Authorization: `Basic ${basic}` } };
 }
 
-/** No auth — public repos only. */
 export function noGitHttpAuth(): GitHttpAuth {
   return { headers: {} };
 }

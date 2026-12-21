@@ -6,22 +6,12 @@ import { useEffect, useState } from "react";
 const VISIBILITY_DELAY_MS = 200;
 const STEP_INTERVAL_MS = 1600;
 
-/**
- * Status-first route placeholder (Linear/GitHub-era pattern): no skeleton
- * blocks, just a small centered indicator + cycling status line. Renders
- * nothing for the first 200ms so near-instant loads never flash a
- * placeholder, and announces exactly once for screen readers. Every
- * `loading.tsx` in `src/app` composes this — same chrome everywhere, so
- * nested boundaries (root → group → segment) read as a status progression
- * instead of a loader swap.
- */
+/** Renders nothing for 200ms so fast loads never flash, and announces once. */
 export function RouteLoadingStatus({
   label,
   steps,
 }: {
-  /** Static accessible name, e.g. "Loading dashboard". */
   label: string;
-  /** Visual status progression, e.g. ["Loading…", "Preparing view…"]. */
   steps: readonly string[];
 }) {
   const [visible, setVisible] = useState(false);

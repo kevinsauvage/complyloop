@@ -21,10 +21,7 @@ import {
 } from "./parse.ts";
 import type { RawFinding } from "./types.ts";
 
-// Static import (not createRequire): bundlers and Vercel file tracing only
-// follow static imports, so a dynamic require silently drops the plugin
-// from serverless bundles (MODULE_NOT_FOUND in production). Interop is
-// identical: the plugin is plain CJS, so the default import is module.exports.
+// Static import: Vercel file tracing drops a dynamic require (MODULE_NOT_FOUND in production).
 const jsxA11y = jsxA11yPlugin as NonNullable<Linter.Config["plugins"]>[string];
 
 const linter = new Linter({ configType: "flat" });
@@ -88,10 +85,6 @@ function insertAttribute(
   };
 }
 
-/**
- * Structured fixes for jsx-a11y findings we can apply the same way as AST
- * checks (insert/remove attribute). Unmapped rules stay without a template.
- */
 function proposedFixForJsxA11y(
   parsed: ParsedSource,
   checkId: CheckId,
@@ -123,17 +116,11 @@ const POINTER_ON_STATIC_RULES = new Set([
 ]);
 
 /**
- * Patterns jsx-a11y flags by element type that are the recommended
- * implementation, not a defect:
- * - a native `<dialog>` with an `onClick` backdrop-dismiss: Escape and focus
- *   handling are built in, the click is only a pointer convenience;
- * - `tabIndex={0}` on a named scrollable region (`overflow-x-auto` +
- *   `role="region"` + a label): keyboard users need it to scroll the content
- *   (axe `scrollable-region-focusable`).
+ * Recommended patterns, not defects: a native <dialog> backdrop click,
+ * `tabIndex={0}` on a named scrollable region.
  */
 function isRecommendedPattern(ruleId: string, node: JsxTagNode): boolean {
   const bare = ruleId.replace(/^jsx-a11y\//, "");
-  // `<Link {...props} />`: a wrapper forwarding its props, children included.
   if (bare === "anchor-has-content") return isPropSpreadingHost(node);
   if (POINTER_ON_STATIC_RULES.has(bare)) return tagNameOf(node) === "dialog";
   if (bare !== "no-noninteractive-tabindex") return false;

@@ -13,6 +13,7 @@ import {
   type AssessmentJobData,
   type AssessmentJobRow,
   countActiveAssessmentJobs,
+  findAssessmentJobByAbsorbedKey,
   findAssessmentJobById,
   findNewestAssessmentJob,
   findOldestActiveAssessmentJob,
@@ -31,7 +32,6 @@ import { redactSecrets } from "../redact";
 
 export type { AssessmentJob };
 
-/** The job left `running` mid-apply: the transaction rolls back, report cancel. */
 export class AssessmentJobCancelledError extends Error {
   readonly jobId: string;
   constructor(jobId: string) {
@@ -55,10 +55,7 @@ function parseJobPayload(value: unknown): AssessmentJobPayload {
   return parsed.success ? parsed.data : {};
 }
 
-/**
- * Fail closed: authority comes from the payload, so a corrupt row must not
- * degrade to `{}` (which scans as authoritative). Malformed → terminal failure.
- */
+/** Fail closed: a corrupt payload must not degrade to `{}`, which scans as authoritative. */
 export function isJobPayloadWellFormed(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (!isPlainObject(value)) return false;
@@ -116,7 +113,6 @@ export interface EnqueueAssessmentJobInput {
   payload?: AssessmentJobPayload;
 }
 
-/** Enqueue; an idempotency key returns the original job on a redelivery. */
 export async function enqueueAssessmentJob(
   input: EnqueueAssessmentJobInput,
   db?: DrizzleDb,
@@ -126,13 +122,19 @@ export async function enqueueAssessmentJob(
   const keyedId = input.idempotencyKey
     ? jobIdForKey(input.idempotencyKey)
     : undefined;
-  if (keyedId) {
-    const existing = await findAssessmentJobById(drizzle, keyedId);
+  if (keyedId && input.idempotencyKey) {
+    // A delivery folded into another job has no row of its own: find it by the keys that job absorbed.
+    const existing =
+      (await findAssessmentJobById(drizzle, keyedId)) ??
+      (await findAssessmentJobByAbsorbedKey(
+        drizzle,
+        input.projectId,
+        input.idempotencyKey,
+      ));
     if (existing) return jobFromRow(existing);
   }
 
-  // Coalesce rapid pushes: refresh a still-queued webhook job in place
-  // (newest ref wins); running jobs and manual triggers are untouched.
+  // Coalesce rapid pushes: refresh a still-queued webhook job in place (newest ref wins).
   if (input.trigger === "webhook") {
     const pending = await findOldestQueuedAssessmentJob(
       drizzle,
@@ -164,6 +166,9 @@ export async function enqueueAssessmentJob(
         trigger: pending.trigger,
         requestedByUserId: pending.requestedByUserId,
         idempotencyKey: pending.idempotencyKey,
+        absorbedKeys: input.idempotencyKey
+          ? [...pending.absorbedKeys, input.idempotencyKey]
+          : pending.absorbedKeys,
         payload: mergedPayload,
       };
       const { updated } = await queue.update(ASSESSMENT_QUEUE, data, {
@@ -195,7 +200,6 @@ export async function enqueueAssessmentJob(
   return readJob(drizzle, id ?? keyedId ?? "");
 }
 
-/** Retries dead workers' jobs and deletes old ones (pg-boss rate-limits it). */
 export async function superviseAssessmentQueue(): Promise<void> {
   await createJobQueue(await getDrizzle()).supervise(ASSESSMENT_QUEUE);
 }
@@ -212,10 +216,7 @@ export async function recentAssessmentJobsForProject(
   return rows.map(jobFromRow);
 }
 
-/**
- * Whitelisted poll DTO: `payload` is never forwarded — it carries live site URLs
- * with tokens, refs and idempotency keys.
- */
+/** Never forward `payload`: it carries live site URLs with tokens, refs and idempotency keys. */
 export function publicAssessmentJobView(job: AssessmentJob): AssessmentJob {
   return {
     id: job.id,
@@ -234,11 +235,7 @@ export function publicAssessmentJobView(job: AssessmentJob): AssessmentJob {
   };
 }
 
-/**
- * Ref (commit SHA) of the project's newest webhook job in any state, or null.
- * `deployment_status` uses it to drop deployments of commits that a newer push
- * already replaced — auditing them would re-derive state from stale code.
- */
+/** Drops deployments of commits a newer push replaced: auditing them re-derives from stale code. */
 export async function latestWebhookJobRef(
   projectId: string,
 ): Promise<string | null> {
@@ -250,13 +247,6 @@ export async function latestWebhookJobRef(
   return row ? (parseJobPayload(row.payload).ref ?? null) : null;
 }
 
-/**
- * Oldest still-active (`queued`/`running`) job for a project, or null.
- * The dashboard action uses this to refuse a second manual run while one is
- * already in flight, and the Run button uses it to disable itself — the
- * serial-per-project claim would otherwise stack full scans behind each
- * other with no visible explanation.
- */
 export async function activeAssessmentJobForProject(
   projectId: string,
   db?: DrizzleDb,
@@ -273,14 +263,7 @@ export interface CancelAssessmentJobInput {
   jobId: string;
 }
 
-/**
- * Moves a `queued`/`running` job to `cancelled` (project-scoped — a job from
- * another project is never touched). Returns the cancelled job, or null when
- * nothing was cancellable (unknown id, wrong project, already terminal).
- * A concurrently-running worker's `complete`/`fail` writes no-op via their
- * lease guards once the status leaves `running`; the heartbeat reports the
- * cancellation so the worker stops without recording failure evidence.
- */
+/** Project-scoped: a job from another project is never touched. */
 export async function cancelAssessmentJob(
   input: CancelAssessmentJobInput,
   db?: DrizzleDb,
@@ -306,12 +289,8 @@ export async function queuedAssessmentJobCount(): Promise<number> {
 }
 
 /**
- * Age (ms) of the oldest job still waiting in `queued`, or `null` when none
- * are waiting. `running` jobs are excluded on purpose: a long scan legitimately
- * ages, and the lease/heartbeat already covers a wedged worker. `ops:check`
- * uses this to alert on a stalled drain even when the depth is 1 — the
- * dispatch-token / disabled-schedule failure mode leaves a single job waiting
- * forever with no depth signal.
+ * `running` is excluded: long scans age legitimately. A single stuck job has no depth signal,
+ * so `ops:check` alerts on its age.
  */
 export async function oldestQueuedAssessmentJobAgeMs(): Promise<number | null> {
   return oldestQueuedAssessmentJobAge(await getDrizzle());

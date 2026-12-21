@@ -1,4 +1,3 @@
-/** Submits the first HTML5-validated form that has a submit control and a validatable field. */
 export function submitFirstValidatableForm(): boolean {
   for (const form of document.querySelectorAll("form")) {
     if (form.hasAttribute("novalidate")) continue;

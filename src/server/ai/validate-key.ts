@@ -42,10 +42,7 @@ export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
   return "unknown";
 }
 
-/**
- * Proves a gateway key + model work before anything is stored. Never logs the
- * key and never echoes provider error text (it can quote the request).
- */
+/** Never logs the key or echoes provider error text (it can quote the request). */
 export async function validateAiKey(
   apiKey: string,
   model: string,
@@ -64,7 +61,6 @@ export async function validateAiKey(
   }
 }
 
-/** User-facing copy for a failed validation (no provider text leaks through). */
 export function aiKeyValidationMessage(code: AiKeyValidationCode): string {
   switch (code) {
     case "ok":

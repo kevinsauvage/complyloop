@@ -46,8 +46,6 @@ export async function createPullRequestAction(
   let prUrl: string | null = null;
   const state = await runAction(async () => {
     const findingId = parseEntityId(findingIdRaw);
-    // Light preview reads (single finding/remediation rows + project guard)
-    // instead of the full tenancy load: PR creation runs outside the write.
     const finding = await requireFinding(findingId);
     const project = await requireProjectAccess(
       finding.projectId,
@@ -55,8 +53,7 @@ export async function createPullRequestAction(
     );
     const control = controlById(finding.controlId);
     const remediation = await requireRemediationForFinding(findingId);
-    // Force-pushes + pull request API calls are irreversible and expensive:
-    // throttle per user before any GitHub I/O.
+    // Force-pushes and PR calls are irreversible: throttle before any GitHub I/O.
     const sessionUserId = (await getSession())?.user?.id;
     if (sessionUserId) await assertPrRateLimit(sessionUserId);
     if (!project.github?.fullName) {
@@ -132,10 +129,7 @@ export async function createPullRequestAction(
         },
       );
     } catch (error) {
-      // The draft PR already exists on GitHub. Surface the URL so the write
-      // can be retried — prepare force-pushes to the same branch and reuses
-      // the open PR instead of opening a second one. The raw DB error goes to
-      // telemetry only, never into user-facing copy.
+      // The draft PR already exists: surface its URL so a retry reuses it. Raw DB errors go to telemetry only.
       reportError(error, {
         code: "pull_request_evidence_write_failed",
         findingId,

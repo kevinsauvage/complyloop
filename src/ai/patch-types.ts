@@ -11,11 +11,7 @@ export interface FileEdit {
   newText: string;
 }
 
-/**
- * Source-edit shape shared by proposed patches and stored patch details.
- * Length-bounded: these fields are model-authored (and round-trip through
- * evidence payloads), so cap them at the same limits the prompt enforces.
- */
+/** Model-authored and stored in evidence: cap at the prompt's limits. */
 export const fileEditSchema = z.object({
   path: z.string().max(AI_PATH_MAX_CHARS),
   oldText: z.string().max(AI_EDIT_TEXT_MAX_CHARS),
@@ -42,7 +38,6 @@ export interface PatchCandidate {
   complyLoop: ComplyLoopGateResult;
 }
 
-/** Evidence `detail` shape for a ready patch (flattened complyLoop fields). */
 export const patchCandidateDetailSchema = z.object({
   description: z.string(),
   provenance: z.enum(["ai", "deterministic"]),
@@ -82,9 +77,7 @@ export function patchCandidateToDetail(
   });
 }
 
-/** Lines of unchanged context kept on each side of a bounded edit. */
 const DEFAULT_EDIT_CONTEXT_LINES = 3;
-/** Above this size a window is no longer a "bounded diff" worth storing. */
 const DEFAULT_EDIT_MAX_CHARS = 8_000;
 
 function countOccurrences(haystack: string, needle: string): number {
@@ -99,16 +92,8 @@ function countOccurrences(haystack: string, needle: string): number {
 }
 
 /**
- * Narrows a whole-file replacement to the smallest search/replace window that
- * still matches exactly once, keeping a few lines of context on each side.
- *
- * Deterministic fixes used to emit the entire file as `oldText`/`newText`, and
- * a ready patch is stored in append-only evidence — a secret anywhere in the
- * file would then be unremovable. The window keeps apply semantics intact
- * (unique match) while storing only the changed region.
- *
- * Falls back to the full text when no unique window fits the budget, so a
- * patch is never made unappliable by this optimisation.
+ * A ready patch is stored in append-only evidence, so store only the changed window: a secret
+ * elsewhere in the file would be unremovable. Falls back to the full text when no window fits.
  */
 export function boundFileEdit(
   path: string,
@@ -160,12 +145,10 @@ export function boundFileEdit(
     ) {
       return { path, oldText, newText };
     }
-    // Nothing left to expand: no bounded unique window exists.
     if (start === 0 && oldEnd === originalLines.length) return full;
   }
 }
 
-/** Single-file edit invariant shared by patch proposal and verification. */
 export function assertSingleFileEdits(
   edits: ReadonlyArray<FileEdit>,
   targetPath: string,

@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button";
 
-/** Empty install state when no repos are available from GitHub App installations. */
 export function GitHubRepoPickerEmpty({
   appInstallUrl,
 }: {

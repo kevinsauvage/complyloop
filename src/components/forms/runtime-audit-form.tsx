@@ -11,7 +11,6 @@ import { updateRuntimeAuditAction } from "@/server/actions/runtime-audit";
 
 import { StatefulActionForm } from "./stateful-action-form";
 
-/** Below this many options a filter input is noise. */
 const FILTER_THRESHOLD = 8;
 
 const MANUAL_PATH_MESSAGE =
@@ -23,15 +22,7 @@ interface DiscoveredRoutes {
   truncated: boolean;
 }
 
-/**
- * Preview-URL settings: the base URL, the pages to audit, and a picker that
- * offers the pages the site's own sitemap declares.
- *
- * The selection is a set of real checkboxes named `runtimeRoutes`, so the form
- * submits the chosen pages natively — no hidden inputs mirroring React state,
- * and a saved selection still round-trips if the picker never runs. Pages
- * outside the sitemap are added by hand and become options like any other.
- */
+/** Real checkboxes named `runtimeRoutes` submit natively, so a saved selection round-trips without the picker. */
 export function RuntimeAuditForm({
   projectId,
   runtimeBaseUrl,
@@ -41,7 +32,6 @@ export function RuntimeAuditForm({
   projectId: string;
   runtimeBaseUrl?: string;
   runtimeRoutes?: string[];
-  /** Pages one assessment audits; selecting more would be dropped by the scan. */
   maxRoutes: number;
 }) {
   const filterId = useId();
@@ -51,8 +41,7 @@ export function RuntimeAuditForm({
   const [selected, setSelected] = useState<string[]>(() =>
     normalizeRoutes(runtimeRoutes ?? []),
   );
-  // Every page the picker has shown, independent of what is currently
-  // selected: unchecking a saved page must not remove it from the list.
+  // Unchecking a saved page must not remove it from the list.
   const [known, setKnown] = useState<string[]>(() =>
     normalizeRoutes(runtimeRoutes ?? []),
   );
@@ -87,8 +76,6 @@ export function RuntimeAuditForm({
 
     let path: string;
     if (/^https?:\/\//i.test(trimmed)) {
-      // A pasted URL is only usable when it points at the same host we audit;
-      // anything else would be refused at save time, so say so now.
       const origin = originOf(baseUrl);
       let parsed: URL | null = null;
       try {
@@ -111,13 +98,11 @@ export function RuntimeAuditForm({
     }
 
     if (selected.includes(path)) {
-      // Already audited: typing it again changes nothing, so say nothing.
       setManualError(null);
       setManual("");
       return;
     }
     if (selected.length >= maxRoutes) {
-      // The Add button is disabled at the cap; Enter has to say why too.
       setManualError(
         `At most ${maxRoutes} page${maxRoutes === 1 ? "" : "s"} can be audited per run — uncheck one first.`,
       );
@@ -162,7 +147,6 @@ export function RuntimeAuditForm({
       setDiscovered(payload);
       setKnown((current) => [...new Set([...current, ...payload.paths])]);
       setStatus("idle");
-      // Pre-select the site root: it is the page every preview has.
       if (payload.paths.includes("/")) {
         setSelected((current) =>
           current.includes("/") || current.length >= maxRoutes
@@ -297,9 +281,7 @@ export function RuntimeAuditForm({
                   : `No page matches “${filter}”. The ${selected.length} selected page${selected.length === 1 ? "" : "s"} stay selected and will be saved.`}
               </p>
             ) : null}
-            {/* Every option keeps its checkbox mounted: a filtered-out row
-                must still submit its value, or saving would silently drop the
-                pages the filter is hiding. */}
+            {/* A filtered-out row must still submit its value, or saving drops hidden pages. */}
             <ul className="flex max-h-64 flex-col gap-0.5 overflow-y-auto pr-1">
               {known.map((path) => {
                 const checked = selected.includes(path);
@@ -377,7 +359,6 @@ export function RuntimeAuditForm({
   );
 }
 
-/** Origin of a typed live site URL, or null while it is not yet parseable. */
 function originOf(raw: string): string | null {
   try {
     return new URL(raw.trim()).origin;

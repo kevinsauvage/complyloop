@@ -24,14 +24,11 @@ export async function GET(
   } catch {
     return Response.json({ error: "Not found." }, { status: 404 });
   }
-  // Polled every few seconds while a job is active: authorize with a single
-  // project row instead of the full workspace tenancy load.
+  // Polled every few seconds: authorize with one project row, not the full tenancy load.
   if (!(await viewerCanViewProject(projectId))) {
     return Response.json({ error: "Not found." }, { status: 404 });
   }
 
-  // Polled every few seconds: throttle per user so a tight loop cannot hammer
-  // the DB.
   const userId = (await getSession())?.user?.id;
   if (userId) {
     try {

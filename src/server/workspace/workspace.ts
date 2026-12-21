@@ -38,20 +38,12 @@ import {
   assertProjectPermission,
 } from "./project-visibility";
 
-/**
- * Request-scoped tenancy. The project a page shows comes from the URL
- * (`loadProjectPage`), not from this state — compliance rows (findings, etc.)
- * load via `getProjectRuntime` or write-time slices.
- */
 export interface Workspace {
-  /** Auth.js user id when signed in; null when unsigned. */
   userId: string | null;
   githubLogin: string | null;
   access: AccessContext;
-  /** All projects in the viewer's orgs (permission / lookup). */
   projects: Project[];
   organizations: Organization[];
-  /** Selected org for management + new connects; null when unsigned. */
   activeOrgId: string | null;
 }
 
@@ -78,7 +70,6 @@ export function prepareWorkspaceState(
   };
 }
 
-/** Auth + active org cookie — shared by read and write paths. */
 export async function readViewerSession(): Promise<{
   userId: string | null;
   githubLogin: string | null;
@@ -105,24 +96,13 @@ async function loadViewerWorkspaceState(): Promise<Workspace> {
 }
 
 /**
- * Tenancy for app pages and layout. Memoized per React request.
- *
- * Read-entry rule (see docs/ai/architecture.md): pages compose exactly two
- * cached reads — {@link getWorkspace} (tenancy only) and `getProjectRuntime`
- * (compliance rows) — plus `loadProjectPage` where caps are needed.
- * Single-row guards (`requireProjectAccess`, `requireAlertAccess`) and the
- * job loader (`loadProjectDb`) are the only other sanctioned reads.
- * Load findings/requirements/etc. with {@link getProjectRuntime}.
+ * Pages compose two cached reads: `getWorkspace` (tenancy) and `getProjectRuntime` (rows),
+ * plus `loadProjectPage`. Single-row guards and `loadProjectDb` are the only other sanctioned reads.
  */
 export const getWorkspace = cache(async (): Promise<Workspace> =>
   loadViewerWorkspaceState(),
 );
 
-/**
- * Shared session → membership → permission check for the single-row guards
- * below. Both `requireProjectAccess` and `requireAlertAccess` resolve a
- * project through different rows, then run this identical check.
- */
 async function checkProjectAccess(
   project: Project,
   permission: Permission,
@@ -146,13 +126,7 @@ async function checkProjectAccess(
   return project;
 }
 
-/**
- * Lightweight project-permission check for hot endpoints and single-row
- * actions (e.g. assessment-job polling, alert reads): session + one project
- * row + that project org's memberships. Avoids the full tenancy load in
- * {@link getWorkspace} on every request. Actions use this (never raw
- * `getDrizzle()`) before entering `withProjectLock`.
- */
+/** Avoids the full tenancy load on hot endpoints. Actions use this, never raw `getDrizzle()`. */
 export async function requireProjectAccess(
   projectId: string,
   permission: Permission,
@@ -162,10 +136,6 @@ export async function requireProjectAccess(
   return checkProjectAccess(project, permission);
 }
 
-/**
- * Alert-scoped variant of {@link requireProjectAccess}: resolves the alert's
- * project and checks the permission against it.
- */
 export async function requireAlertAccess(
   alertId: string,
   permission: Permission,
@@ -178,11 +148,6 @@ export async function requireAlertAccess(
   return { alert, project: await checkProjectAccess(project, permission) };
 }
 
-/**
- * Lightweight project-visibility check for hot endpoints (e.g. assessment-job
- * polling). Same check as {@link requireProjectAccess} with `project.view`,
- * but boolean instead of throwing — every failure mode is "not visible".
- */
 export async function viewerCanViewProject(
   projectId: string,
 ): Promise<boolean> {
@@ -202,9 +167,6 @@ export function controlById(controlId: string): Control {
   return control;
 }
 
-/**
- * Request-path finding load (pages / action previews). Memoized per request.
- */
 export const requireFinding = cache(
   async (findingId: string): Promise<Finding> => {
     const finding = await getFindingById(await getDrizzle(), findingId);
@@ -213,10 +175,7 @@ export const requireFinding = cache(
   },
 );
 
-/**
- * Request-path requirement load (action previews). Memoized per request.
- * Requirement decisions resolve their project from this row, never a cookie.
- */
+/** Requirement decisions resolve their project from this row, never a cookie. */
 export const requireRequirement = cache(
   async (requirementId: string): Promise<Requirement> => {
     const requirement = await getRequirementById(
@@ -228,7 +187,6 @@ export const requireRequirement = cache(
   },
 );
 
-/** Request-path AI review load (action previews). Memoized per request. */
 export const requireAiReview = cache(
   async (reviewId: string): Promise<RequirementAiReview> => {
     const review = await getAiReviewById(await getDrizzle(), reviewId);
@@ -237,7 +195,6 @@ export const requireAiReview = cache(
   },
 );
 
-/** Request-path remediation load (pages / action previews). Memoized per request. */
 export const requireRemediationForFinding = cache(
   async (findingId: string): Promise<Remediation> => {
     const remediation = await getRemediationByFindingId(

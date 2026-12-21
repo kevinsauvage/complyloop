@@ -1,11 +1,3 @@
-/**
- * Runtime orchestration entry (stage 2 of the analysis pipeline): SSRF-safe
- * navigation → axe + custom probes + html-validate + link checks →
- * `RuntimeScanResult`. Engines stay behind `scanRuntime` (injectable via
- * `RuntimePageScanner` for tests) — server code never imports
- * `custom-checks/*` or `site-level/*` internals. See
- * `packages/analysis-core/README.md`.
- */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -16,11 +8,7 @@ import { PublicError } from "../contract/public-error.ts";
 import { type AxeViolationLike } from "./findings.ts";
 import { TARGET_SIZE_AXE_RULE } from "./viewport-conditions.ts";
 
-/**
- * Resolve axe.min.js from node_modules at runtime.
- * Do not import `axe-core`'s `source` string — Next/webpack rewrites
- * `typeof module` inside it, which throws in the browser (`module is not defined`).
- */
+/** Not axe-core's `source` string: Next/webpack rewrites `typeof module` in it (`module is not defined`). */
 export function resolveAxeMinJsPath(): string {
   const require = createRequire(path.join(process.cwd(), "package.json"));
   return require.resolve("axe-core/axe.min.js");
@@ -62,16 +50,8 @@ async function axePresentOnPage(page: Page): Promise<boolean> {
 
 async function ensureAxeOnPage(page: Page): Promise<void> {
   if (await axePresentOnPage(page)) return;
-  // Evaluate the engine as an expression instead of appending a <script>
-  // element. Only DOM-inserted scripts are governed by the page's
-  // `script-src`; `page.evaluate` goes through the debugger protocol, which
-  // CSP does not restrict. Verified against strict (`script-src 'self'`),
-  // nonce-based and hash-only policies — `addScriptTag` is blocked by all
-  // three. This keeps the audited page's policy fully enforced (no
-  // `bypassCSP`), so hosts the site blocks — analytics, tag managers,
-  // personalisation widgets — stay blocked and the DOM still matches what
-  // real users get. Same reason the `new Function` probes in
-  // `custom-checks/hit-capture-evaluate.ts` survive strict CSP.
+  // Evaluated, not added as a <script>: CSP governs only DOM-inserted scripts,
+  // so the site's policy stays enforced (no `bypassCSP`).
   await page.evaluate(readFileSync(resolveAxeMinJsPath(), "utf8"));
   if (!(await axePresentOnPage(page))) {
     throw new PublicError(
@@ -80,11 +60,7 @@ async function ensureAxeOnPage(page: Page): Promise<void> {
   }
 }
 
-/**
- * Load axe from disk and analyze the current page (main frame). Do not switch
- * to `@axe-core/playwright`: it injects `axe-core`'s `source` string, which
- * Next/webpack rewrites (`module is not defined`) — see `resolveAxeMinJsPath`.
- */
+/** Not `@axe-core/playwright`: see `resolveAxeMinJsPath`. */
 export async function runAxeOnPage(
   page: Page,
   options?: { runOnly?: ReadonlyArray<string> },

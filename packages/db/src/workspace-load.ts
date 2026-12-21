@@ -30,27 +30,11 @@ const EMPTY_RUNTIME: Pick<
   alerts: [],
 };
 
-/** Compliance rows for one project — single query path shared by writes and reads. */
 export interface LoadProjectRuntimeOptions {
-  /**
-   * Restrict finding rows to these statuses. Omit for full history (writes,
-   * assessments, reports, org export). Pages that only need open findings pass
-   * `["open"]` so project history does not grow request payloads.
-   */
   findingStatuses?: readonly FindingStatus[];
-  /**
-   * Hard cap on finding rows (page reads). Paired with the severity-first SQL
-   * order, so truncation drops the least severe findings first. Omit for full
-   * history (writes, reports, exports) — a capped write slice would corrupt
-   * stale-write guards and assessment payloads.
-   */
+  /** Never cap a write slice: it would corrupt stale-write guards and assessment payloads. */
   findingsLimit?: number;
-  /**
-   * Skip the remediation rows entirely for pages that never render them
-   * (dashboard, requirements, settings). Default true for every other reader.
-   */
   includeRemediations?: boolean;
-  /** Skip alert rows for pages that load only unread ones themselves. */
   includeAlerts?: boolean;
 }
 
@@ -84,7 +68,6 @@ export async function loadProjectRuntime(
     options.includeAlerts === false
       ? Promise.resolve<Alert[]>([])
       : listAlertsForProject(drizzle, projectId),
-    // Latest only — the app consumes latestAssessmentFor + "has any".
     listLatestAssessmentForProject(drizzle, projectId),
   ]);
 
@@ -110,9 +93,6 @@ async function loadWorkspaceTenancy(
   memberships: WorkspaceSlice["memberships"];
   projects: WorkspaceSlice["projects"];
 }> {
-  // Steady-state claim: signed-in reloads attach pending invites (userId) so
-  // RBAC works without re-auth. provisionPersonalOrg early-returns when already
-  // provisioned (one indexed read).
   if (input.userId && input.githubLogin) {
     await provisionPersonalOrg(drizzle, input.userId, input.githubLogin);
   }
@@ -130,7 +110,6 @@ async function loadWorkspaceTenancy(
   };
 }
 
-/** Orgs, memberships, and projects only — no runtime rows or evidence window. */
 export async function loadTenancyDb(
   drizzle: DrizzleDb,
   input: WorkspaceLoadInput,
@@ -148,7 +127,6 @@ export async function loadTenancyDb(
   };
 }
 
-/** Loads a single project slice for assessment runs. */
 export async function loadProjectAssessmentDb(
   drizzle: DrizzleDb,
   projectId: string,

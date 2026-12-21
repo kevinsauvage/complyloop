@@ -46,8 +46,7 @@ export async function GET(request: Request): Promise<Response> {
     );
   }
 
-  // Typeahead fans out to GitHub across every installation: throttle per user
-  // before any token read or API call.
+  // Throttle before any token read: typeahead fans out to every installation.
   try {
     await assertReposRateLimit(session.user.id);
   } catch (error) {

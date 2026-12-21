@@ -8,7 +8,6 @@ export interface NavAttentionCounts {
   unreadAlerts: number;
 }
 
-/** Nav badge counts without loading the full findings/alerts slice. */
 export async function countNavAttentionForProject(
   drizzle: DrizzleDb,
   projectId: string,

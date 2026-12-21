@@ -5,18 +5,13 @@ import type { AssessmentJobStatus } from "@complyloop/analysis-core/contract/ass
 import { ASSESSMENT_QUEUE } from "../job-queue.ts";
 import type { DrizzleDb } from "../postgres.ts";
 
-/**
- * Read side of the assessment queue. Jobs live in pg-boss (`pgboss.job`);
- * writes go through its API (`src/server/assessment/assessment-job-lease.ts`),
- * reads that need a project filter or an ordering pg-boss does not offer are
- * plain SQL here. `data` holds `{ projectId, trigger, requestedByUserId,
- * idempotencyKey, payload }`.
- */
+/** Jobs live in pg-boss; writes go through its API, reads it cannot filter are plain SQL here. */
 export interface AssessmentJobData {
   projectId: string;
   trigger: string;
   requestedByUserId?: string | null;
   idempotencyKey?: string | null;
+  absorbedKeys?: string[];
   payload?: unknown;
 }
 
@@ -26,6 +21,7 @@ export interface AssessmentJobRow {
   trigger: string;
   requestedByUserId: string | null;
   idempotencyKey: string | null;
+  absorbedKeys: string[];
   payload: unknown;
   status: AssessmentJobStatus;
   attempts: number;
@@ -115,6 +111,7 @@ function rowOf(raw: RawJob): AssessmentJobRow {
     trigger: String(data.trigger ?? ""),
     requestedByUserId: data.requestedByUserId ?? null,
     idempotencyKey: data.idempotencyKey ?? null,
+    absorbedKeys: Array.isArray(data.absorbedKeys) ? data.absorbedKeys : [],
     payload: data.payload ?? null,
     status,
     attempts: started ? Number(raw.retry_count) + 1 : 0,
@@ -162,7 +159,19 @@ export async function findAssessmentJobById(
   return row;
 }
 
-/** Oldest still-queued job of one trigger for a project (coalescing target). */
+export async function findAssessmentJobByAbsorbedKey(
+  drizzle: DrizzleDb,
+  projectId: string,
+  key: string,
+): Promise<AssessmentJobRow | undefined> {
+  const [row] = await selectJobs(
+    drizzle,
+    sql`${projectIs(projectId)} AND data->'absorbedKeys' @> ${JSON.stringify([key])}::jsonb`,
+    sql`LIMIT 1`,
+  );
+  return row;
+}
+
 export async function findOldestQueuedAssessmentJob(
   drizzle: DrizzleDb,
   projectId: string,
@@ -188,7 +197,6 @@ export async function listRecentAssessmentJobs(
   );
 }
 
-/** The newest job of one trigger for a project, in any state. */
 export async function findNewestAssessmentJob(
   drizzle: DrizzleDb,
   projectId: string,
@@ -202,7 +210,6 @@ export async function findNewestAssessmentJob(
   return row;
 }
 
-/** The project's oldest `queued`/`running` assessment job; AI review jobs do not count. */
 export async function findOldestActiveAssessmentJob(
   drizzle: DrizzleDb,
   projectId: string,
@@ -215,7 +222,6 @@ export async function findOldestActiveAssessmentJob(
   return row;
 }
 
-/** Newest job status per project, for the portfolio. */
 export async function listLatestAssessmentJobs(
   drizzle: DrizzleDb,
   projectIds: readonly string[],
@@ -235,11 +241,7 @@ export async function listLatestAssessmentJobs(
   return [...rows].map(rowOf);
 }
 
-/**
- * Stamps the running job's pipeline stage into `data.payload` in one atomic
- * jsonb merge. Gated on `active`: it can neither resurrect a settled job nor
- * fight a cancel. False when the job is no longer running.
- */
+/** Gated on `active`: it can neither resurrect a settled job nor fight a cancel. */
 export async function stampAssessmentJobStage(
   drizzle: DrizzleDb,
   jobId: string,
@@ -261,11 +263,7 @@ export async function stampAssessmentJobStage(
   return [...updated].length > 0;
 }
 
-/**
- * Current status of one job (apply-time cancel check), or undefined. With
- * `attempts`, a job another worker re-claimed since reads as undefined: this
- * worker's attempt is over even though the job is running again.
- */
+/** With `attempts`, a job another worker re-claimed reads as undefined. */
 export async function getAssessmentJobStatus(
   drizzle: DrizzleDb,
   jobId: string,
@@ -285,11 +283,7 @@ export async function getAssessmentJobStatus(
   return statusOfJobState(row.state);
 }
 
-/**
- * Drops a deleted project's jobs. `data.projectId` has no foreign key, and a
- * job left behind would run against nothing and keep its payload (preview
- * URLs, refs) until retention. A running scan sees it on its next heartbeat.
- */
+/** `data.projectId` has no foreign key: a left-behind job would run against nothing. */
 export async function deleteAssessmentJobsForProject(
   drizzle: DrizzleDb,
   projectId: string,
@@ -300,10 +294,7 @@ export async function deleteAssessmentJobsForProject(
   `);
 }
 
-/**
- * Makes the job's current attempt its last, so failing it is terminal (a
- * payload no worker may run would fail identically on every retry).
- */
+/** A payload no worker may run would fail identically on every retry. */
 export async function exhaustAssessmentJobRetries(
   drizzle: DrizzleDb,
   jobId: string,
@@ -314,7 +305,6 @@ export async function exhaustAssessmentJobRetries(
   `);
 }
 
-/** Queue depth: `queued` + `running`. */
 export async function countActiveAssessmentJobs(
   drizzle: DrizzleDb,
 ): Promise<number> {
@@ -325,11 +315,7 @@ export async function countActiveAssessmentJobs(
   return Number(row?.value ?? 0);
 }
 
-/**
- * How long the oldest due `queued` job has waited (since it became due, so a
- * job in retry backoff or refreshed by coalescing does not read older), or
- * null when none are waiting.
- */
+/** Measured since the job became due, so backoff and coalescing don't read older. */
 export async function oldestQueuedAssessmentJobAge(
   drizzle: DrizzleDb,
 ): Promise<number | null> {

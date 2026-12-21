@@ -30,7 +30,6 @@ export async function getRequirementById(
   return rows[0]?.payload;
 }
 
-/** One project's requirements for a set of controls (targeted status refresh). */
 export async function listRequirementsForControls(
   drizzle: DrizzleDb,
   projectId: string,
@@ -61,11 +60,7 @@ export async function listRequirementsForProjects(
   return rows.map((row) => row.payload);
 }
 
-/**
- * Every requirement carrying a temporary exception, across projects. The
- * caller decides which have lapsed: expiry is compared on parsed dates, never
- * as `payload` text.
- */
+/** Expiry is compared on parsed dates by the caller, never as payload text. */
 export async function listTemporaryExceptionRequirements(
   drizzle: DrizzleDb,
 ): Promise<Requirement[]> {
@@ -81,11 +76,7 @@ export async function upsertRequirements(
   items: ReadonlyArray<Requirement>,
 ): Promise<void> {
   await upsertPayloadRows(items, requirementToRow, async (rows) => {
-    // Conflict target is the composite unique index, not the id: two writers
-    // that each created an in-memory row for the same (project, control) with
-    // fresh ids must converge on one DB row instead of inserting a duplicate.
-    // Same-id updates hit the same arbiter (same row), so the common status-flip
-    // path is unchanged.
+    // Conflict on (project, control), not id: two writers with fresh ids must converge on one row.
     await tx
       .insert(requirements)
       .values(rows)

@@ -1,4 +1,3 @@
-/** Requirements view loader — data-shaping for the `(app)/requirements` route (no JSX here). */
 import "server-only";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
@@ -63,7 +62,6 @@ export interface RequirementsView {
   statusCounts: Record<(typeof REQUIREMENT_STATUSES)[number], number>;
   openFindingCounts: Map<string, number>;
   maskedFindingCounts: Map<string, number>;
-  /** Controls whose temporary exception expired but is not cleared yet. */
   lapsedExceptionControlIds: Set<string>;
   filtered: Requirement[];
   filteredControls: Control[];
@@ -71,16 +69,10 @@ export interface RequirementsView {
   pageRequirements: Requirement[];
   paginationQuery: Record<string, string>;
   targetLabel: string;
-  /** Latest AI review per manual control on this page. */
   aiReviewsByControl: Map<string, RequirementAiReview>;
-  /** The org has its own AI key, so reviews can be drafted. */
   aiReviewsAvailable: boolean;
 }
 
-/**
- * Everything the requirements page renders: preset resolution, scoped +
- * filtered requirements, per-control open-finding counts, and pagination.
- */
 export async function loadRequirementsView(
   projectId: string,
   rawParams: Record<string, string | string[] | undefined>,
@@ -92,23 +84,16 @@ export async function loadRequirementsView(
   const drizzle = await getDrizzle();
   const [runtime, openFindingCounts] = await Promise.all([
     getProjectRuntime(project.id, {
-      // This page renders no finding or remediation rows: per-control open
-      // counts come from SQL below, so loading the open set only inflates the
-      // response.
       findingStatuses: [],
       includeRemediations: false,
       includeAlerts: false,
-      // Nothing on this page renders evidence; the workspace window (100 rows)
-      // would be fetched and thrown away.
       includeEvidence: false,
     }),
-    // Per-control open counts come from SQL, not the loaded slice: the findings
-    // row load is capped, but badges must stay exact.
+    // Counts come from SQL: the row load is capped, but badges must stay exact.
     countOpenFindingsByControlForProject(drizzle, project.id),
   ]);
   const defaultPresetId = projectDefaultPresetId(project);
-  // One scope per project, changed in Settings: a stale `?presetId=` link must
-  // not show a different framework than the one assessments use.
+  // A stale `?presetId=` link must not show a framework other than the one assessments use.
   const selectedPresetId = defaultPresetId;
   const selectedPreset = presetById(selectedPresetId);
   const frameworkId =
@@ -126,9 +111,7 @@ export async function loadRequirementsView(
     inScopeIds.has(requirement.controlId),
   );
 
-  // Sticky human decisions re-arm on violations detected after them, but only
-  // at the next status refresh, and warnings never re-arm — count open findings
-  // detected after each decision to show what the decision still masks.
+  // Warnings never re-arm a sticky decision: count findings detected after it to show what it masks.
   const maskedByControlId = new Map<string, number>();
   const stickySince = new Map<string, Date>();
   for (const requirement of assessed) {

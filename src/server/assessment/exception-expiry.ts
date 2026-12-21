@@ -18,12 +18,8 @@ import {
 } from "./assessment-status";
 
 /**
- * Clears lapsed temporary exceptions on every project, not only the ones an
- * assessment happens to touch: a quiet project would otherwise keep showing
- * the exception, and the status it froze, long after it expired. Runs on the
- * worker tick. Each project is re-read under its write lock, so an exception
- * a human renewed or cleared meanwhile is left alone. Returns how many
- * exceptions were cleared.
+ * Every project, not only assessed ones, or a quiet project keeps an expired exception's status.
+ * Re-read under each lock so a renewal meanwhile is left alone.
  */
 export async function expireLapsedExceptions(
   now = new Date(),
@@ -49,8 +45,7 @@ export async function expireLapsedExceptions(
       );
       if (expired.requirements.length === 0) return 0;
       await upsertRequirements(tx, expired.requirements);
-      // Without the exception the status is no longer held: re-derive it
-      // from the open findings, as clearing one by hand does.
+      // Without the exception the status is no longer held: re-derive it.
       const refreshed = await refreshRequirementsForControls(
         tx,
         project,

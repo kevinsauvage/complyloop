@@ -34,8 +34,7 @@ async function truncateAll(connectionString: string): Promise<void> {
         projects,
         memberships,
         organizations,
-        github_tokens,
-        webhook_deliveries
+        github_tokens
       RESTART IDENTITY CASCADE;
     `);
   } finally {

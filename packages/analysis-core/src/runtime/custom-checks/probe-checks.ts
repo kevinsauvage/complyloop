@@ -1,6 +1,5 @@
 import type { CheckId } from "../../check-registry.ts";
 
-/** Probe id for the dedicated axe pass over experimental rules. */
 export const FORCED_AXE_PROBE_ID = "axe-forced-rules";
 
 /** Probes that emit several checks; every other probe emits the check of its own id. */
@@ -22,7 +21,6 @@ const PROBE_CHECKS: Readonly<Record<string, readonly CheckId[]>> = {
   ],
 };
 
-/** Checks that could not be measured because their probe failed. */
 export function checkIdsForFailedProbes(
   probeIds: Iterable<string>,
 ): Set<string> {

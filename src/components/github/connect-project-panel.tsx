@@ -23,10 +23,6 @@ import { getWorkspace } from "@/server/workspace/workspace";
 import { ConnectProjectDialog } from "./connect-project-dialog";
 import { GitHubRepoPicker } from "./github-repo-picker";
 
-/**
- * Classified repair banner: every known GitHub failure mode gets a repair
- * path (install URL / reconnect / rename hint) instead of a generic error.
- */
 function ConnectFailureRepair({
   message,
   cause,
@@ -84,9 +80,7 @@ export async function ConnectProjectPanel({
   defaultOpen = true,
   triggerLabel = "Create project",
 }: {
-  /** When false, connect UI opens in a dialog. */
   defaultOpen?: boolean;
-  /** Dialog trigger label when `defaultOpen` is false. */
   triggerLabel?: string;
 }) {
   const configured = isGitHubAuthConfigured();
@@ -114,8 +108,7 @@ export async function ConnectProjectPanel({
       connectedGitHubProjectsByFullName(projects, activeOrgId),
     );
 
-    // Compact dialog mode: skip the eager fetch — the picker loads page 1
-    // from /api/github/repos when the dialog actually opens (fetchOnMount).
+    // Dialog mode: the picker fetches page 1 when it opens.
     if (defaultOpen) {
       try {
         const tokenState = await getGitHubAccessTokenState();
@@ -147,7 +140,6 @@ export async function ConnectProjectPanel({
   }
 
   if (!caps.canConnect) {
-    // Compact header mode: stay quiet — viewers already cannot connect.
     if (!defaultOpen) return null;
     return (
       <PermissionNotice>
@@ -205,11 +197,6 @@ export async function ConnectProjectPanel({
   );
 }
 
-/**
- * Project variant of the `EmptyState` pattern (icon + title + description +
- * content): the picker body renders as the card footer instead of a single
- * centered action.
- */
 export function ConnectProjectCard({ children }: { children: ReactNode }) {
   return (
     <EmptyState title="Connect a repository" footer={children}>

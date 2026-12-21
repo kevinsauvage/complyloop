@@ -1,4 +1,3 @@
-/** Projects portfolio loader — data-shaping for the `(app)/projects` route (no JSX here). */
 import "server-only";
 
 import type { Project } from "@complyloop/analysis-core/contract/project-types";
@@ -15,22 +14,16 @@ import { getWorkspace } from "./workspace";
 
 export interface PortfolioRow extends PortfolioProjectRow {
   project: Project;
-  /** Requirement verdicts a human still has to act on (failed + needs_review). */
   attention: number;
 }
 
 export interface PortfolioView {
   org: { id: string; name: string } | null;
   rows: PortfolioRow[];
-  /** Whether this viewer may connect a repository (= create a project). */
   canCreateProject: boolean;
 }
 
-/**
- * Cross-project compliance state for the active org: one row per visible
- * project, newest-first by urgency. Costs a fixed number of grouped queries —
- * never a runtime load per project.
- */
+/** A fixed number of grouped queries, never a runtime load per project. */
 export async function loadPortfolioView(): Promise<PortfolioView> {
   const { projects, access, activeOrgId, organizations } = await getWorkspace();
   const org = activeOrgId
@@ -79,8 +72,6 @@ export async function loadPortfolioView(): Promise<PortfolioView> {
     };
   });
 
-  // Urgency first: what a lead has to act on, then never-assessed staleness,
-  // then name for a stable, predictable table.
   rows.sort(
     (a, b) =>
       b.attention - a.attention ||

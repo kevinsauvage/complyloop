@@ -12,8 +12,8 @@ import type { Project } from "@complyloop/analysis-core/contract/project-types";
 import type { WorkspaceSlice } from "@complyloop/db/types";
 
 import { materializeAssessmentRun } from "@/test-fixtures/materialize-assessment-run";
+import { runAssessment } from "@/test-fixtures/run-assessment";
 
-import { runAssessment } from "./assessment";
 import { toPipelineInput } from "./assessment-pipeline";
 
 const CLEAN_SOURCE = `export const Page = () => <img src="/x.png" alt="ok" />;\n`;

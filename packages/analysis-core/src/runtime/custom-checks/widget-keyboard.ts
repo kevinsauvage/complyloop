@@ -4,12 +4,7 @@ import { BROWSER_HIT_CAPTURE_SRC, type CapturedHit } from "./hit-capture.ts";
 import type { CustomViolation, CustomViolationNode } from "./types.ts";
 import { isKeyboardFocusable, selectorOf } from "./widget-keyboard-utils.ts";
 
-/**
- * ARIA widget keyboard reachability (§7 Interaction: tabs, disclosure, menu).
- *
- * These checks verify that composite widgets are reachable in the tab order.
- * They do not simulate arrow-key operability inside the widget.
- */
+/** Reachability in the tab order only; arrow-key operability is not simulated. */
 
 const BROWSER_HELPERS = `(function helperSource() {
   const hit = (${BROWSER_HIT_CAPTURE_SRC});
@@ -145,8 +140,7 @@ async function collectWidgetHits(
       const seen = new Set<string>();
 
       document.querySelectorAll(selector).forEach((el) => {
-        // A toggle hidden at this viewport (desktop-only or mobile-only
-        // control) is not reachable by anyone, so it cannot trap them.
+        // A toggle hidden at this viewport reaches no one, so it cannot trap anyone.
         if (el.getClientRects().length === 0) return;
         if (el.closest("[inert]")) return;
         if (!isViolation(el, helpers)) return;

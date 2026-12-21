@@ -63,7 +63,6 @@ export function RequirementCard({
       ? controlUnverifiableReason(control, project)
       : null;
   const criterion = rgaaCriterion(control);
-  // Counts are per criterion: a manual control has no check, so it claims none.
   const testCounts =
     criterion && control.checkId !== null
       ? officialTestCounts(criterion)
@@ -103,8 +102,6 @@ export function RequirementCard({
               ).label.toLowerCase()}
             </span>
           </div>
-          {/* Search by code so the card is on the first page whatever the
-              pagination; the hash scrolls to and highlights it. */}
           <CopyTextButton
             label="Copy link"
             icon="link"

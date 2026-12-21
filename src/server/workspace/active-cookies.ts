@@ -24,7 +24,6 @@ async function writeIdCookie(name: string, value: string): Promise<void> {
   });
 }
 
-/** Reads the per-browser active org cookie (user-scoped selection). */
 export function readActiveOrgCookie(): Promise<string | null> {
   return readIdCookie(ACTIVE_ORG_COOKIE);
 }

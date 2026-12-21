@@ -6,13 +6,11 @@ import { useState } from "react";
 import { useCopy } from "@/components/primitives/use-copy";
 import { cn } from "@/lib/utils";
 
-/** Code viewer with copy + wrap controls — long diffs stay readable on 320px viewports. */
 export function CodeBlock({
   children,
   filename,
 }: {
   children: string;
-  /** Optional file path shown in the header row (truncated). */
   filename?: string;
 }) {
   const [wrap, setWrap] = useState(false);
@@ -71,8 +69,7 @@ export function CodeBlock({
           "max-h-96 overflow-y-auto rounded-xl border border-border/60 bg-muted px-4 py-3 font-mono text-xs leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           wrap
             ? "break-all whitespace-pre-wrap"
-            : // Always wrap on narrow viewports even when the toggle is off.
-              "overflow-x-auto whitespace-pre max-sm:break-all max-sm:whitespace-pre-wrap",
+            : "overflow-x-auto whitespace-pre max-sm:break-all max-sm:whitespace-pre-wrap",
         )}
       >
         <code className="break-all">{children}</code>

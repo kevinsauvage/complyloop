@@ -1,10 +1,4 @@
-/**
- * SSRF policy for runtime axe audits.
- * Classification via isomorphic `ssrf-guard` (hostname + resolved IPs).
- * Do not import `ssrf-guard/node`: it loads undici 8 (`webidl.util.markAsUncloneable`),
- * which Next SSR evaluates on any page that imports assessment actions.
- * Playwright does its own DNS anyway, so undici IP pinning cannot apply.
- */
+/** Not `ssrf-guard/node`: it loads undici 8, which Next SSR evaluates on any page importing assessment actions. */
 
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -32,16 +26,13 @@ export const TOO_MANY_REDIRECTS_MESSAGE =
 export const DNS_REBIND_MESSAGE =
   "Runtime audit stopped: the preview host resolved to different addresses between checks.";
 
-/** Extra hosts beyond ssrf-guard's built-in localhost/.local policy. */
 const EXTRA_BLOCKED_HOSTNAMES: BlockedHostnamePolicy = {
   exact: ["metadata.google.internal", "metadata.goog", "metadata"],
   suffixes: [".internal"],
 };
 
-/** Allowed explicit ports for preview audits (scheme defaults always OK). */
 const ALLOWED_PORTS = new Set(["80", "443"]);
 
-/** Max redirect/navigation hops per page load (document + intermediate). */
 const MAX_RUNTIME_REDIRECT_HOPS = 10;
 
 export type DnsLookup = (
@@ -51,13 +42,7 @@ export type DnsLookup = (
 const nodeDnsLookup: DnsLookup = (hostname) =>
   dns.lookup(hostname, { all: true });
 
-/**
- * Memoizes DNS resolutions per hostname for the lifetime of a scan. The
- * Playwright route interceptor sees every subresource request (images, CSS,
- * fonts, XHR), so resolving each one is a large hidden latency tax. Bind the
- * cache to a single scan so rebinding checks that deliberately re-resolve (see
- * {@link assertStableRuntimeDns}) can still use an uncached lookup.
- */
+/** Per scan, so rebinding checks that deliberately re-resolve can still use an uncached lookup. */
 export function createCachedDnsLookup(base?: DnsLookup): DnsLookup {
   const resolve = base ?? nodeDnsLookup;
   const cache = new Map<
@@ -99,17 +84,12 @@ function assertPublicHostname(hostname: string): void {
 }
 
 function assertAllowedPort(parsed: URL): void {
-  // Empty port means scheme default (80/443) — always allowed.
   if (!parsed.port) return;
   if (!ALLOWED_PORTS.has(parsed.port)) {
     throw new PublicError(UNSAFE_RUNTIME_PORT_MESSAGE);
   }
 }
 
-/**
- * Full SSRF check before Playwright navigation (and each redirect hop).
- * Injectable `lookup` is for tests; production uses Node DNS.
- */
 export async function assertSafeRuntimeUrl(
   raw: string,
   options?: { lookup?: DnsLookup },
@@ -119,7 +99,6 @@ export async function assertSafeRuntimeUrl(
 
 interface ResolvedRuntimeUrl {
   href: string;
-  /** Resolved addresses; empty for IP literals (hostname check covers them). */
   records: ReadonlyArray<{ address: string; family: number }>;
 }
 
@@ -132,7 +111,6 @@ async function resolveSafeRuntimeUrl(
   assertAllowedPort(parsed);
 
   const hostname = parsed.hostname;
-  // Literal IPs already covered by isPublicHostname; no DNS needed.
   if (net.isIP(hostname) !== 0) {
     return { href: parsed.href, records: [] };
   }
@@ -165,9 +143,8 @@ function addressSetKey(
 }
 
 /**
- * DNS-rebinding guard: resolve twice back-to-back and reject when the address
- * set changes. Chromium re-resolves at connect time, so this narrows (does not
- * fully close) the window between the safety check and the browser connection.
+ * Resolve twice and reject when the set changes. Chromium re-resolves at connect time,
+ * so this narrows the rebinding window; it does not close it.
  */
 export async function assertStableRuntimeDns(
   raw: string,
@@ -181,7 +158,6 @@ export async function assertStableRuntimeDns(
   return second.href;
 }
 
-/** Route-handler helper for Playwright navigation/redirect hops. */
 export async function allowRuntimeNavigation(
   url: string,
   options?: { lookup?: DnsLookup },
@@ -197,10 +173,6 @@ export async function allowRuntimeNavigation(
   }
 }
 
-/**
- * Tracks document/redirect hops for one page load.
- * Call `countHop` for each main-frame document request; throws when over limit.
- */
 export function createRedirectHopGuard(
   maxHops: number = MAX_RUNTIME_REDIRECT_HOPS,
 ): {

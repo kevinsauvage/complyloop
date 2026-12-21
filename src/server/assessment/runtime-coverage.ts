@@ -1,19 +1,6 @@
 /**
- * Runtime-authority coverage: which checked-in page files the runtime audit
- * actually rendered.
- *
- * `merge-findings.ts` suppresses composition-sensitive / runtime-only /
- * package-twin AST findings when the runtime audit ran — but the audit only
- * renders `project.runtimeRoutes` (default `["/"]`). Applying that drop
- * repo-wide hides AST findings on pages the browser never visited, which
- * derives `passed` for a requirement whose defect is still live. This module
- * maps the audited route pathnames back to the Next.js files that define those
- * pages, and reports whether the audit covered every discovered page (the case
- * where the repo-wide drop is safe).
- *
- * Conservative by design: anything we cannot map counts as uncovered, and a
- * checkout with no discoverable page files returns `null` (unknown coverage)
- * so callers keep AST findings rather than assume coverage.
+ * The runtime drop must not apply repo-wide: the audit only renders `runtimeRoutes`. Anything unmappable
+ * counts as uncovered; no discoverable page files returns `null` (unknown), which keeps AST findings.
  */
 import path from "node:path";
 
@@ -39,7 +26,6 @@ function routeFromSegments(segments: readonly string[]): string {
   return kept.length === 0 ? "/" : `/${kept.join("/")}`;
 }
 
-/** Route served by a Next.js App Router `page.<ext>` file, else `null`. */
 export function appPageRoute(relativePath: string): string | null {
   const posix = toPosix(relativePath);
   for (const root of APP_ROOTS) {
@@ -55,7 +41,6 @@ export function appPageRoute(relativePath: string): string | null {
   return null;
 }
 
-/** Route served by a Next.js Pages Router file, else `null`. */
 export function pagesPageRoute(relativePath: string): string | null {
   const posix = toPosix(relativePath);
   for (const root of PAGES_ROOTS) {
@@ -77,7 +62,6 @@ function pageRouteOf(relativePath: string): string | null {
   return appPageRoute(relativePath) ?? pagesPageRoute(relativePath);
 }
 
-/** `/x/` → `/x`; absolute URLs reduced to their path; query/hash dropped. */
 function normalizeScannedRoute(route: string): string {
   let value = route;
   if (/^https?:\/\//i.test(value)) {
@@ -95,24 +79,19 @@ function segmentsOf(route: string): string[] {
   return route.split("/").filter((segment) => segment.length > 0);
 }
 
-/** True when a scanned route renders the page file's route (dynamic-aware). */
 export function routeMatches(pageRoute: string, scannedRoute: string): boolean {
   const page = segmentsOf(pageRoute);
   const scanned = segmentsOf(scannedRoute);
   for (let index = 0; index < page.length; index += 1) {
     const segment = page[index]!;
-    if (/^\[\[?\.\.\..+\]\]?$/.test(segment)) return true; // catch-all
+    if (/^\[\[?\.\.\..+\]\]?$/.test(segment)) return true;
     if (index >= scanned.length) return false;
-    if (/^\[.+\]$/.test(segment)) continue; // dynamic single segment
+    if (/^\[.+\]$/.test(segment)) continue;
     if (segment !== scanned[index]) return false;
   }
   return page.length === scanned.length;
 }
 
-/**
- * Maps the audited route pathnames to the page files they render.
- * Returns `null` when no page files are discoverable (unknown coverage).
- */
 export function buildRuntimeCoverage(
   rootPath: string,
   scannedRoutes: readonly string[],

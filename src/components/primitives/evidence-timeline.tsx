@@ -6,17 +6,10 @@ export interface TimelineItem {
   id: string;
   badge: ReactNode;
   date: ReactNode;
-  /** Defaults to the first item; drives the highlight dot + Latest pill. */
   isLatest?: boolean;
   children?: ReactNode;
 }
 
-/**
- * Single timeline renderer for audit-trail lists (finding evidence trail,
- * remediation history). Callers map their entries to items and keep their own
- * wrappers (cards, empty states, show-more disclosure) — only the repeated row
- * markup lives here.
- */
 export function EvidenceTimeline({
   items,
   label,

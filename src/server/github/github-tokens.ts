@@ -49,10 +49,6 @@ export function decryptToken(entry: EncryptedTokenEntry): string {
   return openAead(entry, deriveKey());
 }
 
-/**
- * Persists the user's GitHub OAuth token encrypted at rest (AES-256-GCM via
- * AUTH_SECRET) in Postgres.
- */
 export async function storeUserGitHubToken(
   userId: string,
   accessToken: string,
@@ -61,8 +57,6 @@ export async function storeUserGitHubToken(
   db?: DrizzleDb,
 ): Promise<void> {
   if (!userId || !accessToken) return;
-  // encryptToken throws a clear error when AUTH_SECRET is missing — fail loud
-  // rather than silently dropping the token and breaking every later clone.
   const entry = encryptToken(accessToken);
   const drizzle = db ?? (await getDrizzle());
 
@@ -124,9 +118,7 @@ export async function getStoredGitHubTokenWithExpiry(
       ...(row.expiresAt ? { expiresAt: row.expiresAt } : {}),
     };
   } catch (error) {
-    // A stored row that cannot be decrypted (e.g. AUTH_SECRET rotated or
-    // mismatched) is a server-side problem, not "user never connected".
-    // Page the operator via the error report and tell the user to reconnect.
+    // An undecryptable row is a server problem (AUTH_SECRET rotated), not "never connected".
     reportError(error, { code: "github_token_unreadable", userId });
     throw new PublicError(
       "Your saved GitHub connection can't be read. Sign out and sign in again to reconnect GitHub.",
@@ -135,7 +127,6 @@ export async function getStoredGitHubTokenWithExpiry(
   }
 }
 
-/** Removes a stored token (e.g. on sign-out). */
 export async function clearStoredGitHubToken(userId: string): Promise<void> {
   if (!userId) return;
   await deleteGithubTokenRowByUserId(await getDrizzle(), userId);
@@ -151,11 +142,7 @@ export interface RefreshGitHubTokenResult {
   expiresAt: string;
 }
 
-/**
- * Why a refresh failed. `revoked` (HTTP 400 + `invalid_grant`: user revoked
- * the grant or the refresh token expired) means reconnect; `transient`
- * (network/5xx/malformed) means keep the stored row and retry later.
- */
+/** `revoked` means reconnect; `transient` keeps the row and retries. */
 export type TokenRefreshFailureReason = "revoked" | "transient";
 
 export class TokenRefreshError extends Error {
@@ -185,9 +172,8 @@ export async function refreshGitHubToken(
     );
   }
 
-  // GitHub rotates the refresh token, so concurrent refreshes make the loser
-  // read as revoked (and can delete the winner's token). Serialize the whole
-  // refresh per user: the lock is held across the network call on purpose.
+  // GitHub rotates the refresh token, so concurrent refreshes make the loser read as revoked:
+  // serialize per user, holding the lock across the network call.
   const drizzle = await getDrizzle();
   return withNamedPostgresAdvisoryLock(
     drizzle,
@@ -240,9 +226,7 @@ async function refreshGitHubTokenLocked(
       if (response.status === 400 && body.error === "invalid_grant") {
         failure = "revoked";
       }
-    } catch {
-      // Non-JSON error body — stays transient.
-    }
+    } catch {}
     throw new TokenRefreshError(
       failure,
       `GitHub token refresh failed with status ${response.status}`,

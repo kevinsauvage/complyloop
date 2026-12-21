@@ -19,7 +19,6 @@ export function EvidenceKindChips({
   projectId: string;
   counts: Map<EvidenceKind, number>;
   selected: EvidenceKind | undefined;
-  /** Active text/date narrowing, preserved when switching kinds. */
   filters?: EvidencePageFilters;
 }) {
   const visibleKinds = EVIDENCE_KIND_FILTER_ORDER.filter(
@@ -49,7 +48,6 @@ export function EvidenceKindChips({
         },
         ...visibleKinds.map((kind) => ({
           key: kind,
-          // Selecting the current kind again clears it, as the chips did.
           href:
             selected === kind
               ? allHref

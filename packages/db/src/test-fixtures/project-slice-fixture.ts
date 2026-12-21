@@ -46,10 +46,7 @@ export async function insertProjectSliceFixture(
   const userId = `user-slice-${suffix}`;
   const githubLogin = `login-slice-${suffix}`;
 
-  // Tenancy loaders (`listOrganizationsForUser`, `listMembershipsForOrgs`)
-  // read the contract entity back out of the `payload` column (see
-  // `organizationToRow` / `membershipToRow`), so fixtures must store full
-  // entity payloads — `'{}'` rows resolve to no orgs / no access.
+  // Tenancy loaders read entities back out of `payload`: `'{}'` rows resolve to no access.
   await drizzle.execute(sql`
     INSERT INTO organizations (id, slug, payload)
     VALUES (${orgId}, ${`slug-slice-${suffix}`}, ${JSON.stringify({

@@ -36,9 +36,6 @@ export async function errorPreventionViolation(
         pattern: RegExp,
         text: string,
       ) => boolean;
-      // Consent boilerplate is not a transaction signal — strip it before
-      // matching so a reCAPTCHA "Terms of Service" notice cannot make a
-      // normal contact form look high-impact.
       const stripBoilerplate = new Function(stripSrc)() as (
         text: string,
       ) => string;

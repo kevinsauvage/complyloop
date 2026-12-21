@@ -50,9 +50,7 @@ export function AutoSubmitSelectForm({
   const changed = value !== defaultValue;
 
   return (
-    // Deliberately NOT auto-submitting on change: arrow-key exploration of the
-    // options must never trigger a workspace switch. The user confirms with
-    // the Switch button (or resets by re-selecting the current value).
+    // Never submit on change: arrow-key exploration must not switch workspaces.
     <form
       key={defaultValue}
       action={action}

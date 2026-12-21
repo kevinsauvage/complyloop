@@ -15,14 +15,6 @@ export type CaptureHitFn = (
   options?: CaptureHitOptions,
 ) => CapturedHit;
 
-/**
- * Maps captured hits to violation nodes (`html` + selector target).
- * Centralizes the `nodes.map((node) => ({ html, target: [selectorOf] }))`
- * tail repeated by every probe so selector construction stays in one place.
- * Accepts any `SelectorRef & { html }` (full `CapturedHit` or a probe-local
- * `{ html, id, role, tagName }` literal) — only `html` and the selector
- * fields are read.
- */
 export function toViolationNodes(
   hits: ReadonlyArray<SelectorRef & { html: string }>,
 ): CustomViolationNode[] {
@@ -37,12 +29,7 @@ type EvaluatePayload = {
   arg?: unknown;
 };
 
-/**
- * Browser-side evaluator shared by page- and locator-scoped calls. Playwright
- * serializes this function, so it must stay self-contained (no module refs).
- * `locator.evaluate` passes the element first, `page.evaluate` does not — that
- * arity difference is how the element is detected.
- */
+/** Self-contained: Playwright serializes it. `locator.evaluate` passes the element first; arity tells them apart. */
 function runHitCapture<T>(
   elOrPayload: unknown,
   maybePayload?: EvaluatePayload,
@@ -79,10 +66,6 @@ function payloadFor(
   };
 }
 
-/**
- * Run `body` in the page with `captureHit` already bound.
- * Keeps the Vite-safe hit-capture reconstitution in one module.
- */
 export async function pageEvaluateWithHitCapture<T>(
   page: Page,
   body: (captureHit: CaptureHitFn) => T,
@@ -104,9 +87,6 @@ export async function pageEvaluateWithHitCapture<T, Arg>(
   );
 }
 
-/**
- * Like {@link pageEvaluateWithHitCapture} for `locator.evaluate` (element first).
- */
 export async function locatorEvaluateWithHitCapture<T>(
   locator: Locator,
   body: (captureHit: CaptureHitFn, el: Element) => T,

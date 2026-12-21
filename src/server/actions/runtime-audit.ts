@@ -23,11 +23,7 @@ const ABSOLUTE_ROUTE_MESSAGE =
 const ROUTE_TOO_LONG_MESSAGE =
   "That page path is too long to audit. Use a path under 2,000 characters.";
 
-/**
- * The picker posts one `runtimeRoutes` value per checked page; a single value
- * arrives as a string. Storage keeps "not configured" for an empty list — the
- * scan-time `["/"]` default lives in `runtimeRoutesFor`.
- */
+/** Storage keeps "not configured" for an empty list; the `["/"]` default lives in `runtimeRoutesFor`. */
 const runtimeRoutesField = z
   .union([z.string(), z.array(z.string())])
   .optional()
@@ -42,11 +38,8 @@ const updateRuntimeAuditInput = z.object({
 });
 
 /**
- * Normalizes the selected pages and rejects what the scan cannot use. The
- * count is capped here as well as in the picker: the scan would silently drop
- * pages past its own limit, and a form can always be posted by hand. Duplicate
- * paths collapse — the scan budgets one page per entry, so a repeated path
- * would spend that budget twice on the same URL.
+ * Capped here too: a form can be posted by hand and the scan drops pages past its limit.
+ * Duplicates collapse: each entry spends one page of budget.
  */
 function parseRoutes(entries: readonly string[]): string[] {
   for (const entry of entries) {
@@ -79,12 +72,10 @@ export async function updateRuntimeAuditAction(
     const base = runtimeBaseUrl?.trim() ?? "";
     const routes = parseRoutes(runtimeRoutes);
 
-    // Authorize before any network work: the DNS probe is an outbound request
-    // an unauthorized caller must not be able to trigger.
+    // Authorize before the DNS probe: it is an outbound request.
     await requireProjectAccess(projectId, "project.connect");
 
-    // DNS check outside the write transaction so a slow lookup does not block
-    // writers.
+    // Outside the write transaction so a slow lookup does not block writers.
     let normalized: string | null = null;
     if (base.length > 0) {
       const resolved = await assertSafeRuntimeUrl(base);

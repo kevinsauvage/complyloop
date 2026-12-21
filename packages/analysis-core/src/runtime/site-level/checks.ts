@@ -338,8 +338,7 @@ function siteWideChecks(
         pages,
         "Fewer than two navigation mechanisms detected",
         "The audited pages expose fewer than two ways to find other pages (navigation, search, or sitemap).",
-        // Advisory: only counts nav + search + a linked sitemap, so it can
-        // miss footer link lists. Surface for review, never fail.
+        // Counts only nav, search and a linked sitemap, so it can miss footer lists: review, never fail.
         "warning",
       ),
     );

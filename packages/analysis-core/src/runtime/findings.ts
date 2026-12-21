@@ -36,54 +36,32 @@ export interface AxeViolationLike {
 }
 
 export interface RuntimeScanPageResult {
-  /** Rules axe ran and passed; counts only, no element data. */
   passes?: ReadonlyArray<{ id: string; count: number }>;
   url: string;
   violations: AxeViolationLike[];
-  /**
-   * True only when navigation returned 2xx, the final URL still matches the
-   * audited path, and the document rendered. Verify/assessment must treat
-   * anything else as “page not shown” (fail closed).
-   */
+  /** 2xx, final URL still on the audited path, and rendered; anything else is "page not shown" (fail closed). */
   loadedCleanly?: boolean;
-  /** Playwright `page.url()` after settle — used to detect login-wall redirects. */
   finalUrl?: string;
-  /** axe incomplete nodes — emitted as `warning` findings (`needs_review`). */
   incomplete?: AxeViolationLike[];
   snapshot?: RuntimePageSnapshot;
   customFindings?: RawFinding[];
   htmlValidateFindings?: RawFinding[];
   htmlValidateRan?: boolean;
-  /** Deterministic absence probes for applicability-gated checks. */
   applicabilityObservations?: ApplicabilityObservation[];
-  /** Custom probes that threw on this page (contained, not fatal — P2-5). */
   probeFailures?: string[];
 }
 
 export interface RuntimeScanResult {
   findings: RawFinding[];
   pagesScanned: number;
-  /**
-   * Pathnames of the pages the audit actually rendered (`["/", "/about"]`).
-   * `pagesScanned` alone cannot scope runtime authority to the routes that
-   * were covered — a page with zero findings still counts as covered, and a
-   * failed page must not. `merge-findings.ts` maps these back to source files.
-   */
+  /** A page with zero findings still counts as covered; a failed page must not. */
   scannedRoutes?: string[];
   siteLevelChecksRan?: boolean;
-  /** Whether html-validate's rendered pass ran on any page. */
   htmlValidateRan?: boolean;
-  /** linkinator same-origin link check ran on preview routes. */
   linkCheckRan?: boolean;
-  /** Check ids confirmed not applicable on every audited page (checkId → fact). */
   applicabilityFacts?: ReadonlyMap<CheckId, string>;
-  /** Unique custom-probe ids that threw on at least one page (P2-5). */
   probeFailures?: string[];
-  /**
-   * Per-page scan failures contained by the page loop (axe crash, navigation
-   * failure, …). Sibling pages' findings are kept; a total outage (zero
-   * pages, non-empty here) still surfaces as `error` above.
-   */
+  /** Sibling pages keep their findings; a total outage still surfaces as `error`. */
   pageFailures?: RuntimePageFailure[];
   error?: string;
 }
@@ -108,11 +86,7 @@ function severityFromImpact(impact: string | null | undefined): Severity {
   }
 }
 
-/**
- * axe `incomplete` means "could not decide" (background gradient, overlapping
- * element), not "failed": nothing is confirmed broken, so it never outranks a
- * confirmed defect. Impact on an incomplete node is axe's potential impact.
- */
+/** axe `incomplete` means undecided, not failed: it never outranks a confirmed defect. */
 function reviewSeverity(severity: Severity): Severity {
   return severity === "critical" || severity === "serious"
     ? "moderate"
@@ -133,9 +107,7 @@ function findingsFromAxeHits(
     const asReview =
       kind === "warning" || violation.id === "frame-tested" || heuristic;
     for (const node of violation.nodes) {
-      // Derive from the full node HTML before truncation: class-heavy
-      // markup (Tailwind) pushes the visible text past the 200-char
-      // snippet limit, so deriving after would lose the identity.
+      // Derive before truncation: Tailwind classes push visible text past the 200-char limit.
       const selector = selectorFromTarget(node.target);
       findings.push(
         rawFindingFromDom({
@@ -164,10 +136,6 @@ function findingsFromAxeHits(
   return findings;
 }
 
-/**
- * Converts axe page results into RawFindings with `kind: "dom"` locations.
- * Pure — used by the Playwright runner and unit tests.
- */
 export function findingsFromAxePages(
   pages: ReadonlyArray<RuntimeScanPageResult>,
 ): RawFinding[] {
@@ -222,11 +190,9 @@ export function joinRuntimeUrl(baseUrl: string, route: string): string {
 export interface PageCheckOutcome {
   checkId: string;
   outcome: "failed" | "review" | "passed";
-  /** Elements reported; for a pass, elements the engine tested. */
   count: number;
 }
 
-/** One row per check for one page: the worst outcome wins. */
 export function pageCheckOutcomes(
   page: RuntimeScanPageResult,
 ): PageCheckOutcome[] {

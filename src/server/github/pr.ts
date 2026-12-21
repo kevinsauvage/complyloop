@@ -29,16 +29,11 @@ export interface PullRequestResult {
   branch: string;
   title: string;
   prUrl: string | null;
-  /** Base branch the PR targets (the tracked branch, or its fallback). */
   base: string;
   message: string;
 }
 
-/**
- * Commits an already verified patch candidate through the GitHub Git Data API
- * and opens a draft PR. No checkout: the request handler only needs the
- * candidate's edits, and a verified single-file fix does not require a clone.
- */
+/** No checkout: a verified single-file fix does not need a clone. */
 export async function preparePullRequest(
   project: Project,
   control: Control,
@@ -56,8 +51,7 @@ export async function preparePullRequest(
       "Generate and review a ComplyLoop-verified patch before creating a draft pull request.",
     );
   }
-  // Candidates are re-hydrated from evidence; re-assert the single-file
-  // invariant here so a malformed payload can never commit another path.
+  // Re-hydrated from evidence: re-assert single-file so a malformed payload cannot commit another path.
   assertSingleFileEdits(candidate.edits, finding.location.filePath, {
     emptyMessage: "A patch candidate must contain at least one edit.",
     offTargetMessage: (path) =>
@@ -66,9 +60,7 @@ export async function preparePullRequest(
   const fullName = project.github?.fullName;
   const token = await resolveProjectGitHubToken(project);
 
-  // No silent fall-through: without a repository and token nothing can be
-  // committed, so claiming a "created branch" would describe work that exists
-  // nowhere.
+  // No silent fall-through: claiming a "created branch" would describe work that exists nowhere.
   if (!fullName || !token) {
     throw new PublicError(
       "GitHub token unavailable — reconnect the repository, then retry. Nothing was pushed.",
@@ -77,16 +69,12 @@ export async function preparePullRequest(
 
   const shortId = finding.id.slice(0, 8);
   const branch = `complyloop/fix-${finding.checkId}-${shortId}`;
-  // Same base as every other project read: the tracked branch when set,
-  // otherwise the repository default.
   const base = effectiveBranch(project.github) || "main";
 
   const handoff = buildDeveloperHandoff(project, control, finding, remediation);
   const pullRequestBody = `${handoff.body}\n\n## Candidate verification\n\n- ComplyLoop: passed\n- Repository tests run in GitHub CI.`;
 
-  // Check the existing PR *before* committing: the commit force-resets the fix
-  // branch, and a PR opened against another base would then show a diff it was
-  // never built for.
+  // Check before committing: the commit force-resets the branch, and a PR on another base would show the wrong diff.
   const existingBeforeCommit = await openPullRequestUrl({
     fullName,
     accessToken: token,
@@ -121,8 +109,7 @@ export async function preparePullRequest(
 
   let prUrl: string;
   try {
-    // The pre-commit listing is still valid unless the base fell back to the
-    // repository default, which can point the reused PR at another branch.
+    // Still valid unless the base fell back to the default, which can point the PR elsewhere.
     const existing =
       committed.base === base
         ? existingBeforeCommit

@@ -306,10 +306,7 @@ describe("connectGitHubRepoAction", () => {
     expect(fetchGitHubRepo).toHaveBeenCalledWith("gho_user", "acme/shop");
     expect(connectGitHubRepo).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
-        accessToken: "ghs_install",
-        installationId: 42,
-      }),
+      expect.objectContaining({ installationId: 42 }),
     );
   });
 });

@@ -40,25 +40,15 @@ import { orgsForUser } from "./org-queries";
 import { stampEvidenceActor } from "./project-rows";
 import { assertProjectPermission } from "./project-visibility";
 
-/**
- * In-transaction handle for one project's mutations. Callbacks load the rows
- * they touch through repo functions and write them back explicitly; there is
- * no project-wide load, snapshot or diff.
- */
 export interface ProjectTx {
   tx: DrizzleDb;
   project: Project;
   userId: string | null;
   githubLogin: string | null;
-  /** Evidence author (GitHub login, else user id); undefined = system. */
   actor: string | undefined;
 }
 
-/**
- * Authorizes the viewer against the project's org. Runs before the advisory
- * lock (a non-member must not be able to serialize another tenant's project)
- * and again after it (membership could be revoked in between).
- */
+/** Before the lock (a non-member must not serialize another tenant's project) and after it (membership can be revoked meanwhile). */
 async function authorizeProjectWrite(
   tx: DrizzleDb,
   projectId: string,
@@ -77,13 +67,7 @@ async function authorizeProjectWrite(
   return project;
 }
 
-/**
- * The single project write primitive: per-project advisory lock, one
- * transaction, explicit row writes. Every writer of a project's findings,
- * remediations, requirements or alerts holds this lock, which is what makes a
- * read-modify-write inside the callback atomic — a concurrent human decision
- * cannot be reverted by a stale in-memory copy.
- */
+/** Every writer of a project's rows holds this lock, so a stale copy cannot revert a concurrent human decision. */
 export async function withProjectTx<T>(
   projectId: string,
   permission: Permission,
@@ -136,11 +120,6 @@ interface LockedTenancyContext {
   githubLogin: string | null;
 }
 
-/**
- * Shared auth → user-scoped org advisory lock → tenancy load. Used by
- * {@link withOrgWrite} and {@link withConnectWrite}; row-persist loops stay
- * in those callers.
- */
 async function withLockedTenancy<T>(
   fn: (ctx: LockedTenancyContext) => Promise<T>,
 ): Promise<T> {
@@ -160,10 +139,6 @@ async function withLockedTenancy<T>(
   });
 }
 
-/**
- * Org-scoped mutation. The callback returns the rows to persist — no
- * JSON-diff of the in-memory slice.
- */
 export async function withOrgWrite<T>(
   fn: (
     ctx: OrgWriteContext,
@@ -191,8 +166,7 @@ export async function withOrgWrite<T>(
       await deleteMembership(tx, id);
     }
     for (const id of deleteOrgIds ?? []) {
-      // Tenant erasure precedes the row deletes: org deletion honors data
-      // erasure (owner-gated upstream); project disconnect keeps retention.
+      // Org deletion erases evidence (owner-gated); project disconnect keeps retention.
       await deleteEvidenceForOrg(tx, id);
       await deleteOrganizationRow(tx, id);
     }
@@ -213,11 +187,7 @@ export interface ConnectWriteContext {
   githubLogin: string | null;
 }
 
-/**
- * Connect/disconnect writes: tenancy load, user-scoped org lock (not the
- * project lock — a connect has no project row yet), persist insert/delete
- * project + evidence.
- */
+/** User-scoped org lock, not the project lock: a connect has no project row yet. */
 export async function withConnectWrite<T>(
   fn: (
     ctx: ConnectWriteContext,

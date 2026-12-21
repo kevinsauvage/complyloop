@@ -1,6 +1,5 @@
 import type { Remediation } from "@complyloop/analysis-core/contract/entities";
 
-/** Default suggested remediation for server tests. */
 export function testRemediation(
   partial: Partial<Remediation> = {},
 ): Remediation {

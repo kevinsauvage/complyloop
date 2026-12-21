@@ -2,6 +2,8 @@
 
 Open work only; shipped work lives in `git log`. Last reviewed 2026-11-15.
 
+Whole-repo audit findings (bugs, security, performance, cleanup): [`TODO-AUDIT.md`](./TODO-AUDIT.md).
+
 ## Dependencies
 
 - [ ] **`@typescript-eslint/*` held at `~8.72.2`** (`overrides` + `analysis-core`): 8.73+ imports `@typescript/native`,

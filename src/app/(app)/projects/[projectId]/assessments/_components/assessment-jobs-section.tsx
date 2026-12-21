@@ -5,7 +5,6 @@ import {
 
 import { AssessmentJobStatusLive } from "./assessment-job-status-live";
 
-/** Successful runs are listed in the history, so only the rest shows here. */
 export async function AssessmentJobsSection({
   projectId,
   canRetry,

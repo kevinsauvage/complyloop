@@ -4,28 +4,16 @@ import { getDrizzle } from "@complyloop/db/postgres";
 
 import { reportWarning } from "@/server/observability";
 
-/**
- * Short cache for healthy responses: the probe is an unauthenticated scrape
- * target, so a burst of scrapes must not fan out into Postgres. Only 200s
- * are cached (10s) — 503s always run live so a down database reports
- * immediately. Bypassed in tests for determinism.
- */
+/** Public scrape target: cache 200s for 10s so bursts don't fan out into Postgres; 503s stay live. */
 const HEALTH_CACHE_TTL_MS = 10_000;
 
 let cached: { at: number; body: Record<string, unknown> } | null = null;
 
-/** Test-only reset for the module-level healthy-response cache. */
 export function __resetHealthCacheForTests(): void {
   cached = null;
 }
 
-/**
- * Liveness + readiness: process is up and Postgres answers SELECT 1.
- * Returns 503 when the database is unreachable so load balancers can drain.
- *
- * Public and unauthenticated, so the payload stays minimal — no queue depth
- * or timing, which would be free recon. Queue depth lives in `ops:check`.
- */
+/** Public and unauthenticated: no queue depth or timing, which would be free recon. */
 export async function GET(): Promise<Response> {
   const started = Date.now();
   if (

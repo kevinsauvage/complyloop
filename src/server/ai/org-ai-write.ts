@@ -15,19 +15,12 @@ import { assertOrgPermission } from "../workspace/project-visibility";
 export interface OrgAiWriteContext {
   tx: DrizzleDb;
   userId: string;
-  /** Evidence/audit author (GitHub login, else user id). */
   actor: string;
 }
 
 /**
- * Org AI-configuration write primitive: org-scoped advisory lock, one
- * transaction, authorization re-checked under the lock. Separate from
- * `withOrgWrite` (user-scoped lock, tenancy rows) because two admins may edit
- * the same org's AI settings concurrently — reading the stored envelope
- * outside this lock then upserting it would clobber a concurrent key rotation.
- *
- * Expensive provider validation runs *before* this helper: a transaction must
- * never be held across an API call.
+ * Org-scoped lock, unlike `withOrgWrite`: two admins may edit one org's AI settings at once.
+ * Provider validation runs before this: never hold a transaction across an API call.
  */
 export async function withOrgAiWrite<T>(
   orgId: string,

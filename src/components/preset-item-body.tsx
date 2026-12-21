@@ -3,10 +3,6 @@ import type { FrameworkPresetSummary } from "@complyloop/analysis-core/catalog/r
 import { Badge } from "@/components/ui/badge";
 import { STATUS_TONE_BADGE } from "@/core/display/report-tones";
 
-/**
- * Name + badge + description + control count for one preset row. Wrapper and
- * selection affordance (link, radio, …) are owned by the caller.
- */
 export function PresetItemBody({
   preset,
   badgeLabel,

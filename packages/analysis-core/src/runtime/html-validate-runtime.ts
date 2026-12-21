@@ -1,16 +1,6 @@
 /**
- * html-validate rendered pass.
- *
- * Validates the **generated DOM** of a page (`document.documentElement`
- * serialized) inside the existing runtime audit. This is the evidence RGAA
- * itself prescribes — validate the generated document — so it can *pass* a
- * requirement (validating JSX source could only fail, never verify).
- *
- * html-validate reports line/column in the serialized string, not a DOM node.
- * We serialize the DOM ourselves (see `serializeDocument`), record each
- * element's start offset, validate that exact string in Node, then map every
- * message back to the element under its offset to build a `dom` location
- * (selector + snippet) that looks like every other runtime finding.
+ * Validates the generated DOM, which RGAA prescribes, so it can pass a requirement.
+ * We serialize it ourselves and record each element's offset to map messages back to nodes.
  */
 import type { HtmlValidate } from "html-validate";
 import type { Page } from "playwright-core";
@@ -25,13 +15,7 @@ import {
 } from "./html-validate-map.ts";
 import { rawFindingFromDom } from "./raw-finding-from-dom.ts";
 
-/**
- * Curated html-validate rules for RGAA 8.2 markup validity and 10.1 deprecated
- * presentational markup. Duplicate ids, landmarks, labels, ARIA, and broken
- * idrefs are axe / custom Playwright — not enabled here.
- * Keys are derived from the rule→check map so the runner and the map
- * cannot drift (map is the single source for which rules exist).
- */
+/** Keys derive from the rule→check map so the runner and the map cannot drift. */
 const RENDERED_RULES = Object.fromEntries(
   HTML_VALIDATE_TO_CHECK_RULE_IDS.map((ruleId) => [ruleId, "error" as const]),
 ) as Record<(typeof HTML_VALIDATE_TO_CHECK_RULE_IDS)[number], "error">;
@@ -42,9 +26,7 @@ export const HTML_VALIDATE_RENDERED_RULE_IDS = Object.keys(
 
 export const HTML_VALIDATE_INPUT_KIND = "live-dom-serialization" as const;
 
-// Lazily loaded so importing this module never pulls html-validate at startup
-// (same rationale as playwright in scan.ts and linkinator in link-check.ts).
-// Cached as a promise: load once, reuse for every page.
+// Lazy: importing this module must not load html-validate.
 let validatorPromise: Promise<HtmlValidate> | null = null;
 function getValidator(): Promise<HtmlValidate> {
   validatorPromise ??= import("html-validate").then(
@@ -53,7 +35,6 @@ function getValidator(): Promise<HtmlValidate> {
   return validatorPromise;
 }
 
-/** HTML void elements — serializer emits them self-closed. */
 const VOID_ELEMENTS = new Set([
   "area",
   "base",
@@ -73,7 +54,6 @@ const VOID_ELEMENTS = new Set([
 
 interface SerializedElement {
   offset: number;
-  /** Exclusive end of this element in the serialized string (includes closing tag). */
   closeEndOffset?: number;
   selector: string;
   html: string;
@@ -84,16 +64,7 @@ export interface SerializeDocumentResult {
   elements: SerializedElement[];
 }
 
-/**
- * Browser-side serializer. Walks the DOM under `document.documentElement`,
- * building an HTML string exactly as html-validate will parse it, and records
- * every element's start offset, a compact CSS selector, and its outerHTML
- * snippet. Because the string we validate is the string we build here, offset
- * mapping is exact by construction.
- *
- * Self-contained (no external closure; `voidTags` is passed as an argument) so
- * Playwright can serialize it into the page.
- */
+/** Self-contained (`voidTags` is an argument) so Playwright can serialize it. */
 export function serializeDocument(voidTags: string[]): SerializeDocumentResult {
   const VOID = new Set(voidTags);
   const out: SerializeDocumentResult = { html: "", elements: [] };
@@ -141,7 +112,7 @@ export function serializeDocument(voidTags: string[]): SerializeDocumentResult {
       out.html += escText(node.nodeValue);
       return;
     }
-    if (node.nodeType === 8) return; // comment — skip
+    if (node.nodeType === 8) return;
     if (node.nodeType !== 1) return;
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
@@ -156,9 +127,7 @@ export function serializeDocument(voidTags: string[]): SerializeDocumentResult {
     out.html += open;
 
     const snippet = (el.outerHTML || "").replace(/\s+/g, " ").trim();
-    // Truncation literals must match HTML_SNIPPET_TRUNCATE_LENGTH (197) and
-    // HTML_SNIPPET_MAX_LENGTH (200) in dom-location.ts — this function is
-    // stringified into the page and cannot import those constants.
+    // Must match HTML_SNIPPET_TRUNCATE_LENGTH/MAX_LENGTH in dom-location.ts (stringified, cannot import).
     const elIndex = out.elements.length;
     out.elements.push({
       offset,
@@ -182,9 +151,6 @@ export function serializeDocument(voidTags: string[]): SerializeDocumentResult {
 async function captureSerializedDom(
   page: Page,
 ): Promise<SerializeDocumentResult> {
-  // `serializeDocument` is defined in Node scope; the page cannot reference it.
-  // Pass its serialized source as an argument and rebuild it in the page via the
-  // self-contained function (voidTags arrives as an argument).
   const runInPage = (arg: {
     source: string;
     voidTags: string[];
@@ -208,7 +174,6 @@ interface HtmlValidateMessage {
   message?: string;
 }
 
-/** The element whose serialized span contains `offset` (deepest match). */
 function elementAtOffset(
   elements: SerializedElement[],
   offset: number,
@@ -250,11 +215,6 @@ function findingSeverity(checkId: string): RawFinding["severity"] {
   return checkId === "css-for-presentation" ? "moderate" : "serious";
 }
 
-/**
- * Runs html-validate over a captured serialized document and converts every
- * mapped message into a runtime `dom` finding. Pure — used by the Playwright
- * runner and unit tests. Async because the validator loads lazily.
- */
 export async function htmlValidateFindingsFromSerialized(
   serialized: SerializeDocumentResult,
   url: string,

@@ -21,15 +21,10 @@ export interface AssessmentJobBatchOptions {
   concurrency?: number;
   /** A claim is only made while budget remains; a started scan cannot be stopped. */
   deadlineAt?: number;
-  /** Housekeeping runs once per drain: looping batches pass `false` after the first. */
   prune?: boolean;
 }
 
-/**
- * Request paths import this module, so everything reaching `runtime/scan` is
- * imported dynamically below: a static edge would pull Playwright into a Vercel
- * function.
- */
+/** Request paths import this module: a static import of `runtime/scan` would pull Playwright into a Vercel function. */
 async function runSequential(
   runNext: () => Promise<AssessmentWorkerResult>,
   limit: number,
@@ -45,9 +40,6 @@ async function runSequential(
   return results;
 }
 
-/**
- * Claims and runs ready jobs until the queue is idle or `limit` is reached.
- */
 export async function runAssessmentJobBatch(
   optionsOrLimit: number | AssessmentJobBatchOptions,
 ): Promise<AssessmentWorkerResult[]> {
@@ -62,16 +54,10 @@ export async function runAssessmentJobBatch(
   if (options.prune !== false) {
     try {
       await pruneRateLimitBuckets();
-      const { pruneWebhookDeliveryRows } =
-        await import("@complyloop/db/repo/webhook-deliveries");
-      // Same treatment for old assessments and (by FK cascade) their
-      // bookkeeping rows; pg-boss deletes old jobs itself.
       const { prunePipelineRetention } =
         await import("@complyloop/db/repo/retention");
       const { getDrizzle } = await import("@complyloop/db/postgres");
       const drizzle = await getDrizzle();
-      // Idempotency keys otherwise accumulate forever.
-      await pruneWebhookDeliveryRows(drizzle, 10_000);
       await prunePipelineRetention(drizzle);
     } catch (error) {
       reportWarning("Batch prune failed.", {
@@ -79,7 +65,6 @@ export async function runAssessmentJobBatch(
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    // pg-boss maintenance: retries dead workers' jobs, deletes old ones.
     try {
       const { superviseAssessmentQueue } = await import("./assessment-jobs");
       await superviseAssessmentQueue();
@@ -178,12 +163,7 @@ export async function drainAssessmentJobsInline(): Promise<string> {
   return "No assessment jobs were ready to run.";
 }
 
-/**
- * Scheduler for the queued path (call inside `after()`). Never throws: a
- * rejected dispatch leaves the job queued for the executor's 15-min backstop.
- * Inline drains return the user-facing message; production returns `undefined`
- * so the caller shows the "queued" copy.
- */
+/** Never throws: a rejected dispatch leaves the job for the 15-minute backstop. */
 export async function scheduleAssessmentDrain(): Promise<string | undefined> {
   if (shouldDrainAssessmentJobsInline()) {
     return drainAssessmentJobsInline();

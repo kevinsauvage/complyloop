@@ -83,8 +83,6 @@ export default async function FindingPage({
 
   return (
     <>
-      {/* Navigation bar, not a panel: where you came from on the left, your
-          place in the queue on the right. */}
       <nav
         aria-label="Finding navigation"
         className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4"

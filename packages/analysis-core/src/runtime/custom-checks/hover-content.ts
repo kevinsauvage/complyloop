@@ -8,10 +8,6 @@ import { selectorOf } from "./widget-keyboard-utils.ts";
 const MAX_TRIGGERS = 8;
 const CONTENT_DELTA = 8;
 
-/**
- * WCAG 1.4.13 — content shown on hover must be dismissible with Escape and
- * have a keyboard-equivalent reveal path.
- */
 export async function hoverContentViolation(
   page: Page,
 ): Promise<CustomViolation | null> {

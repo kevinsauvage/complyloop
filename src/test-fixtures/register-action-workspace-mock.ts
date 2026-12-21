@@ -18,12 +18,7 @@ import type { TestWorkspace } from "./workspace";
 import { assertProjectPermission } from "@/server/workspace/project-visibility";
 import type { Permission } from "@/core/rbac";
 
-/**
- * Request-scoped read source: `getWorkspace` when a test provides one (pages /
- * preview guards), else the in-memory transaction store. Keeping the two
- * distinct is what lets a test simulate drift between the pre-lock preview and
- * the row re-read inside the transaction.
- */
+/** Keeping the two sources distinct lets a test simulate drift between the preview and the locked re-read. */
 async function readSource(): Promise<TestWorkspace | null> {
   const fromWorkspace =
     (await actionWorkspaceMocks.getWorkspace()) as TestWorkspace | null;
@@ -43,8 +38,6 @@ vi.mock("@/auth", () => ({
 
 vi.mock("@/server/github/access-token", () => ({
   getGitHubAccessToken: actionAuthMocks.getGitHubAccessToken,
-  // Derived from the same stub: string → valid, null → missing. Tests that
-  // need the revoked state stub `getGitHubAccessTokenState` directly.
   getGitHubAccessTokenState: async () => {
     const token: string | null = await actionAuthMocks.getGitHubAccessToken();
     return token ? { state: "valid", token } : { state: "missing" };
@@ -59,8 +52,6 @@ vi.mock("@/server/workspace/workspace", async () => {
   return {
     ...actual,
     getWorkspace: () => actionWorkspaceMocks.getWorkspace(),
-    // Store-backed when a fixture workspace is installed; otherwise the real
-    // guard runs against the test's own repo mocks.
     requireFinding: async (findingId: string) => {
       const store = await readSource();
       if (!store) return actual.requireFinding(findingId);
@@ -88,8 +79,6 @@ vi.mock("@/server/workspace/workspace", async () => {
       return requirement;
     },
     requireProjectAccess: async (projectId: string, permission: Permission) => {
-      // Write-model tests get the in-memory store; lighter tests (alerts,
-      // polling) provide a workspace through `getWorkspace`.
       const workspace = await readSource();
       if (!workspace) throw new PublicError("Unknown project.");
       const project = workspace.projects.find((row) => row.id === projectId);

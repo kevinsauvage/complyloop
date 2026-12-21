@@ -4,18 +4,11 @@ import * as Sentry from "@sentry/nextjs";
 
 import { redactSecrets } from "./redact";
 
-/**
- * Thin leveled logging over `console` plus Sentry capture. `error`/`warning`
- * always emit; `reportEvent` is console-only for high-volume happy paths.
- * Call sites keep using the stable `reportError` / `reportWarning` names.
- */
 export interface ReportContext {
-  /** Stable machine-readable code for dashboards/alerts. */
   code?: string;
   userId?: string | null;
   orgId?: string | null;
   projectId?: string | null;
-  /** Next.js error digest (error boundary). */
   digest?: string;
   [key: string]: unknown;
 }
@@ -36,7 +29,6 @@ function applyReportContext(
   if (context.code) scope.setTag("code", String(context.code));
 }
 
-/** Copy of an error with credential-shaped text scrubbed from message/stack. */
 function redactError(error: Error): Error {
   const sanitized = new Error(redactSecrets(error.message));
   sanitized.name = error.name;
@@ -44,11 +36,7 @@ function redactError(error: Error): Error {
   return sanitized;
 }
 
-/**
- * Redacts credential-shaped strings in context values. Context is free-form
- * (live site URLs, engine errors, file paths) and reaches both console and
- * Sentry, so it must not be trusted to be secret-free.
- */
+/** Context is free-form (site URLs, engine errors) and reaches console and Sentry: redact it. */
 function redactContext(
   context: ReportContext | undefined,
 ): ReportContext | undefined {
@@ -92,12 +80,7 @@ export function reportWarning(message: string, context?: ReportContext): void {
   });
 }
 
-/**
- * Lifecycle event, visible in production logs (Vercel captures stdout).
- * Console-only — never sent to Sentry — for high-volume happy paths the
- * on-call needs in prod logs: enqueue/claim/complete, connect, worker
- * batches. Secrets are redacted; never pass tokens or headers here.
- */
+/** Console-only, never Sentry: high-volume happy paths. Never pass tokens or headers. */
 export function reportEvent(message: string, context?: ReportContext): void {
   console.info(
     `[event] ${redactSecrets(message)}`,

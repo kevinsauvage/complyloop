@@ -9,15 +9,10 @@ export interface RailNavItem {
   href: string;
   label: ReactNode;
   count: number;
-  /** Unit read after the count by screen readers, e.g. "controls". */
   countLabel?: string;
   current: boolean;
 }
 
-/**
- * One group of filter links: a lateral list on wide screens and a horizontal
- * strip on narrow ones. Same links either way — only the layout changes.
- */
 export function RailNavGroup({
   "aria-label": ariaLabel,
   heading,
@@ -25,10 +20,8 @@ export function RailNavGroup({
   wrap = false,
 }: {
   "aria-label": string;
-  /** Visual-only caption above the group (wide screens). */
   heading: string;
   items: readonly RailNavItem[];
-  /** Let long labels wrap onto several lines instead of staying on one. */
   wrap?: boolean;
 }) {
   return (
@@ -86,11 +79,6 @@ export function RailNavGroup({
   );
 }
 
-/**
- * A single group in a sticky rail, so the filter stays one click away while
- * scrolling a long list. Pair it with a two-column grid:
- * `lg:grid-cols-[13rem_minmax(0,1fr)]`.
- */
 export function RailNav({
   footer,
   ...group

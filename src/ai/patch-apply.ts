@@ -6,12 +6,8 @@ import { resolveInside } from "@complyloop/analysis-core/workspace-path";
 import type { FileEdit } from "./patch-types";
 
 /**
- * Applies one edit to in-memory text, enforcing the same uniqueness contract
- * as file application. Shared by checkout writes and API-side commits so a
- * patch cannot mean something different depending on where it lands.
- *
- * Sliced rather than `String.replace`, whose string pattern still expands
- * `$&`/`$$` in the replacement — committed text must equal the reviewed text.
+ * Shared by checkout writes and API commits so a patch means the same everywhere. Sliced, not
+ * `String.replace`, which expands `$&` in the replacement.
  */
 export function applyEditToText(text: string, edit: FileEdit): string {
   const count = text.split(edit.oldText).length - 1;
@@ -31,7 +27,7 @@ export function applyEditToText(text: string, edit: FileEdit): string {
   );
 }
 
-/** Replaces unique `oldText` occurrences. Restores nothing on failure — caller snapshots. */
+/** Restores nothing on failure: the caller snapshots. */
 export function applyFileEdits(
   rootPath: string,
   edits: ReadonlyArray<FileEdit>,

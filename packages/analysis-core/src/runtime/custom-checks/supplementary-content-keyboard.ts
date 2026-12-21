@@ -24,9 +24,7 @@ export async function supplementaryContentKeyboardViolation(
 
     const violations: CapturedHit[] = [];
 
-    // Accessible name computed *without* the title attribute. If the title is
-    // already exposed this way (e.g. `aria-label` equal to `title`), it is not
-    // hover-only supplementary content and 2.1.1 does not apply.
+    // If the title is already the accessible name, it is not hover-only content (2.1.1 does not apply).
     function nameWithoutTitle(el: Element): string {
       const aria = (el.getAttribute("aria-label") ?? "").trim();
       if (aria) return aria;
@@ -38,8 +36,7 @@ export async function supplementaryContentKeyboardViolation(
           .join(" ")
           .trim();
       }
-      // Form controls are named by their <label>, not by content: a title
-      // repeating the label (or the placeholder) adds nothing hover-only.
+      // A title repeating a form control's label or placeholder adds nothing hover-only.
       const labels =
         el instanceof HTMLInputElement ||
         el instanceof HTMLSelectElement ||
@@ -52,9 +49,7 @@ export async function supplementaryContentKeyboardViolation(
       return `${labels} ${placeholder} ${el.textContent ?? ""}`.trim();
     }
 
-    // Diagnostic counts: a pure-markup predicate must see the same DOM on
-    // every stack, so the counts below distinguish "different DOM" from
-    // "different verdict" when runs disagree.
+    // Diagnostic counts: tell "different DOM" from "different verdict" when runs disagree.
     const titled = Array.from(document.querySelectorAll("[title]"));
     let focusableTitled = 0;
     for (const cand of titled) {

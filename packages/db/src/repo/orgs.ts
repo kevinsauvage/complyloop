@@ -32,10 +32,6 @@ export function nextUniqueSlug(
   return `${base}-${index}`;
 }
 
-/**
- * Org ids the user belongs to, pending invites bound to their GitHub id
- * included (membership lookup before a scoped load).
- */
 export async function listOrgIdsForUser(
   drizzle: DrizzleDb,
   userId: string | null,
@@ -53,12 +49,6 @@ export async function listOrgIdsForUser(
   return [...new Set(rows.map((row) => row.orgId))];
 }
 
-/**
- * One indexed read answering "is there anything left to provision for this
- * viewer?": the user owns an org (personal org exists) and no invite bound to
- * their GitHub id is still unclaimed. Callers (auth sign-in / first write)
- * use this to skip the heavier load + claim writes in steady state.
- */
 async function isPersonalOrgProvisioned(
   drizzle: DrizzleDb,
   userId: string,
@@ -83,11 +73,7 @@ async function isPersonalOrgProvisioned(
   return row?.owned === true && row?.unclaimed !== true;
 }
 
-/**
- * Inserts an org, treating `org.slug` as a base: `organizations_slug_uidx` is
- * global, and a caller only sees its own tenancy, so the unique slug is
- * allocated here against the whole table. Returns the org as persisted.
- */
+/** `organizations_slug_uidx` is global and the caller sees only its tenancy, so the slug is allocated here. */
 export async function insertOrganization(
   tx: DrizzleDb,
   org: Organization,
@@ -119,21 +105,15 @@ export async function upsertMembership(
     await upsertMembershipById(tx, membership);
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    // Cross-user concurrent writes for one login (parallel invites, or an
-    // invite racing a sign-in claim) use different ids, so the id arbiter
-    // misses and Postgres rejects the second writer (23505 on the real
-    // unique keys). Converge onto the winning row instead of 500ing: role
-    // follows the incoming write (same as a sequential double-invite), and a
-    // claimed userId is never replaced — login recycling must not transfer an
-    // existing membership to a new account.
+    // Concurrent writes for one login use different ids and hit 23505: converge onto the winning row.
+    // A claimed userId is never replaced: login recycling must not transfer a membership.
     const winner = await findMembershipByOrgLogin(
       tx,
       membership.orgId,
       membership.githubLogin,
     );
     if (!winner || winner.id === membership.id) throw error;
-    // Two different accounts cannot both be the claimant of one membership:
-    // never rewrite another account's row (role included) from a racing write.
+    // Never rewrite another account's row from a racing write.
     if (
       winner.userId &&
       membership.userId &&
@@ -222,7 +202,6 @@ export async function listMembershipsForOrgs(
   return rows.map((row) => row.payload);
 }
 
-/** Unclaimed invites older than this never resolve at sign-in (pruned on claim). */
 export const PENDING_INVITE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** True for unclaimed invite rows past the TTL. Fail-open on bad dates. */
@@ -236,13 +215,7 @@ export function isUnclaimedInviteExpired(
   return nowMs - created > PENDING_INVITE_TTL_MS;
 }
 
-/**
- * Binds the pending invites made for this GitHub account to the signed-in
- * user. Matched by the GitHub numeric id the invite was resolved to, never by
- * login: GitHub recycles logins, and the next holder of a released name must
- * not inherit the previous owner's orgs. The stored login is refreshed to the
- * current one (accounts can be renamed). Returns whether a row changed.
- */
+/** Matched by GitHub numeric id, never login: GitHub recycles logins. */
 export async function claimMembershipsForUser(
   tx: DrizzleDb,
   userId: string,
@@ -256,8 +229,7 @@ export async function claimMembershipsForUser(
     );
   let changed = false;
   for (const row of rows) {
-    // Stale unclaimed invites never resolve: prune instead of granting a
-    // months-old role.
+    // Stale invites are pruned instead of granting a months-old role.
     if (isUnclaimedInviteExpired(row.payload, Date.now())) {
       await deleteMembership(tx, row.payload.id);
       changed = true;
@@ -302,16 +274,7 @@ async function userOwnsOrg(
   return rows.length > 0;
 }
 
-/**
- * Sign-in provisioning in one place: claim invite rows for this GitHub login,
- * then create a personal org + owner membership when the user does not already
- * own one. Early-returns when already provisioned (steady state).
- *
- * The whole body runs under the user's org-write advisory lock: without it,
- * concurrent first sign-ins both pass the ownership check and insert
- * duplicate personal orgs. Same key family as `withOrgWrite`, so provisioning
- * serializes against org mutations for that user.
- */
+/** Runs under the user's org-write lock, or concurrent first sign-ins insert duplicate personal orgs. */
 export async function provisionPersonalOrg(
   drizzle: DrizzleDb,
   userId: string,

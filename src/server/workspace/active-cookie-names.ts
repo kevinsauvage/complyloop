@@ -1,7 +1,2 @@
-/**
- * Active workspace cookie names. Import-free on purpose: the Playwright
- * harness (`e2e/auth.ts`, loaded by `playwright.config.ts` in plain Node)
- * imports this leaf directly, bypassing `./active-cookies` (`server-only` /
- * `next/headers`). Server code takes the names from here too.
- */
+/** Import-free: the Playwright harness imports this leaf in plain Node. */
 export const ACTIVE_ORG_COOKIE = "complyloop_active_org";

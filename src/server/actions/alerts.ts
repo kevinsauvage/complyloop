@@ -31,10 +31,6 @@ export async function markAlertReadAction(
   return runAction(async () => {
     const { alertId } = parseForm(markAlertReadInput, formData);
 
-    // Single-row touch: permission-scoped alert load (no full workspace
-    // load), then the mutation under the project write lock. The mark
-    // re-reads inside the lock so a concurrent assessment refresh cannot be
-    // discarded by a stale payload.
     const { project } = await requireAlertAccess(alertId, "project.remediate");
 
     const marked = await withProjectLock(project.id, async (tx) => {
@@ -58,8 +54,7 @@ export async function markAllAlertsReadAction(
     const { projectId } = parseForm(markAllAlertsReadInput, formData);
     const project = await requireProjectAccess(projectId, "project.remediate");
 
-    // Read inside the lock so the unread set cannot change between the
-    // check and the mark.
+    // Read inside the lock so the unread set cannot change between the check and the mark.
     const count = await withProjectLock(project.id, async (tx) => {
       return markAllProjectAlertsRead(
         tx,

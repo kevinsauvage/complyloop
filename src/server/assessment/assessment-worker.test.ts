@@ -12,7 +12,7 @@ import type { AssessmentJob } from "./assessment-jobs";
 const claimNextAssessmentJob = vi.hoisted(() => vi.fn());
 const completeAssessmentJob = vi.hoisted(() => vi.fn());
 const failAssessmentJob = vi.hoisted(() => vi.fn());
-const refreshAssessmentJobLease = vi.hoisted(() => vi.fn());
+const touchAssessmentJob = vi.hoisted(() => vi.fn());
 const updateAssessmentJobStage = vi.hoisted(() => vi.fn());
 const loadProjectDb = vi.hoisted(() => vi.fn());
 const scanAssessment = vi.hoisted(() => vi.fn());
@@ -29,6 +29,12 @@ const insertEvidence = vi.hoisted(() => vi.fn());
 const acquireNamedPostgresAdvisoryLock = vi.hoisted(() => vi.fn());
 const transaction = vi.hoisted(() => vi.fn());
 const runRemediationVerifyJob = vi.hoisted(() => vi.fn());
+const runRequirementReviewJob = vi.hoisted(() => vi.fn());
+
+vi.mock("./requirement-review-worker", () => ({
+  runRequirementReviewJob,
+  failQueuedReview: vi.fn(),
+}));
 
 vi.mock("./remediation-verify-worker", () => ({
   runRemediationVerifyJob: (...args: unknown[]) =>
@@ -46,8 +52,7 @@ vi.mock("./assessment-job-lease", async () => {
     completeAssessmentJob: (...args: unknown[]) =>
       completeAssessmentJob(...args),
     failAssessmentJob: (...args: unknown[]) => failAssessmentJob(...args),
-    refreshAssessmentJobLease: (...args: unknown[]) =>
-      refreshAssessmentJobLease(...args),
+    touchAssessmentJob: (...args: unknown[]) => touchAssessmentJob(...args),
     updateAssessmentJobStage: (...args: unknown[]) =>
       updateAssessmentJobStage(...args),
   };
@@ -386,7 +391,37 @@ describe("settleRunningAssessmentJob", () => {
     );
   });
 
-  it("completes with the renewed lease after a heartbeat renewal", async () => {
+  it("keeps an AI review job alive while the review runs", async () => {
+    vi.useFakeTimers();
+    try {
+      let finishReview!: () => void;
+      runRequirementReviewJob.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishReview = resolve;
+        }),
+      );
+      touchAssessmentJob.mockResolvedValue(true);
+      completeAssessmentJob.mockResolvedValue(undefined);
+
+      const pending = settleRunningAssessmentJob(
+        job({ trigger: "review_requirement", payload: { reviewId: "r1" } }),
+      );
+      await vi.advanceTimersByTimeAsync(ASSESSMENT_JOB_HEARTBEAT_MS + 1);
+      expect(touchAssessmentJob).toHaveBeenCalledTimes(1);
+      finishReview();
+
+      await expect(pending).resolves.toEqual({
+        kind: "succeeded",
+        jobId: "job-1",
+      });
+      await vi.advanceTimersByTimeAsync(ASSESSMENT_JOB_HEARTBEAT_MS + 1);
+      expect(touchAssessmentJob).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("completes a run that outlasts a heartbeat", async () => {
     vi.useFakeTimers();
     try {
       loadProjectDb.mockResolvedValue(projectDb());
@@ -400,8 +435,7 @@ describe("settleRunningAssessmentJob", () => {
           resolveRun = resolve;
         }),
       );
-      const renewedLease = "2026-01-01T02:00:00.000Z";
-      refreshAssessmentJobLease.mockResolvedValue(renewedLease);
+      touchAssessmentJob.mockResolvedValue(true);
       completeAssessmentJob.mockResolvedValue(undefined);
 
       const pending = settleRunningAssessmentJob(job());
@@ -418,10 +452,11 @@ describe("settleRunningAssessmentJob", () => {
         kind: "succeeded",
         jobId: "job-1",
       });
-      // The claim-time lease would no-op the guarded complete and the job
-      // would be re-run by lease recovery — the renewed lease must win.
+      expect(touchAssessmentJob).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "job-1", attempts: 1 }),
+      );
       expect(completeAssessmentJob).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "job-1", leaseExpiresAt: renewedLease }),
+        expect.objectContaining({ id: "job-1" }),
       );
     } finally {
       vi.useRealTimers();
@@ -442,15 +477,12 @@ describe("settleRunningAssessmentJob", () => {
           resolveRun = resolve;
         }),
       );
-      // A renew that never settles: a second tick must be skipped rather than
-      // fired with a stale `expectedLease` (which the exact-match guard would
-      // read as a remote cancel).
-      refreshAssessmentJobLease.mockReturnValue(new Promise(() => {}));
+      touchAssessmentJob.mockReturnValue(new Promise(() => {}));
       completeAssessmentJob.mockResolvedValue(undefined);
 
       const pending = settleRunningAssessmentJob(job());
       await vi.advanceTimersByTimeAsync(ASSESSMENT_JOB_HEARTBEAT_MS * 2 + 1);
-      expect(refreshAssessmentJobLease).toHaveBeenCalledTimes(1);
+      expect(touchAssessmentJob).toHaveBeenCalledTimes(1);
 
       resolveRun(
         assessmentRun({
@@ -468,12 +500,11 @@ describe("settleRunningAssessmentJob", () => {
     }
   });
 
-  it("fails with the renewed lease when the run throws after a renewal", async () => {
+  it("fails a run that throws after a heartbeat", async () => {
     vi.useFakeTimers();
     try {
       loadProjectDb.mockResolvedValue(projectDb());
-      const renewedLease = "2026-01-01T02:00:00.000Z";
-      refreshAssessmentJobLease.mockResolvedValue(renewedLease);
+      touchAssessmentJob.mockResolvedValue(true);
       let rejectCheckout!: (reason: unknown) => void;
       withProjectCheckout.mockReturnValue(
         new Promise((_resolve, reject) => {
@@ -491,7 +522,7 @@ describe("settleRunningAssessmentJob", () => {
         jobId: "job-1",
       });
       expect(failAssessmentJob).toHaveBeenCalledWith(
-        expect.objectContaining({ id: "job-1", leaseExpiresAt: renewedLease }),
+        expect.objectContaining({ id: "job-1" }),
         expect.any(Error),
       );
     } finally {
@@ -636,7 +667,6 @@ describe("processNextAssessmentJob", () => {
         kind: "assessment_job",
         detail: expect.objectContaining({
           phase: "completed",
-          leaseExpiresAt: "2026-01-01T01:00:00.000Z",
         }),
       }),
     );
@@ -663,7 +693,7 @@ describe("processNextAssessmentJob", () => {
         }),
       );
       // The heartbeat finds the job gone from `running` (user cancelled).
-      refreshAssessmentJobLease.mockResolvedValue(null);
+      touchAssessmentJob.mockResolvedValue(false);
       completeAssessmentJob.mockResolvedValue(undefined);
 
       const pending = processNextAssessmentJob();

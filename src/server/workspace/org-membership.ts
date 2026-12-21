@@ -43,7 +43,6 @@ function assertCanManageTarget(
   }
 }
 
-/** Finds an org membership by GitHub login (case-insensitive, `@`-tolerant). */
 export function findOrgMembershipByLogin(
   db: WorkspaceSlice,
   orgId: string,
@@ -56,14 +55,7 @@ export function findOrgMembershipByLogin(
   );
 }
 
-/**
- * Returns a new or updated membership; does not mutate `db`. `githubUserId` is
- * the invitee's GitHub numeric id: the invite is bound to it, and an existing
- * membership of the same account (even under an older login) is updated
- * instead of duplicated. A login held by another account is refused, never
- * re-targeted: `memberships_org_login_uidx` allows one row per login, so the
- * alternative is silently changing that account's role.
- */
+/** Bound to the GitHub id. A login held by another account is refused, never re-targeted. */
 export function inviteOrgMember(
   db: WorkspaceSlice,
   orgId: string,
@@ -96,8 +88,7 @@ export function inviteOrgMember(
 
   const sameLogin = findOrgMembershipByLogin(db, orgId, login);
   if (sameLogin) {
-    // A pending row with no binding predates id-bound invites: adopt the id
-    // instead of leaving a row nobody can claim.
+    // A pending row with no binding predates id-bound invites: adopt the id.
     if (sameLogin.userId == null && sameLogin.githubUserId == null) {
       assertCanManageTarget(actorRole, sameLogin.role, "change");
       return { ...sameLogin, role, githubUserId };
@@ -117,7 +108,6 @@ export function inviteOrgMember(
   };
 }
 
-/** Validates removal; caller persists via `deleteMembershipIds`. */
 export function removeOrgMember(
   db: WorkspaceSlice,
   orgId: string,
@@ -136,12 +126,7 @@ export function removeOrgMember(
   assertCanManageTarget(actorRole, target.role, "remove");
 }
 
-/**
- * Self-removal: any member may leave their own org. Blocked when the actor
- * is the last remaining owner while other members exist (would orphan
- * admin), or the last member outright (delete the org instead). Returns the
- * removed membership id; caller persists via `deleteMembershipIds`.
- */
+/** The last owner cannot leave while others remain; the last member deletes the org instead. */
 export function leaveOrgMember(
   db: WorkspaceSlice,
   orgId: string,
@@ -175,11 +160,6 @@ export function leaveOrgMember(
   return { removedMembershipId: target.id };
 }
 
-/**
- * Updates a non-owner member's role. Cannot promote to owner (transfer is
- * unsupported). Pending invites (no userId yet) can have their role adjusted
- * before they sign in. Returns a copy; does not mutate `db`.
- */
 export function changeOrgMemberRole(
   db: WorkspaceSlice,
   orgId: string,

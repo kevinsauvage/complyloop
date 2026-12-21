@@ -1,6 +1,5 @@
 import type { CheckRegistration } from "../check-registry.ts";
 
-/** Runtime-only checks: `unable_to_verify` until a page audit ran. */
 export const RUNTIME_ONLY_CHECKS = [
   {
     id: "dialog-keyboard",

@@ -35,13 +35,8 @@ import { COMPLIANCE_LOOP_ROUTES } from "./refresh-routes";
 import { refresh } from "./shared";
 
 /**
- * Preview reads, access and rate limits shared by both actions. The AI call
- * runs BEFORE the transaction takes the project lock: holding a lock + open
- * transaction across LLM latency would block every other writer for this
- * project. Preview reads are single-row + the light project guard — no
- * tenancy load. Both actions write finding/remediation rows, so they need
- * remediate, not view: otherwise a read-only viewer could mutate findings and
- * spend AI credits by invoking an action directly.
+ * The AI call runs before the project lock: holding it across LLM latency blocks every writer.
+ * Needs remediate, not view, or a viewer could spend AI credits.
  */
 async function prepareFindingAiCall(findingIdRaw: string) {
   const findingId = parseEntityId(findingIdRaw);
@@ -61,7 +56,6 @@ async function prepareFindingAiCall(findingIdRaw: string) {
   };
 }
 
-/** AI may only refine an open finding's suggestion before approval. */
 function assertRefinable<R extends Pick<Remediation, "status">>(
   finding: Pick<Finding, "status">,
   remediation: R | undefined,
@@ -116,10 +110,7 @@ export async function generateAiExplanationAction(
       async (ctx) => {
         const finding = await getFindingById(ctx.tx, findingId);
         if (!finding) throw new PublicError("Unknown finding.");
-        // Persist onto the live row — the preview above may be stale.
-        // Cap growth: deterministic baseline (index 0) + latest AI additions.
-        // Every append rewrites the whole finding row, so unbounded clicks
-        // would bloat it forever.
+        // Persist onto the live row. Cap growth: every append rewrites the whole finding row.
         const explanations = [...finding.explanations, explanation];
         await upsertFindings(ctx.tx, [
           {
@@ -171,10 +162,7 @@ export async function generateAiRemediationAction(
       async (ctx) => {
         const finding = await getFindingById(ctx.tx, findingId);
         if (!finding) throw new PublicError("Unknown finding.");
-        // The suggestion verdict was computed from preview data outside the
-        // lock. Re-validate the live row before trusting it: the finding must
-        // still be open with a pre-approval remediation, otherwise the stale
-        // verdict must not decide the write.
+        // The verdict came from preview data outside the lock: re-validate the live row.
         const remediation = await getRemediationByFindingId(ctx.tx, findingId);
         assertRefinable(finding, remediation);
 
@@ -206,10 +194,7 @@ export async function generateAiRemediationAction(
             model: result.suggestion.model,
             confidence: result.suggestion.confidence,
             description: result.suggestion.description,
-            // Staleness anchor: the finding's `assessmentId` is write-once
-            // (creation assessment) so it cannot signal recency — the
-            // suggestion-time location can. The finding page badges the
-            // suggestion stale when the finding's location moved on.
+            // `assessmentId` is write-once, so the suggestion-time location is the staleness anchor.
             locationRef: formatLocationRef(finding.location),
           },
           actor: ctx.actor,
