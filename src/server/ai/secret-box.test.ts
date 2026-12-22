@@ -12,7 +12,7 @@ import {
 
 const KEY_A = randomBytes(32).toString("base64");
 const KEY_B = randomBytes(32).toString("base64");
-const AAD = "org-1";
+const OWNER = { orgId: "org-1", provider: "openai" } as const;
 
 function stubKey(key = ""): void {
   vi.stubEnv("AI_KEYS_ENCRYPTION_KEY", key);
@@ -27,35 +27,40 @@ afterEach(() => {
 });
 
 describe("secret box", () => {
-  it("round-trips a secret with the org id as AAD", () => {
-    const sealed = sealSecret("sk-ant-test", AAD);
+  it("round-trips a secret for its org and provider", () => {
+    const sealed = sealSecret("sk-ant-test", OWNER);
     expect(sealed.ciphertext).not.toContain("sk-ant-test");
-    expect(openSecret(sealed, AAD)).toBe("sk-ant-test");
+    expect(openSecret({ ...sealed, ...OWNER })).toBe("sk-ant-test");
   });
 
   it("fails authentication when the ciphertext is copied to another org", () => {
-    const sealed = sealSecret("sk-ant-test", AAD);
-    expect(() => openSecret(sealed, "org-2")).toThrow(SecretBoxError);
+    const sealed = sealSecret("sk-ant-test", OWNER);
+    expect(() => openSecret({ ...sealed, ...OWNER, orgId: "org-2" })).toThrow(
+      SecretBoxError,
+    );
+    expect(() =>
+      openSecret({ ...sealed, ...OWNER, provider: "anthropic" }),
+    ).toThrow(SecretBoxError);
   });
 
   it("refuses a truncated authentication tag", () => {
-    const sealed = sealSecret("sk-ant-test", AAD);
+    const sealed = sealSecret("sk-ant-test", OWNER);
     const tag = Buffer.from(sealed.tag, "base64").subarray(0, 4);
     expect(() =>
-      openSecret({ ...sealed, tag: tag.toString("base64") }, AAD),
+      openSecret({ ...sealed, ...OWNER, tag: tag.toString("base64") }),
     ).toThrow(SecretBoxError);
   });
 
   it("cannot open a row after the encryption key is rotated", () => {
-    const sealed = sealSecret("sk-ant-test", AAD);
+    const sealed = sealSecret("sk-ant-test", OWNER);
     stubKey(KEY_B);
-    expect(() => openSecret(sealed, AAD)).toThrow(/authentication/);
+    expect(() => openSecret({ ...sealed, ...OWNER })).toThrow(/authentication/);
   });
 
   it("reports an unconfigured deployment instead of throwing at import", () => {
     stubKey();
     expect(isSecretBoxConfigured()).toBe(false);
-    expect(() => sealSecret("x", AAD)).toThrow(
+    expect(() => sealSecret("x", OWNER)).toThrow(
       /AI_KEYS_ENCRYPTION_KEY is required/,
     );
   });
@@ -63,7 +68,7 @@ describe("secret box", () => {
   it("rejects a key that is not 32 base64 bytes", () => {
     stubKey(Buffer.from("short").toString("base64"));
     expect(isSecretBoxConfigured()).toBe(false);
-    expect(() => sealSecret("x", AAD)).toThrow(/32-byte key/);
+    expect(() => sealSecret("x", OWNER)).toThrow(/32-byte key/);
   });
 
   it("exposes only the last four characters for display", () => {

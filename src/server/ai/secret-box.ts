@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { AiProvider } from "@/ai/providers";
+
 import { openAead, sealAead, type SealedBox } from "../aead";
 import { aiKeysEncryptionKey } from "../env";
 
@@ -47,16 +49,28 @@ export function isSecretBoxConfigured(): boolean {
   }
 }
 
-/** The org id is AAD: a ciphertext copied into another org's row fails to open. */
-export function sealSecret(plaintext: string, aad: string): SealedSecret {
-  return sealAead(plaintext, encryptionKey(), aad);
+interface SecretOwner {
+  orgId: string;
+  provider: AiProvider;
+}
+
+/** A ciphertext moved to another org, or relabelled as another provider's key, fails to open. */
+function ownerAad({ orgId, provider }: SecretOwner): string {
+  return `${orgId}:${provider}`;
+}
+
+export function sealSecret(
+  plaintext: string,
+  owner: SecretOwner,
+): SealedSecret {
+  return sealAead(plaintext, encryptionKey(), ownerAad(owner));
 }
 
 /** Rotating AI_KEYS_ENCRYPTION_KEY makes stored keys unreadable: admins re-enter them. */
-export function openSecret(row: SealedSecret, aad: string): string {
+export function openSecret(row: SealedSecret & SecretOwner): string {
   const key = encryptionKey();
   try {
-    return openAead(row, key, aad);
+    return openAead(row, key, ownerAad(row));
   } catch {
     throw new SecretBoxError(
       "authentication_failed",

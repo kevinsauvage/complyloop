@@ -40,11 +40,12 @@ const ORG_ID = "org-1";
 function storedRow(
   overrides: Partial<OrgAiSettingsRow> = {},
 ): OrgAiSettingsRow {
+  const provider = overrides.provider ?? "gateway";
   return {
     orgId: ORG_ID,
-    provider: "gateway",
+    provider,
     model: "anthropic/claude-sonnet-5-5",
-    ...sealSecret("vck_stored", ORG_ID),
+    ...sealSecret("vck_stored", { orgId: ORG_ID, provider }),
     keyLast4: "ored",
     updatedBy: "alice",
     updatedAt: "2026-11-01T00:00:00.000Z",

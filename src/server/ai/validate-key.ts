@@ -52,7 +52,11 @@ export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
   ) {
     return "model_unavailable";
   }
-  if (error.name === "TypeError" || NETWORK_PATTERN.test(error.message)) {
+  if (
+    (status !== undefined && status >= 500) ||
+    error.name === "TypeError" ||
+    NETWORK_PATTERN.test(error.message)
+  ) {
     return "network";
   }
   return "unknown";
@@ -94,7 +98,7 @@ export function aiKeyValidationMessage(
     case "quota":
       return `${label} refused the call: the account is out of credit or over its rate limit. Check its billing and limits, then try again.`;
     case "network":
-      return `Could not reach ${label} to validate the key. Try again in a moment.`;
+      return `${label} did not answer the key check. Try again in a moment.`;
     case "unknown":
       return `${label} could not validate this key. Check the key and model, then try again.`;
   }

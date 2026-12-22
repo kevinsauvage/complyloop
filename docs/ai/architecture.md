@@ -54,7 +54,7 @@ entered for: changing provider requires a new key.
   leave either unset to turn the fallback off) → AI disabled. An unreadable
   org key never falls back to the operator key.
 - **Secret box:** `src/server/ai/secret-box.ts` seals keys with AES-256-GCM
-  (full 16-byte tag) under a dedicated `AI_KEYS_ENCRYPTION_KEY`, AAD = `orgId`.
+  (full 16-byte tag) under a dedicated `AI_KEYS_ENCRYPTION_KEY`, AAD = `orgId:provider`.
   Never reuse `AUTH_SECRET`: rotating sessions would brick stored keys and one
   compromise would expose both. There is no rotation machinery: changing the
   secret makes stored keys unreadable and admins re-enter them.

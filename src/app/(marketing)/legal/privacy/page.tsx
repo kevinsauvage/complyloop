@@ -78,9 +78,10 @@ export default function PrivacyPage() {
               operator&apos;s Vercel AI Gateway is used when it is enabled, but
               never for AI reviews. Organization keys are stored encrypted and
               are never shown again. Calls through Vercel AI Gateway request
-              zero data retention and no prompt training; with a direct provider
-              key, retention and training follow your own contract with that
-              provider. AI output is advisory and never sets a compliance
+              zero data retention and no prompt training, and direct OpenAI
+              calls ask OpenAI not to store responses. Otherwise, with a direct
+              provider key, retention and training follow your own contract with
+              that provider. AI output is advisory and never sets a compliance
               status. Error reporting may send diagnostics to Sentry when a
               Sentry DSN is configured (
               <code className="font-mono text-xs text-foreground">

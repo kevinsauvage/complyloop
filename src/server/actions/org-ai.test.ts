@@ -37,10 +37,13 @@ vi.mock("../ai/secret-box", () => ({
   lastFour: (value: string) => value.slice(-4),
   // Ciphertext deliberately never contains the plaintext: the assertion that
   // the key is absent is about the stored row, not this fake.
-  sealSecret: (_plaintext: string, aad: string) => ({
+  sealSecret: (
+    _plaintext: string,
+    owner: { orgId: string; provider: string },
+  ) => ({
     iv: "iv",
     tag: "tag",
-    ciphertext: `sealed:${aad}`,
+    ciphertext: `sealed:${owner.orgId}:${owner.provider}`,
   }),
 }));
 
@@ -89,7 +92,7 @@ function existingRow(
     model: "anthropic/claude-sonnet-5-5",
     iv: "iv",
     tag: "tag",
-    ciphertext: "sealed:org-1",
+    ciphertext: "sealed:org-1:gateway",
     keyLast4: "-key",
     updatedBy: "user-1",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -175,8 +178,8 @@ describe("saveOrgAiConfigAction", () => {
       model: "anthropic/claude-sonnet-5-5",
       iv: "iv",
       tag: "tag",
-      // Sealed with the org id as authenticated data.
-      ciphertext: "sealed:org-1",
+      // Sealed with the org and provider as authenticated data.
+      ciphertext: "sealed:org-1:gateway",
       keyLast4: "-key",
       updatedBy: "user-1",
       updatedAt: expect.any(String),

@@ -136,6 +136,7 @@ export function OrgAiSettingsForm({
         <p id={keyHintId} className="text-xs text-muted-foreground">
           Stored encrypted and never shown again. Set a spend limit in your{" "}
           {info.label} account.
+          {keepsStoredKey ? " Leave blank to keep the stored key." : null}
         </p>
       </div>
 

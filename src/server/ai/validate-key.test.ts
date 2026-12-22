@@ -96,7 +96,12 @@ describe("classifyAiKeyFailure", () => {
   });
 
   it.each([
-    ["a bad Google key", 400, '{"reason":"API_KEY_INVALID"}', "auth_failed"],
+    [
+      "a bad Google key",
+      400,
+      '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}',
+      "auth_failed",
+    ],
     [
       "a bad Mistral model",
       400,
@@ -111,6 +116,7 @@ describe("classifyAiKeyFailure", () => {
       "quota",
     ],
     ["a rate limit", 429, "", "quota"],
+    ["a provider outage", 503, "", "network"],
   ])("classifies %s", (_name, statusCode, responseBody, expected) => {
     const error = Object.assign(named("AI_APICallError", statusCode), {
       responseBody,

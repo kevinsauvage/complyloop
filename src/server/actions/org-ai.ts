@@ -101,7 +101,7 @@ export async function saveOrgAiConfigAction(
       );
     }
 
-    const sealed = sealSecret(apiKey, input.orgId);
+    const sealed = sealSecret(apiKey, input);
     await withOrgAiWrite(input.orgId, async ({ tx, actor }) => {
       // A key rotated by another admin meanwhile must not be overwritten.
       const latest = await findOrgAiSettings(tx, input.orgId);

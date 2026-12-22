@@ -36,7 +36,7 @@ function platformCredentials(): { apiKey: string; model: string } | null {
 }
 
 export function decryptOrgAiKey(row: OrgAiSettingsRow): string {
-  return openSecret(row, row.orgId);
+  return openSecret(row);
 }
 
 function orgAiConfig(row: OrgAiSettingsRow): AiConfig {

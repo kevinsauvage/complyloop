@@ -31,6 +31,12 @@ async function requestFor(provider: AiProvider, model: string) {
 
 describe("providerAiConfig", () => {
   it.each([
+    [
+      "gateway",
+      "openai/gpt-5.5",
+      "https://ai-gateway.vercel.sh/",
+      "authorization",
+    ],
     ["openai", "gpt-5.5", "https://api.openai.com/", "authorization"],
     [
       "anthropic",
@@ -61,14 +67,19 @@ describe("providerAiConfig", () => {
       expect(request.url.startsWith(host)).toBe(true);
       expect(request.url).not.toContain("customer-key");
       expect(request.headers.get(header)).toContain("customer-key");
-      expect(request.url + request.body).toContain(model);
+      expect(
+        request.url + request.body + [...request.headers.values()].join(),
+      ).toContain(model);
       expect(request.body).toContain("proposedSnippet");
     },
   );
 
   it("asks OpenAI not to store the response", async () => {
     const request = await requestFor("openai", "gpt-5.5");
-    expect(JSON.parse(request.body)).toMatchObject({ store: false });
+    expect(JSON.parse(request.body)).toMatchObject({
+      store: false,
+      text: { format: { strict: false } },
+    });
   });
 
   it.each([
