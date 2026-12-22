@@ -20,6 +20,13 @@ export const AI_PROVIDER_OPTIONS: AiProviderOptions = {
   openai: { strictJsonSchema: false, store: false },
 };
 
+export const PROVIDER_BASE_URL = {
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1",
+  google: "https://generativelanguage.googleapis.com/v1beta",
+  mistral: "https://api.mistral.ai/v1",
+} as const satisfies Partial<Record<AiProvider, string>>;
+
 /**
  * Key and base URL are always explicit: the SDKs otherwise read `*_API_KEY` and `*_BASE_URL` from the
  * environment, which could bill the operator or send a customer's key to another host.
@@ -33,21 +40,19 @@ function languageModel(
     case "gateway":
       return createGateway({ apiKey })(model);
     case "openai":
-      return createOpenAI({ apiKey, baseURL: "https://api.openai.com/v1" })(
-        model,
-      );
+      return createOpenAI({ apiKey, baseURL: PROVIDER_BASE_URL.openai })(model);
     case "anthropic":
       return createAnthropic({
         apiKey,
-        baseURL: "https://api.anthropic.com/v1",
+        baseURL: PROVIDER_BASE_URL.anthropic,
       })(model);
     case "google":
       return createGoogle({
         apiKey,
-        baseURL: "https://generativelanguage.googleapis.com/v1beta",
+        baseURL: PROVIDER_BASE_URL.google,
       })(model);
     case "mistral":
-      return createMistral({ apiKey, baseURL: "https://api.mistral.ai/v1" })(
+      return createMistral({ apiKey, baseURL: PROVIDER_BASE_URL.mistral })(
         model,
       );
     default: {

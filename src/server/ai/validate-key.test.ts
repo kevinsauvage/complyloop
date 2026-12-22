@@ -18,6 +18,7 @@ const generate = vi.mocked(generateText);
 
 afterEach(() => {
   generate.mockReset();
+  vi.unstubAllGlobals();
 });
 
 function named(name: string, statusCode?: number): Error {
@@ -56,11 +57,66 @@ describe("validateAiKey", () => {
     );
   });
 
+  it.each([
+    [
+      "google",
+      "https://generativelanguage.googleapis.com/v1beta/models/m",
+      { "x-goog-api-key": "k" },
+    ],
+    [
+      "anthropic",
+      "https://api.anthropic.com/v1/models/m",
+      { "x-api-key": "k", "anthropic-version": "2023-06-01" },
+    ],
+    [
+      "openai",
+      "https://api.openai.com/v1/models/m",
+      { authorization: "Bearer k" },
+    ],
+    [
+      "mistral",
+      "https://api.mistral.ai/v1/models/m",
+      { authorization: "Bearer k" },
+    ],
+  ] as const)(
+    "accepts a valid %s key while the model is overloaded",
+    async (provider, url, headers) => {
+      const lookup = vi.fn(async () => new Response("{}"));
+      vi.stubGlobal("fetch", lookup);
+      generate.mockRejectedValueOnce(named("AI_APICallError", 503));
+      await expect(validateAiKey(provider, "k", "m")).resolves.toBe("busy");
+      expect(lookup).toHaveBeenCalledExactlyOnceWith(
+        url,
+        expect.objectContaining({ headers, redirect: "error" }),
+      );
+    },
+  );
+
+  it("does not accept an overloaded provider's key when the lookup fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 400 })),
+    );
+    generate.mockRejectedValueOnce(named("AI_APICallError", 503));
+    await expect(validateAiKey("google", "k", "m")).resolves.toBe("network");
+  });
+
+  it("never looks up a key the provider rejected", async () => {
+    const lookup = vi.fn();
+    vi.stubGlobal("fetch", lookup);
+    generate.mockRejectedValueOnce(named("AI_APICallError", 401));
+    await expect(validateAiKey("google", "k", "m")).resolves.toBe(
+      "auth_failed",
+    );
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it("gives a distinct message per failure code", () => {
     const messages = new Set(
       (
         [
           "ok",
+          "busy",
           "auth_failed",
           "model_unavailable",
           "quota",
@@ -69,7 +125,7 @@ describe("validateAiKey", () => {
         ] as const
       ).map((code) => aiKeyValidationMessage(code, "openai")),
     );
-    expect(messages.size).toBe(6);
+    expect(messages.size).toBe(7);
   });
 });
 

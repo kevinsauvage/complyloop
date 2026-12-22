@@ -2,13 +2,27 @@ import "server-only";
 
 import { generateText } from "ai";
 
-import { AI_PROVIDER_OPTIONS, providerAiConfig } from "@/ai/provider-model";
+import {
+  AI_PROVIDER_OPTIONS,
+  PROVIDER_BASE_URL,
+  providerAiConfig,
+} from "@/ai/provider-model";
 import { AI_PROVIDER_INFO, type AiProvider } from "@/ai/providers";
 
+import { reportWarning } from "../observability";
+
 export type AiKeyValidationCode =
-  "ok" | "auth_failed" | "model_unavailable" | "quota" | "network" | "unknown";
+  /** `busy`: the key and model are valid, but the provider is not answering calls right now. */
+  | "ok"
+  | "busy"
+  | "auth_failed"
+  | "model_unavailable"
+  | "quota"
+  | "network"
+  | "unknown";
 
 const VALIDATION_TIMEOUT_MS = 15_000;
+const LOOKUP_TIMEOUT_MS = 10_000;
 /** Proves auth + model, cheap enough to run on save. OpenAI refuses an output limit under 16. */
 const VALIDATION_PROMPT = "Reply with the single word OK.";
 const VALIDATION_MAX_OUTPUT_TOKENS = 16;
@@ -62,6 +76,44 @@ export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
   return "unknown";
 }
 
+function lookupHeaders(
+  provider: keyof typeof PROVIDER_BASE_URL,
+  apiKey: string,
+): Record<string, string> {
+  switch (provider) {
+    case "google":
+      return { "x-goog-api-key": apiKey };
+    case "anthropic":
+      return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+    case "openai":
+    case "mistral":
+      return { authorization: `Bearer ${apiKey}` };
+  }
+}
+
+/** Reading a model's details needs a valid key but no capacity, so it works while the model is overloaded. */
+async function modelLookupSucceeds(
+  provider: AiProvider,
+  apiKey: string,
+  model: string,
+): Promise<boolean> {
+  if (provider === "gateway") return false;
+  try {
+    const response = await fetch(
+      `${PROVIDER_BASE_URL[provider]}/models/${encodeURIComponent(model)}`,
+      {
+        headers: lookupHeaders(provider, apiKey),
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** Never logs the key or echoes provider error text (it can quote the request). */
 export async function validateAiKey(
   provider: AiProvider,
@@ -79,7 +131,24 @@ export async function validateAiKey(
     });
     return "ok";
   } catch (error) {
-    return classifyAiKeyFailure(error);
+    const failure = classifyAiKeyFailure(error);
+    const code =
+      failure === "network" &&
+      (await modelLookupSucceeds(provider, apiKey, model))
+        ? "busy"
+        : failure;
+    reportWarning("AI key check failed", {
+      code: `ai_key_${code}`,
+      detail: {
+        provider,
+        name: error instanceof Error ? error.name : "unknown",
+        status:
+          error instanceof Error && "statusCode" in error
+            ? String(error.statusCode)
+            : "none",
+      },
+    });
+    return code;
   }
 }
 
@@ -91,6 +160,8 @@ export function aiKeyValidationMessage(
   switch (code) {
     case "ok":
       return "Key validated.";
+    case "busy":
+      return `${label} accepted this key but is overloaded right now, so AI drafts may fail for a while.`;
     case "auth_failed":
       return `${label} rejected this key. Check that it is active and was created for ${label}.`;
     case "model_unavailable":

@@ -94,7 +94,7 @@ export async function saveOrgAiConfigAction(
     const before = await loadOrgAiSettings(input.orgId);
     const apiKey = input.apiKey ?? storedKey(before, input.provider);
     const validation = await validateAiKey(input.provider, apiKey, input.model);
-    if (validation !== "ok") {
+    if (validation !== "ok" && validation !== "busy") {
       throw new PublicError(
         aiKeyValidationMessage(validation, input.provider),
         `ai_key_${validation}`,
@@ -135,7 +135,9 @@ export async function saveOrgAiConfigAction(
       });
     });
     refresh("/org");
-    return "AI settings saved.";
+    return validation === "busy"
+      ? `AI settings saved. ${aiKeyValidationMessage("busy", input.provider)}`
+      : "AI settings saved.";
   });
 }
 

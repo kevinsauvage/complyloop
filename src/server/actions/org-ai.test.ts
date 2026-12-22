@@ -291,6 +291,18 @@ describe("saveOrgAiConfigAction", () => {
     expect(written).toHaveLength(0);
   });
 
+  it("saves a valid key while the provider is overloaded, and says so", async () => {
+    validateAiKey.mockResolvedValue("busy");
+    asAdmin();
+
+    const result = await saveOrgAiConfigAction(initialActionState, form());
+
+    expect(result.ok ? result.message : null).toBe(
+      "AI settings saved. validation:busy",
+    );
+    expect(written).toHaveLength(1);
+  });
+
   it("rejects an invalid key and never writes", async () => {
     validateAiKey.mockResolvedValue("auth_failed");
     asAdmin();
