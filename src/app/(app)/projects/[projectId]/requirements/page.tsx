@@ -12,21 +12,17 @@ import {
   PageSection,
 } from "@/components/primitives/page-primitives";
 import { PaginationNav } from "@/components/primitives/pagination-nav";
-import {
-  ActiveFilterChip,
-  SearchFilterBar,
-} from "@/components/primitives/search-filter-bar";
-import { requirementsPageHref } from "@/core/filter-params/requirements";
 import { unableToVerifyReasonLabel } from "@/core/findings/finding-priority";
 import { projectPath } from "@/core/routes";
 import { requestOpenReviewsAction } from "@/server/actions/requirement-reviews";
 import { unableToVerifyHandoff } from "@/server/reporting/ai-handoff";
 import { loadRequirementsView } from "@/server/workspace/requirements-view";
+import { controlUnverifiableReason } from "@/server/workspace/unverifiable-reason";
 
 import { AssessedRequirementList } from "./_components/assessed-requirement-list";
+import { RequirementsFilterBar } from "./_components/requirements-filter-bar";
 import { RequirementsScopeNote } from "./_components/requirements-scope-note";
 import { RequirementsStatusChips } from "./_components/requirements-status-chips";
-import { controlUnverifiableReason } from "./_components/unverifiable-reason";
 
 export const metadata: Metadata = {
   title: "Requirements",
@@ -38,11 +34,7 @@ export default async function RequirementsPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{
-    status?: string | string[];
-    page?: string | string[];
-    q?: string | string[];
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { projectId } = await params;
   const view = await loadRequirementsView(projectId, await searchParams);
@@ -50,22 +42,21 @@ export default async function RequirementsPage({
   const {
     project,
     caps,
-    statusFilter,
-    query,
-    defaultPresetId,
+    filters,
     frameworkId,
     assessed,
     statusCounts,
     openFindingCounts,
     maskedFindingCounts,
     lapsedExceptionControlIds,
-    filtered,
     filteredControls,
     page,
     pageRequirements,
     paginationQuery,
     targetLabel,
   } = view;
+
+  const isFiltered = Object.values(filters).some(Boolean);
 
   const controlsById = new Map(
     shippedCatalog().controls.map((control) => [control.id, control]),
@@ -92,7 +83,7 @@ export default async function RequirementsPage({
       />
 
       <PageContent>
-        <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start lg:gap-8">
           <aside
             aria-label="Requirement filters"
             className="flex flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:gap-6 lg:overflow-y-auto"
@@ -101,9 +92,7 @@ export default async function RequirementsPage({
               <RequirementsStatusChips
                 projectId={projectId}
                 counts={statusCounts}
-                selected={statusFilter}
-                defaultPresetId={defaultPresetId}
-                q={query}
+                filters={filters}
               />
             ) : null}
             <RequirementsScopeNote
@@ -115,11 +104,9 @@ export default async function RequirementsPage({
           <PageSection
             title="Assessed requirements"
             description={
-              query
-                ? `Showing ${filteredControls.length} requirement${filteredControls.length === 1 ? "" : "s"} matching “${query}”.`
-                : statusFilter
-                  ? `Showing ${filtered.length} requirement${filtered.length === 1 ? "" : "s"} with selected status.`
-                  : `${assessed.length} requirement${assessed.length === 1 ? "" : "s"} in this preset.`
+              isFiltered
+                ? `Showing ${filteredControls.length} of ${assessed.length} requirements.`
+                : `${assessed.length} requirement${assessed.length === 1 ? "" : "s"} in this preset.`
             }
             className="min-w-0 border-t-0 pt-0"
             action={
@@ -148,35 +135,12 @@ export default async function RequirementsPage({
             }
           >
             {assessed.length > 0 ? (
-              <SearchFilterBar
-                action={projectPath(projectId, "requirements")}
-                label="Search requirements"
-                inputId="requirements-q"
-                placeholder="Search code or title…"
-                defaultValue={query}
-                hiddenFields={{ status: statusFilter }}
-                activeChips={
-                  query
-                    ? [
-                        <ActiveFilterChip
-                          key="q"
-                          href={requirementsPageHref({
-                            projectId,
-                            status: statusFilter,
-                            defaultPresetId,
-                          })}
-                          clearLabel={`Clear search filter ${query}`}
-                        >
-                          <span className="max-w-48 truncate">“{query}”</span>
-                        </ActiveFilterChip>,
-                      ]
-                    : []
-                }
-                resetHref={requirementsPageHref({
-                  projectId,
-                  status: statusFilter,
-                  defaultPresetId,
-                })}
+              <RequirementsFilterBar
+                projectId={projectId}
+                filters={filters}
+                topics={view.topics}
+                aiOptions={view.aiOptions}
+                needOptions={view.needOptions}
               />
             ) : null}
             {assessed.length === 0 ? (
@@ -196,21 +160,17 @@ export default async function RequirementsPage({
               </EmptyState>
             ) : filteredControls.length === 0 ? (
               <EmptyState
-                title={
-                  query
-                    ? `No requirements match “${query}”`
-                    : "No requirements match this status"
-                }
+                title="No requirements match these filters"
                 variant="no-results"
                 action={
                   <PageActionLink href={projectPath(projectId, "requirements")}>
-                    Clear filter
+                    Clear all filters
                   </PageActionLink>
                 }
               >
                 <p>
-                  Try another search or status chip, or clear the filter to see
-                  the full assessed list.
+                  Remove one filter at a time, or clear them all to see the full
+                  assessed list.
                 </p>
               </EmptyState>
             ) : (

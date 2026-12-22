@@ -46,6 +46,8 @@ export function SearchFilterBar({
   activeChips = [],
   resetHref,
   onSearchClick,
+  submitLabel = "Search",
+  filtersAlwaysVisible = false,
   children,
 }: {
   action: string;
@@ -57,6 +59,8 @@ export function SearchFilterBar({
   activeChips?: readonly ReactNode[];
   resetHref?: string;
   onSearchClick?: () => void;
+  submitLabel?: string;
+  filtersAlwaysVisible?: boolean;
   children?: ReactNode;
 }) {
   const activeCount = activeChips.length;
@@ -100,10 +104,14 @@ export function SearchFilterBar({
             size="sm"
             onClick={onSearchClick}
           >
-            Search
+            {submitLabel}
           </Button>
         </div>
-        {children ? (
+        {children && filtersAlwaysVisible ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {children}
+          </div>
+        ) : children ? (
           <details className="group" open={activeCount > 0}>
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
               <ChevronDown

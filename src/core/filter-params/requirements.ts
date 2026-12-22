@@ -15,11 +15,41 @@ export function parseRequirementStatusParam(
   return isOneOf(REQUIREMENT_STATUSES, value) ? value : undefined;
 }
 
-/** Trimmed requirements search query (code or title), capped at 100 chars. */
-export function parseRequirementsQueryParam(
-  raw: string | string[] | undefined,
-): string | undefined {
-  return trimmedQuery(raw);
+/** `undecided` keeps queued drafts listed when they finish. */
+export const REQUIREMENT_AI_FILTERS = ["available", "undecided"] as const;
+export type RequirementAiFilter = (typeof REQUIREMENT_AI_FILTERS)[number];
+
+export const REQUIREMENT_NEED_FILTERS = ["person", "live_site"] as const;
+export type RequirementNeedFilter = (typeof REQUIREMENT_NEED_FILTERS)[number];
+
+export interface RequirementFilters {
+  status?: RequirementStatus;
+  q?: string;
+  topic?: string;
+  ai?: RequirementAiFilter;
+  need?: RequirementNeedFilter;
+}
+
+export function parseRequirementFilters(
+  raw: Record<string, string | string[] | undefined>,
+  topicIds: readonly string[],
+): RequirementFilters {
+  const ai = firstParam(raw.ai);
+  const need = firstParam(raw.need);
+  return {
+    status: parseRequirementStatusParam(raw.status),
+    q: trimmedQuery(raw.q),
+    topic: topicIds.find((id) => id === firstParam(raw.topic)),
+    ai: isOneOf(REQUIREMENT_AI_FILTERS, ai) ? ai : undefined,
+    need: isOneOf(REQUIREMENT_NEED_FILTERS, need) ? need : undefined,
+  };
+}
+
+export function requirementsFilterHref(
+  projectId: string,
+  filters: RequirementFilters,
+): ProjectHref {
+  return href(projectPath(projectId, "requirements"), { ...filters });
 }
 
 export function requirementsStatusHref(
@@ -27,23 +57,4 @@ export function requirementsStatusHref(
   status?: RequirementStatus,
 ): ProjectHref {
   return href(projectPath(projectId, "requirements"), { status });
-}
-
-export function requirementsPageHref(options: {
-  projectId: string;
-  presetId?: string;
-  status?: RequirementStatus;
-  q?: string;
-  page?: number;
-  defaultPresetId: string;
-}): ProjectHref {
-  return href(projectPath(options.projectId, "requirements"), {
-    presetId:
-      options.presetId && options.presetId !== options.defaultPresetId
-        ? options.presetId
-        : undefined,
-    status: options.status,
-    q: options.q,
-    page: options.page && options.page > 1 ? String(options.page) : undefined,
-  });
 }

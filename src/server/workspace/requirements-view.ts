@@ -2,6 +2,10 @@ import "server-only";
 
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
 import {
+  controlForDisplay,
+  groupControlsByTheme,
+} from "@complyloop/analysis-core/catalog/control-theme";
+import {
   defaultConnectPreset,
   presetById,
   projectDefaultPresetId,
@@ -28,8 +32,10 @@ import {
   parsePageParam,
 } from "@/core/filter-params/pagination";
 import {
-  parseRequirementsQueryParam,
-  parseRequirementStatusParam,
+  parseRequirementFilters,
+  type RequirementAiFilter,
+  type RequirementFilters,
+  type RequirementNeedFilter,
 } from "@/core/filter-params/requirements";
 import { stickyDecisionAt } from "@/core/requirements/masked-findings";
 import { exceptionHasLapsed } from "@/core/requirements/requirement-human-determination";
@@ -38,6 +44,39 @@ import { loadProjectPage } from "@/server/workspace/project-page";
 import { getProjectRuntime } from "@/server/workspace/project-runtime";
 
 import { aiStatusForOrg } from "../ai/ai-config";
+import { controlUnverifiableReason } from "./unverifiable-reason";
+
+function needOf(
+  requirement: Requirement,
+  control: Control,
+  project: Project,
+): RequirementNeedFilter | null {
+  if (requirement.status !== "unable_to_verify") return null;
+  const reason = controlUnverifiableReason(control, project);
+  switch (reason) {
+    case "needs_preview_url":
+    case "runtime_only_pending":
+    case "runtime_not_tied":
+      return "live_site";
+    case "needs_human_review":
+    case "needs_pertinence_review":
+    case "needs_heuristic_review":
+    case "non_scorable":
+      return "person";
+    default: {
+      const unknown: never = reason;
+      throw new Error(`Unhandled unable-to-verify reason: ${String(unknown)}`);
+    }
+  }
+}
+
+function isUndecided(review: RequirementAiReview | undefined): boolean {
+  return (
+    review?.status === "queued" ||
+    review?.status === "ready" ||
+    review?.status === "failed"
+  );
+}
 
 function controlsForPreset(
   controls: readonly Control[],
@@ -52,8 +91,10 @@ function controlsForPreset(
 export interface RequirementsView {
   project: Project;
   caps: ProjectCapabilities;
-  statusFilter: ReturnType<typeof parseRequirementStatusParam>;
-  query: string | undefined;
+  filters: RequirementFilters;
+  topics: { value: string; label: string; count: number }[];
+  aiOptions: { value: RequirementAiFilter; count: number }[];
+  needOptions: { value: RequirementNeedFilter; count: number }[];
   defaultPresetId: string;
   selectedPreset: ReturnType<typeof presetById>;
   frameworkId: string;
@@ -62,7 +103,6 @@ export interface RequirementsView {
   openFindingCounts: Map<string, number>;
   maskedFindingCounts: Map<string, number>;
   lapsedExceptionControlIds: Set<string>;
-  filtered: Requirement[];
   filteredControls: Control[];
   page: PageSlice<Control>;
   pageRequirements: Requirement[];
@@ -76,8 +116,6 @@ export async function loadRequirementsView(
   projectId: string,
   rawParams: Record<string, string | string[] | undefined>,
 ): Promise<RequirementsView> {
-  const statusFilter = parseRequirementStatusParam(rawParams.status);
-  const query = parseRequirementsQueryParam(rawParams.q);
   const { project, caps } = await loadProjectPage(projectId);
 
   const drizzle = await getDrizzle();
@@ -129,55 +167,107 @@ export async function loadRequirementsView(
       .map((requirement) => requirement.controlId),
   );
 
-  const statusCounts = countByStatus(assessed, REQUIREMENT_STATUSES);
+  const [aiReviewsByControl, aiStatus] = await Promise.all([
+    latestAiReviewsByControl(
+      drizzle,
+      project.id,
+      presetControls
+        .map((control) => control.id)
+        .filter((id) => reviewCriterionFor(id)),
+    ),
+    aiStatusForOrg(project.orgId),
+  ]);
 
-  const filtered = statusFilter
-    ? assessed.filter((requirement) => requirement.status === statusFilter)
-    : assessed;
-  const filteredControlIds = new Set(
-    filtered.map((requirement) => requirement.controlId),
+  const requirementByControlId = new Map(
+    assessed.map((requirement) => [requirement.controlId, requirement]),
   );
-  const statusControls = presetControls.filter((control) =>
-    filteredControlIds.has(control.id),
+  const rows = groupControlsByTheme(presetControls, frameworkId).flatMap(
+    (theme) =>
+      theme.controls.flatMap((control) => {
+        const requirement = requirementByControlId.get(control.id);
+        if (!requirement) return [];
+        const { code, secondaryCode } = controlForDisplay(control, frameworkId);
+        return [
+          {
+            control,
+            requirement,
+            topic: { id: theme.id, label: theme.label },
+            aiAvailable: reviewCriterionFor(control.id) !== undefined,
+            aiUndecided: isUndecided(aiReviewsByControl.get(control.id)),
+            need: needOf(requirement, control, project),
+            text: `${code} ${secondaryCode} ${control.title} ${control.description}`.toLowerCase(),
+          },
+        ];
+      }),
   );
-  const needle = query?.toLowerCase();
-  const filteredControls = needle
-    ? statusControls.filter((control) =>
-        `${control.code} ${control.title}`.toLowerCase().includes(needle),
-      )
-    : statusControls;
+
+  const topicCounts = new Map<string, { label: string; count: number }>();
+  for (const { topic } of rows) {
+    const entry = topicCounts.get(topic.id) ?? { label: topic.label, count: 0 };
+    entry.count += 1;
+    topicCounts.set(topic.id, entry);
+  }
+  const topics = [...topicCounts].map(([value, entry]) => ({
+    value,
+    ...entry,
+  }));
+
+  const filters = parseRequirementFilters(rawParams, [...topicCounts.keys()]);
+  const needle = filters.q?.toLowerCase();
+  const matching = rows.filter(
+    (row) =>
+      (!needle || row.text.includes(needle)) &&
+      (!filters.topic || row.topic.id === filters.topic) &&
+      (!filters.need || row.need === filters.need) &&
+      (filters.ai !== "available" || row.aiAvailable) &&
+      (filters.ai !== "undecided" || row.aiUndecided),
+  );
+  // Counted before the status filter, so each count is what choosing that status shows.
+  const statusCounts = countByStatus(
+    matching.map((row) => row.requirement),
+    REQUIREMENT_STATUSES,
+  );
+  const shown = matching.filter(
+    (row) => !filters.status || row.requirement.status === filters.status,
+  );
+  const filteredControls = shown.map((row) => row.control);
 
   const page = paginateSlice(
     filteredControls,
     parsePageParam(rawParams.page),
     25,
   );
-  const pageControlIds = new Set(page.items.map((control) => control.id));
-  const pageRequirements = filtered.filter((requirement) =>
-    pageControlIds.has(requirement.controlId),
+  const pageRequirements = page.items.flatMap(
+    (control) => requirementByControlId.get(control.id) ?? [],
   );
 
-  const paginationQuery: Record<string, string> = {};
-  if (statusFilter) paginationQuery.status = statusFilter;
-  if (query) paginationQuery.q = query;
+  const paginationQuery: Record<string, string> = Object.fromEntries(
+    Object.entries(filters).filter(([, value]) => value !== undefined),
+  );
 
   const targetLabel = selectedPreset?.name ?? "all catalog controls";
-
-  const reviewableIds = page.items
-    .map((control) => control.id)
-    .filter((id) => reviewCriterionFor(id));
-  const [aiReviewsByControl, aiStatus] = await Promise.all([
-    latestAiReviewsByControl(drizzle, project.id, reviewableIds),
-    aiStatusForOrg(project.orgId),
-  ]);
 
   return {
     aiReviewsByControl,
     aiReviewsAvailable: aiStatus.available && aiStatus.source === "org",
     project,
     caps,
-    statusFilter,
-    query,
+    filters,
+    topics,
+    aiOptions: [
+      { value: "available", count: rows.filter((r) => r.aiAvailable).length },
+      { value: "undecided", count: rows.filter((r) => r.aiUndecided).length },
+    ],
+    needOptions: [
+      {
+        value: "person",
+        count: rows.filter((r) => r.need === "person").length,
+      },
+      {
+        value: "live_site",
+        count: rows.filter((r) => r.need === "live_site").length,
+      },
+    ],
     defaultPresetId,
     selectedPreset,
     frameworkId,
@@ -186,7 +276,6 @@ export async function loadRequirementsView(
     openFindingCounts,
     maskedFindingCounts: maskedByControlId,
     lapsedExceptionControlIds,
-    filtered,
     filteredControls,
     page,
     pageRequirements,

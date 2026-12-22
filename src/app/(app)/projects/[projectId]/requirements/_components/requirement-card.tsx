@@ -23,11 +23,11 @@ import {
 import { findingsListHref } from "@/core/filter-params/findings";
 import { unableToVerifyReasonLabel } from "@/core/findings/finding-priority";
 import { projectPath } from "@/core/routes";
+import { controlUnverifiableReason } from "@/server/workspace/unverifiable-reason";
 
 import { RequirementAiReviewPanel } from "./requirement-ai-review";
 import { RequirementRemediationActions } from "./requirement-remediation-actions";
 import { RequirementStatusAccent } from "./requirement-status-accent";
-import { controlUnverifiableReason } from "./unverifiable-reason";
 
 function rgaaCriterion(control: Control): string | null {
   for (const code of [control.code, control.secondaryCode]) {

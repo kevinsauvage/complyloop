@@ -1,3 +1,5 @@
+import "server-only";
+
 import { isPertinenceTwinControl } from "@complyloop/analysis-core/catalog/rgaa/pertinence-twins";
 import {
   isHeuristicCheck,

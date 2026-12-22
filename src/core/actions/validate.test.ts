@@ -28,7 +28,6 @@ import {
 } from "@/core/filter-params/pagination";
 import {
   parseRequirementStatusParam,
-  requirementsPageHref,
   requirementsStatusHref,
 } from "@/core/filter-params/requirements";
 
@@ -168,46 +167,6 @@ describe("requirementsStatusHref", () => {
     expect(requirementsStatusHref("p1", undefined)).toBe(
       "/projects/p1/requirements",
     );
-  });
-});
-
-describe("requirements page preset URL", () => {
-  it("omits presetId from the URL when it matches the project default", () => {
-    expect(
-      requirementsPageHref({
-        projectId: "p1",
-        presetId: "preset-rgaa-full",
-        defaultPresetId: "preset-rgaa-full",
-      }),
-    ).toBe("/projects/p1/requirements");
-    expect(
-      requirementsPageHref({
-        projectId: "p1",
-        presetId: "preset-wcag-aa",
-        defaultPresetId: "preset-rgaa-full",
-      }),
-    ).toBe("/projects/p1/requirements?presetId=preset-wcag-aa");
-  });
-
-  it("keeps presetId and status together for shareable links", () => {
-    expect(
-      requirementsPageHref({
-        projectId: "p1",
-        presetId: "preset-wcag-aa",
-        status: "failed",
-        defaultPresetId: "preset-rgaa-full",
-      }),
-    ).toBe("/projects/p1/requirements?presetId=preset-wcag-aa&status=failed");
-  });
-
-  it("emits a status-only link when there is no preset override", () => {
-    expect(
-      requirementsPageHref({
-        projectId: "p1",
-        status: "needs_review",
-        defaultPresetId: "preset-rgaa-full",
-      }),
-    ).toBe("/projects/p1/requirements?status=needs_review");
   });
 });
 

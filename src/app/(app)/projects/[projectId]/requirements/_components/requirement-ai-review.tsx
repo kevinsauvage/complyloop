@@ -10,7 +10,7 @@ import {
   requestRequirementReviewAction,
 } from "@/server/actions/requirement-reviews";
 
-import { ReviewQueuedRefresh } from "./review-queued-refresh";
+import { ReviewFinishedToast, ReviewProgress } from "./review-progress";
 
 const VERDICT_LABEL = {
   looks_ok: "Looks fine",
@@ -72,21 +72,35 @@ function DecisionForm({
   );
 }
 
-export function RequirementAiReviewPanel({
-  control,
-  requirementId,
-  review,
-  canDecide,
-  available,
-  hasLiveSite,
-}: {
+interface RequirementAiReviewPanelProps {
   control: Control;
   requirementId: string;
   review: RequirementAiReview | undefined;
   canDecide: boolean;
   available: boolean;
   hasLiveSite: boolean;
-}) {
+}
+
+export function RequirementAiReviewPanel(props: RequirementAiReviewPanelProps) {
+  return (
+    <>
+      <ReviewFinishedToast
+        code={props.control.code}
+        status={props.review?.status}
+      />
+      <ReviewPanelBody {...props} />
+    </>
+  );
+}
+
+function ReviewPanelBody({
+  control,
+  requirementId,
+  review,
+  canDecide,
+  available,
+  hasLiveSite,
+}: RequirementAiReviewPanelProps) {
   const canDraft = canDecide && available && hasLiveSite;
   const draftForm = (label: string) => (
     <StatefulActionForm
@@ -115,14 +129,11 @@ export function RequirementAiReviewPanel({
 
   if (review.status === "queued") {
     return (
-      <div className="flex flex-col gap-2">
-        <p className="text-sm text-muted-foreground" role="status">
-          Drafting an AI review for {control.code}. This page updates when the
-          draft is ready.
-        </p>
-        <ReviewQueuedRefresh />
-        {canDraft ? draftForm("Restart the draft") : null}
-      </div>
+      <ReviewProgress
+        code={control.code}
+        createdAt={review.createdAt}
+        restart={canDraft ? draftForm("Restart the draft") : null}
+      />
     );
   }
 

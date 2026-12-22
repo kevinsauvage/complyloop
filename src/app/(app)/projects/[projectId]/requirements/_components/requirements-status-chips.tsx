@@ -3,23 +3,24 @@ import { REQUIREMENT_STATUS_DISPLAY_ORDER } from "@complyloop/analysis-core/cont
 
 import { RequirementStatusBadge } from "@/components/primitives/badges";
 import { RailNavGroup } from "@/components/primitives/rail-nav";
-import { requirementsPageHref } from "@/core/filter-params/requirements";
+import {
+  type RequirementFilters,
+  requirementsFilterHref,
+} from "@/core/filter-params/requirements";
 
 export function RequirementsStatusChips({
   projectId,
   counts,
-  selected,
-  defaultPresetId,
-  q,
+  filters,
 }: {
   projectId: string;
   counts: Record<RequirementStatus, number>;
-  selected: RequirementStatus | undefined;
-  defaultPresetId: string;
-  q?: string;
+  filters: RequirementFilters;
 }) {
   const pageHref = (status?: RequirementStatus) =>
-    requirementsPageHref({ projectId, status, q, defaultPresetId });
+    requirementsFilterHref(projectId, { ...filters, status });
+  const { status: selected, ...others } = filters;
+  const isNarrowed = Object.values(others).some(Boolean);
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const hiddenCount = REQUIREMENT_STATUS_DISPLAY_ORDER.filter(
@@ -28,8 +29,8 @@ export function RequirementsStatusChips({
 
   const items = REQUIREMENT_STATUS_DISPLAY_ORDER.flatMap((status) => {
     const count = counts[status];
-    if (count === 0) return [];
     const isSelected = selected === status;
+    if (count === 0 && !isSelected) return [];
     return [
       {
         key: status,
@@ -59,8 +60,9 @@ export function RequirementsStatusChips({
       />
       {hiddenCount > 0 ? (
         <p className="px-3 text-xs text-muted-foreground">
-          No requirements in {hiddenCount}{" "}
-          {hiddenCount === 1 ? "status" : "statuses"} yet
+          No {isNarrowed ? "matching requirements" : "requirements"} in{" "}
+          {hiddenCount} {hiddenCount === 1 ? "status" : "statuses"}
+          {isNarrowed ? "" : " yet"}
         </p>
       ) : null}
     </div>
