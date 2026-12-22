@@ -15,7 +15,6 @@ import type { TestWorkspace } from "./workspace";
 
 const withProjectTx = vi.fn();
 const withOrgWrite = vi.fn();
-const withProjectLock = vi.fn();
 const withConnectWrite = vi.fn();
 const getWorkspace = vi.fn();
 
@@ -90,7 +89,6 @@ export function mockProjectTx(workspace: TestWorkspace): void {
 export const actionWorkspaceMocks = {
   withProjectTx,
   withOrgWrite,
-  withProjectLock,
   withConnectWrite,
   getWorkspace,
   replaceById,

@@ -94,7 +94,8 @@ publish-only.
   gate lives once in `auth-config.ts` (shared by the auth root and the token
   vault). Repo-picker listings are cached for 30 s and paginate per page
   (`page` forwarded from the client), filtering before slicing.
-- Evidence is append-only. Tokens are AES-256-GCM at rest.
+- Evidence is append-only. Tokens are AES-256-GCM at rest, under a key derived
+  from `AUTH_SECRET` with HKDF and bound to the user id as additional data.
 - Observability is server-side by default: Sentry runs in the Node/Edge
   runtimes, and the browser SDK is **not** in the initial bundle. There is no
   `instrumentation-client.ts`; `clientSentry()` (`src/sentry/client.ts`)
@@ -264,8 +265,7 @@ Chain per domain. `exists` = shipped, `evolves` = shipped but domain-blind today
     (`src/server/workspace/orgs.ts`); PR evidence reads via the reporting loader.
   - Connection acquisition lives in `workspace/*`, `project-runtime.ts`,
     reporting loaders, and job/infra paths. SQL lives in `packages/db/repo/*`
-    (rate-limit buckets, GitHub tokens, webhook deliveries and the assessment
-    job queue each have a repo module — server files keep only
+    (rate-limit buckets, GitHub tokens and the assessment job queue each have a repo module — server files keep only
     policy/cryptography). The only SQL outside it is the health probe.
   - Webhook-owned project fields (`lastDeployment`, `github.defaultBranch`)
     are written by deliveries without the project lock (a delivery must answer
@@ -275,9 +275,11 @@ Chain per domain. `exists` = shipped, `evolves` = shipped but domain-blind today
 deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   - Connect/disconnect uses `withConnectWrite` (tenancy load, org lock, no
     project lock — a connect has no project row yet) and returns
-    `{ result, insertProjects, deleteProjectIds, evidence }`. The validation
-    clone (`assertGitHubRepoAssessable`) runs **before** the write lock: a
-    checkout takes minutes and must not pin a pool connection.
+    `{ result, insertProjects, deleteProjectIds, evidence }`. The connect
+    permission is checked before any GitHub call and again under the lock.
+    `assertGitHubRepoAssessable` reads the default branch's tree from the API
+    and clones only when a truncated tree lists no source; it runs **before**
+    the write lock so a slow check never pins a pool connection.
   - Structural entities go through `repo/*`. An assessment runs in two phases:
     `scanAssessment` (pure: reads the checkout, returns raw findings + snapshot,
     touches no rows) then `reconcileAssessment` (folds the scan into project
@@ -297,7 +299,9 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
     scratch clones).
 - **Locks** — interactive project writes and apply take
   `project-write:{projectId}`; org and connect writes take the user-scoped org
-  lock.
+  lock. Membership writes then take `org-members:{orgId}`, so two admins (or an
+  admin and a claimed invite) cannot overwrite each other. Enqueue takes
+  `assessment-enqueue:{projectId}`.
   - Serial-per-project comes from pg-boss group concurrency: every job is sent
     with `group: { id: projectId }` and fetched with `groupConcurrency: 1`.
   - Corrupt job payloads fail at claim time instead of scanning.
@@ -378,7 +382,11 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   an arbitrary row. A delivery writes the id and canonical `fullName` onto the
   project (the repository URL is derived from it, `projectRepoUrl`), so a rename or transfer keeps routing; `updateProject`
   preserves those delivery-owned fields so a stale settings save cannot revert
-  them.
+  them. One project failing never stops the others: the route still drains, then
+  answers 503 so the failure shows in GitHub's delivery log. GitHub does not
+  redeliver by itself, so `sweepMissedPushes` (`src/server/github/catch-up.ts`,
+  hourly Vercel Schedule) queues any tracked branch head that no job and no
+  assessment has seen.
 - **Migrations** — `scripts/vercel-build.mjs` applies `drizzle/*.sql` on
   production deploys only (`VERCEL_ENV=production` or unset). Preview and
   development builds skip `db:migrate`: a preview pointed at a shared/staging
@@ -398,11 +406,14 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   `packages/db/src/job-queue.ts`). pg-boss runs on the app's own Drizzle
   connection, never started: no pool or timers of its own, maintenance
   (`supervise`) once per drain. 3 attempts with backoff from 30s, 1h deadline,
-  5-min heartbeat (15 min without one = dead worker, retried), finished jobs
+  20-s heartbeat (15 min without one = dead worker, retried), finished jobs
   kept 30 days. Reads that filter by project are SQL on `pgboss.job`
   (`repo/assessment-jobs.ts`, index `job_common_project_idx`). Cancellable
-  (`queued`/`running` → `cancelled`, project-scoped; the heartbeat sees it and
-  a cancelled run saves nothing). Idempotency keys map to a fixed job id.
+  (`queued`/`running` → `cancelled`, project-scoped; the heartbeat sees it,
+  aborts the checkout, scan and link crawl, and the run saves nothing).
+  Idempotency keys map to a fixed job id. A push folds into a waiting job and
+  refreshes its `requestedAt`; when a job with a commit finishes after a newer
+  one completed, it applies nothing and records `superseded` evidence.
   The old `assessment_jobs` table is no longer used; drop it in a later
   migration once a release on pg-boss is live (expand, then contract).
   **Run log** — `assessment_job_events` (stage, page and done rows, route
@@ -448,14 +459,21 @@ Stage entries and leaf rules: `packages/analysis-core/README.md`.
   `@axe-core/playwright`. Never import `ssrf-guard/node` in app code.
   `linkinator`, `playwright`, `axe-core`, `html-validate` are server
   externals in `next.config.ts`.
+- **SSRF** — `runtime/guard-proxy.ts` is an in-process forward proxy that
+  resolves a host once, applies `url-safety.ts` and connects to that address.
+  Chromium and `linkinator` send everything through it, so page redirects,
+  subresources, WebSockets and DNS rebinding are covered in one place; WebRTC
+  may not send UDP around it. `navigation-guard.ts` only adds early refusals
+  with a readable reason, and refuses to audit a page whose own stylesheet or
+  script failed to connect.
 - **Runtime scope picker** — Settings sets `runtimeBaseUrl` plus the pages to
   audit. "Load pages" reads the site's own sitemap (`robots.txt` `Sitemap:`
   directives, else `/sitemap.xml`, one level of sitemap index) through
   `POST /api/projects/[projectId]/runtime-routes` →
   `discoverRuntimeRoutes` (`src/server/assessment/runtime-routes-discovery.ts`).
   The parse half is pure and lives in `runtime/sitemap.ts`; the fetch half
-  re-runs `assertSafeRuntimeUrl` on **every redirect hop** (a redirect is how
-  an SSRF filter gets bypassed) and bounds documents, bytes, hops and parsed
+  goes through `pinnedFetch`, which checks **every redirect hop** and connects
+  to the address it checked, and bounds documents, bytes, hops and parsed
   URLs. Only same-origin paths are offered, and pages outside the sitemap are
   added by hand — the sitemap is a convenience, never a requirement. The
   selection is capped at `maxRuntimePages()` in both the picker and
@@ -519,7 +537,9 @@ resolve runtime findings, or pass runtime-only/site-level requirements.
 
 **Merge:** when a tied runtime audit ran, drop composition-sensitive / runtime-only /
 package-twin AST findings (`merge-findings.ts`) **scoped to the pages the audit
-actually rendered** (`runtime-coverage.ts` maps `scannedRoutes` → page files).
+actually rendered** (`runtime-coverage.ts` maps `scannedRoutes` → page files). Known limit: routes
+served through `next.config` rewrites or middleware are matched by URL, so they
+can be tied to the wrong page file.
 When the audit covered every discovered page the drop is repo-wide; when it
 covered a subset, only covered page files are dropped and AST findings on
 unrendered pages survive (a false `passed` is worse than a duplicate). Unknown
@@ -625,7 +645,11 @@ owner records **D-CI** in that document. Until then, do not add
   by applying a local patch.
 - A successful runtime verify forwards `runtimeRan` (and site-level /
   html-validate flags when those engines ran) so the requirement can close.
-- Runtime/DOM/site findings are never resolved unless `runtimeRan`.
+- A DOM or site finding resolves only when every page it names rendered in this
+  run (tied, or untied on the same origin). A link finding needs its page or its
+  target to have answered the link crawl, except in-page links, which need the
+  rendered page. "Verify fix" follows the same rule: one page that does not load
+  makes the verdict inconclusive.
 
 **Monitoring:** webhook enqueues only (`idempotency_key` from delivery id).
 Only pushes to the project's **live** default branch
@@ -689,7 +713,8 @@ Routes load via `loadReportInput` in `report.ts`.
   of truth in `packages/analysis-core/src/contract/requirement-status.ts`; AI
   (`src/ai/`) is advisory only and never writes statuses.
 - Webhook assessments idempotent via job `idempotencyKey`.
-- Request handlers never clone a repository. Assessments run on the worker;
+- Request handlers never clone a repository, except connect's fallback for a
+  repository whose tree is too large to list. Assessments run on the worker;
   patch generation reads one file and fix PRs write through the Git Data API.
 - Repo-derived text is untrusted at the AI boundary: finding reasons, snippets,
   locations and file contents are wrapped in `<untrusted-finding>` /
@@ -701,7 +726,8 @@ Routes load via `loadReportInput` in `report.ts`.
   branch later committed.
 - Production DB connections require `sslmode=require` (or `verify-ca`/
   `verify-full`): `createPostgresClient` refuses a plaintext `DATABASE_URL`
-  unless `DATABASE_SSL_INSECURE=true` or the host is local (dev/e2e). A
+  unless the host is local (dev/e2e). `DATABASE_SSL_INSECURE=true` only skips
+  certificate verification, never encryption. A
   whole-org export is owner-only.
 - `jsx-a11y/no-noninteractive-tabindex` allows `region` in addition to
   `tabpanel`: scrollable code blocks are keyboard focus targets (WCAG 2.1.1).

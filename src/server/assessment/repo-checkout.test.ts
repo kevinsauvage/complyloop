@@ -9,27 +9,28 @@ import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import { testProject } from "@/test-fixtures/project";
 
 const isoClone = vi.hoisted(() => vi.fn());
+const isoInit = vi.hoisted(() => vi.fn());
 const isoFetch = vi.hoisted(() => vi.fn());
 const isoCheckout = vi.hoisted(() => vi.fn());
+const httpRequest = vi.hoisted(() => vi.fn());
 
 vi.mock("isomorphic-git", () => ({
   default: {
     clone: (...args: unknown[]) => isoClone(...args),
+    init: (...args: unknown[]) => isoInit(...args),
     fetch: (...args: unknown[]) => isoFetch(...args),
     checkout: (...args: unknown[]) => isoCheckout(...args),
   },
 }));
 
 vi.mock("isomorphic-git/http/node", () => ({
-  default: {},
+  default: { request: (...args: unknown[]) => httpRequest(...args) },
 }));
 
 import { refForProjectCheckout } from "../github/tracked-branch";
 import { withFixtureCheckout } from "./fixture-checkout";
 import { assertCheckoutQuota } from "./monitor";
 import {
-  cloneAuthedShallow,
-  cloneShallow,
   parseCheckoutRef,
   withProjectCheckout,
   withRepoCheckout,
@@ -48,70 +49,16 @@ afterEach(() => {
   if (previousRoot === undefined) delete process.env.E2E_FIXTURE_ROOT;
   else process.env.E2E_FIXTURE_ROOT = previousRoot;
   isoClone.mockReset();
+  isoInit.mockReset();
   isoFetch.mockReset();
   isoCheckout.mockReset();
+  httpRequest.mockReset();
+  vi.useRealTimers();
 });
 
 function basicAuth(token: string): string {
   return `Basic ${Buffer.from(`x-access-token:${token}`, "utf8").toString("base64")}`;
 }
-
-describe("cloneShallow", () => {
-  it("delegates to a shallow single-branch clone", async () => {
-    isoClone.mockResolvedValue(undefined);
-    const root = path.join(
-      os.tmpdir(),
-      `complyloop-clone-${Date.now()}`,
-      "repo",
-    );
-    tempDirs.push(path.dirname(root));
-    await cloneShallow("https://example.com/r.git", root);
-    expect(isoClone).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "https://example.com/r.git",
-        dir: root,
-        depth: 1,
-        singleBranch: true,
-      }),
-    );
-  });
-
-  it("removes the directory and wraps failures", async () => {
-    isoClone.mockRejectedValue(new Error("auth failed"));
-    const root = path.join(
-      os.tmpdir(),
-      `complyloop-clone-fail-${Date.now()}`,
-      "repo",
-    );
-    tempDirs.push(path.dirname(root));
-    await expect(
-      cloneShallow("https://example.com/r.git", root),
-    ).rejects.toBeInstanceOf(PublicError);
-    expect(fs.existsSync(root)).toBe(false);
-  });
-
-  it("redacts embedded credentials from clone failure output", async () => {
-    const token = "gho_secret_token";
-    isoClone.mockRejectedValue(
-      new Error(
-        `fatal: unable to access 'https://x-access-token:${token}@github.com/octo/repo.git/': The requested URL returned error: 403`,
-      ),
-    );
-    const root = path.join(
-      os.tmpdir(),
-      `complyloop-clone-leak-${Date.now()}`,
-      "repo",
-    );
-    tempDirs.push(path.dirname(root));
-    const error = await cloneShallow("https://example.com/r.git", root).catch(
-      (cause: unknown) => cause,
-    );
-    expect(error).toBeInstanceOf(PublicError);
-    expect((error as Error).message).not.toContain(token);
-    expect((error as Error).message).not.toContain("x-access-token:");
-    expect((error as Error).message).toContain("git clone failed:");
-  });
-});
 
 describe("withFixtureCheckout", () => {
   it("runs against a copy so mutations do not touch the fixture", async () => {
@@ -206,40 +153,55 @@ describe("parseCheckoutRef", () => {
     expect(isoClone).not.toHaveBeenCalled();
   });
 
-  it("withRepoCheckout clones the public URL and authenticates via header, not URL", async () => {
+  it("withRepoCheckout fetches a commit alone, with the token in a header", async () => {
     delete process.env.E2E_AUTH_ENABLED;
-    isoClone.mockResolvedValue(undefined);
-    isoFetch.mockResolvedValue(undefined);
-    isoCheckout.mockResolvedValue(undefined);
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const result = await withRepoCheckout(
       { fullName: "octo/repo", accessToken: "ghs_secret", ref: sha },
       async () => "done",
     );
     expect(result).toBe("done");
-    expect(isoClone).toHaveBeenCalledWith(
+    expect(isoClone).not.toHaveBeenCalled();
+    expect(isoInit).toHaveBeenCalledTimes(1);
+    expect(isoFetch).toHaveBeenCalledTimes(1);
+    expect(isoFetch).toHaveBeenCalledWith(
       expect.objectContaining({
         url: "https://github.com/octo/repo.git",
+        ref: sha,
         depth: 1,
         singleBranch: true,
         headers: { Authorization: basicAuth("ghs_secret") },
       }),
     );
-    const cloneUrl = isoClone.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(cloneUrl.url as string).not.toContain("ghs_secret");
-    expect(cloneUrl.url as string).not.toContain("x-access-token");
-    expect(isoFetch).toHaveBeenCalledWith(
-      expect.objectContaining({ ref: sha, depth: 1 }),
-    );
+    const fetchArgs = isoFetch.mock.calls[0]?.[0] as { url: string };
+    expect(fetchArgs.url).not.toContain("ghs_secret");
     expect(isoCheckout).toHaveBeenCalledWith(
       expect.objectContaining({ ref: sha }),
     );
   });
 
-  it("withRepoCheckout maps unknown refs to ref_not_found", async () => {
+  it("withRepoCheckout clones a branch alone", async () => {
     delete process.env.E2E_AUTH_ENABLED;
-    isoClone.mockResolvedValue(undefined);
-    isoFetch.mockRejectedValue(
+    await withRepoCheckout(
+      { fullName: "octo/repo", accessToken: "tok", ref: "release/1.2" },
+      async () => undefined,
+    );
+    expect(isoClone).toHaveBeenCalledTimes(1);
+    expect(isoClone).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://github.com/octo/repo.git",
+        ref: "release/1.2",
+        depth: 1,
+        singleBranch: true,
+        headers: { Authorization: basicAuth("tok") },
+      }),
+    );
+    expect(isoFetch).not.toHaveBeenCalled();
+  });
+
+  it("withRepoCheckout maps an unknown branch to ref_not_found", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    isoClone.mockRejectedValue(
       Object.assign(new Error("Could not find gone-branch."), {
         code: "NotFoundError",
       }),
@@ -252,34 +214,136 @@ describe("parseCheckoutRef", () => {
     ).rejects.toMatchObject({ code: "ref_not_found" });
   });
 
-  it("withRepoCheckout rethrows non-ref fetch failures", async () => {
+  it("withRepoCheckout maps a commit missing after the fetch to ref_not_found", async () => {
     delete process.env.E2E_AUTH_ENABLED;
-    isoClone.mockResolvedValue(undefined);
-    isoFetch.mockRejectedValue(new Error("HTTP Error: 401 Unauthorized"));
-    await expect(
-      withRepoCheckout(
-        { fullName: "octo/repo", accessToken: "tok", ref: "main" },
-        async () => "unreached",
-      ),
-    ).rejects.toThrow(/401/);
-  });
-
-  it("cloneAuthedShallow delegates with the token in the auth header", async () => {
-    isoClone.mockResolvedValue(undefined);
-    const root = path.join(
-      os.tmpdir(),
-      `complyloop-authed-${Date.now()}`,
-      "repo",
-    );
-    tempDirs.push(path.dirname(root));
-    await cloneAuthedShallow("https://github.com/o/r.git", "tok", root);
-    expect(isoClone).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "https://github.com/o/r.git",
-        dir: root,
-        headers: { Authorization: basicAuth("tok") },
+    isoCheckout.mockRejectedValue(
+      Object.assign(new Error("Failed to checkout"), {
+        code: "CommitNotFetchedError",
       }),
     );
+    await expect(
+      withRepoCheckout(
+        {
+          fullName: "octo/repo",
+          accessToken: "tok",
+          ref: "1111111111111111111111111111111111111111",
+        },
+        async () => "unreached",
+      ),
+    ).rejects.toMatchObject({ code: "ref_not_found" });
+  });
+
+  it("withRepoCheckout does not report a disk error as a missing commit", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    isoCheckout.mockRejectedValue(
+      Object.assign(new Error("ENOSPC: no space left on device"), {
+        code: "ENOSPC",
+      }),
+    );
+    await expect(
+      withRepoCheckout(
+        {
+          fullName: "octo/repo",
+          accessToken: "tok",
+          ref: "1111111111111111111111111111111111111111",
+        },
+        async () => "unreached",
+      ),
+    ).rejects.toMatchObject({
+      code: "connect",
+      message: expect.stringMatching(/ENOSPC/),
+    });
+  });
+
+  it("withRepoCheckout removes a directory that a timed-out clone recreates", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    vi.useFakeTimers();
+    let dir = "";
+    let failLate: () => void = () => {};
+    isoClone.mockImplementation((options: { dir: string }) => {
+      dir = options.dir;
+      return new Promise((_, reject) => {
+        failLate = () => {
+          fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
+          reject(new Error("aborted late"));
+        };
+      });
+    });
+    const outcome = expect(
+      withRepoCheckout(
+        { fullName: "octo/repo", accessToken: "tok" },
+        async () => "unreached",
+      ),
+    ).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await outcome;
+    vi.useRealTimers();
+    expect(fs.existsSync(dir)).toBe(false);
+
+    failLate();
+    expect(fs.existsSync(dir)).toBe(true);
+    await vi.waitFor(() => expect(fs.existsSync(dir)).toBe(false));
+  });
+
+  it("withRepoCheckout wraps other failures and redacts credentials", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    const token = "gho_secret_token";
+    isoClone.mockRejectedValue(
+      new Error(
+        `fatal: unable to access 'https://x-access-token:${token}@github.com/octo/repo.git/': The requested URL returned error: 401`,
+      ),
+    );
+    let rootPath = "";
+    const error = await withRepoCheckout(
+      { fullName: "octo/repo", accessToken: "tok", ref: "main" },
+      async (root) => {
+        rootPath = root;
+      },
+    ).catch((cause: unknown) => cause);
+    expect(rootPath).toBe("");
+    expect(error).toBeInstanceOf(PublicError);
+    expect((error as Error).message).toMatch(/git clone failed: .*401/);
+    expect((error as Error).message).not.toContain(token);
+  });
+
+  it("withRepoCheckout aborts the transfer at the deadline", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    httpRequest.mockImplementation(
+      (request: { signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          signal = request.signal;
+          request.signal.addEventListener("abort", () =>
+            reject(new Error("The operation was aborted")),
+          );
+        }),
+    );
+    isoClone.mockImplementation(
+      ({ http }: { http: { request: (r: object) => Promise<unknown> } }) =>
+        http.request({ url: "https://github.com/octo/repo.git" }),
+    );
+    const checkout = withRepoCheckout(
+      { fullName: "octo/repo", accessToken: "tok" },
+      async () => "unreached",
+    );
+    const outcome = expect(checkout).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await outcome;
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("withRepoCheckout times out a transfer that never settles after the abort", async () => {
+    delete process.env.E2E_AUTH_ENABLED;
+    vi.useFakeTimers();
+    isoClone.mockReturnValue(new Promise(() => {}));
+    const checkout = withRepoCheckout(
+      { fullName: "octo/repo", accessToken: "tok" },
+      async () => "unreached",
+    );
+    const outcome = expect(checkout).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await outcome;
   });
 });
 

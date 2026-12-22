@@ -11,7 +11,9 @@
 # `COMPLYLOOP_APP_ID` + `COMPLYLOOP_APP_PRIVATE_KEY` (repo checkout — same
 # values as the Vercel `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` production
 # env vars; the `GITHUB_` prefix is reserved in Actions, so the workflow maps
-# them onto the names the drain script reads).
+# them onto the names the drain script reads). `DATABASE_URL` must carry
+# `sslmode=require`. Also `AI_KEYS_ENCRYPTION_KEY` (same value as Vercel) once an
+# organization stores an AI key, and `SENTRY_DSN` for error reports.
 # `workflow_dispatch` doubles as an operator drain button.
 name: assessment-worker
 
@@ -53,26 +55,18 @@ jobs:
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
+      # Only the gate's query: an idle scheduled tick must cost seconds, not a full install.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: scripts/queue-gate.sql
+          sparse-checkout-cone-mode: false
       - name: Check queue depth
         id: gate
-        # Deliberately before checkout/npm ci: an idle scheduled tick must cost
-        # seconds, not a full install + browser download (~96 installs a day
-        # otherwise). `psql` ships on ubuntu-latest; the first count mirrors
-        # `queuedAssessmentJobCount()` (queued + running — running is included
-        # so a dead worker's job gets retried). The second counts lapsed
-        # temporary exceptions so the drain's sweep (`exception-expiry.ts`)
-        # runs on quiet projects too; expiries are stored as UTC ISO strings
-        # (`normalizeExpiryInstant`), hence the byte-order text comparison.
         # Explicit drains (repository_dispatch, workflow_dispatch) always run.
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          depth=$(psql "$DATABASE_URL" -tAc \
-            "SELECT (SELECT count(*) FROM pgboss.job WHERE name = 'assessment' AND state IN ('created','retry','active'))
-                  + (SELECT count(*) FROM requirements
-                     WHERE payload->'exception'->>'reason' = 'temporary'
-                       AND (payload->'exception'->>'expiresAt') COLLATE \"C\"
-                           <= replace(to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS'), ' ', 'T') || 'Z')")
+          depth=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -f scripts/queue-gate.sql)
           echo "depth=$depth" >> "$GITHUB_OUTPUT"
           if [ "$depth" = "0" ] && [ "${{ github.event_name }}" = "schedule" ]; then
             echo "empty=true" >> "$GITHUB_OUTPUT"
@@ -139,6 +133,8 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
+      - run: npm run worker:build
+        if: steps.gate.outputs.empty != 'true'
       - name: Drain assessment queue
         if: steps.gate.outputs.empty != 'true'
         # The drain loops until the queue is idle or ASSESSMENT_WORKER_MAX_MS
@@ -148,8 +144,12 @@ jobs:
         # expiry). A hung browser/teardown still fails fast: lease recovery
         # requeues whatever was claimed.
         timeout-minutes: ${{ fromJSON(steps.budget.outputs.step_timeout) }}
-        run: npm run worker:drain
+        # `exec`, not npm: the stop signal must reach Node, which hands its jobs back.
+        run: exec node dist/worker/assessment-worker-drain.cjs
         env:
+          NODE_ENV: production
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          AI_KEYS_ENCRYPTION_KEY: ${{ secrets.AI_KEYS_ENCRYPTION_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GITHUB_APP_ID: ${{ secrets.COMPLYLOOP_APP_ID }}
           GITHUB_APP_PRIVATE_KEY: ${{ secrets.COMPLYLOOP_APP_PRIVATE_KEY }}

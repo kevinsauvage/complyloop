@@ -23,6 +23,7 @@ import {
 import {
   checkIdsForFailedProbes,
   FORCED_AXE_PROBE_ID,
+  HTML_VALIDATE_PROBE_ID,
 } from "./custom-checks/probe-checks.ts";
 import { doctypeProblem } from "./doctype.ts";
 import {
@@ -45,7 +46,11 @@ import {
   runtimePageMatchesAuditedUrl,
 } from "./runtime-navigation.ts";
 import { classifyRuntimeScanError } from "./scan-error.ts";
-import { brokenLinkFindingsForUrls } from "./site-level/link-check.ts";
+import {
+  brokenLinkFindingsForUrls,
+  isLinkCrawlCheck,
+  linkCrawlCovers,
+} from "./site-level/link-check.ts";
 import { capturePageSnapshot } from "./site-level/snapshot.ts";
 import {
   type BrowserCondition,
@@ -59,7 +64,6 @@ import {
 import {
   allowRuntimeNavigation,
   assertSafeRuntimeUrl,
-  assertStableRuntimeDns,
   type DnsLookup,
   UNSAFE_RUNTIME_URL_MESSAGE,
 } from "./url-safety.ts";
@@ -108,11 +112,13 @@ function createPlaywrightAxeScanner(options?: {
   lookup?: DnsLookup;
   browserConditions?: ReadonlyArray<BrowserCondition>;
   onProgress?: ProgressListener;
+  signal?: AbortSignal;
 }): RuntimePageScanner {
   const lookupOptions = options?.lookup
     ? { lookup: options.lookup }
     : undefined;
   const conditions = options?.browserConditions ?? [];
+  const signal = options?.signal;
 
   return async (urls) => {
     const browser = await getBrowser();
@@ -128,10 +134,14 @@ function createPlaywrightAxeScanner(options?: {
     }
     const pages: RuntimeScanPageResult[] = [];
     const pageFailures: RuntimePageFailure[] = [];
-    const guard = await installNavigationGuard(context, options?.lookup);
+    // Closing the context ends whatever the current page is waiting on.
+    const onAbort = () => void context.close().catch(() => {});
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     try {
+      const guard = await installNavigationGuard(context, options?.lookup);
       for (const [index, url] of urls.entries()) {
+        signal?.throwIfAborted();
         console.info(
           `[progress] runtime page ${index + 1}/${urls.length} started ${url.replace(/\?[^\s"'<>]*/g, "")}`,
         );
@@ -146,7 +156,6 @@ function createPlaywrightAxeScanner(options?: {
         let page: Page | null = null;
         try {
           guard.reset();
-          // Re-check near navigation: narrows the rebinding window.
           const precheck = await allowRuntimeNavigation(url, lookupOptions);
           if (!precheck.ok) {
             throw new PublicError(precheck.message);
@@ -157,7 +166,6 @@ function createPlaywrightAxeScanner(options?: {
           page = await context.newPage();
           const currentPage: Page = page;
           try {
-            await assertStableRuntimeDns(url, lookupOptions);
             await gotoForRuntimeAudit(page, url, async (loaded) => {
               try {
                 const animation = await cssAnimationViolation(loaded);
@@ -170,11 +178,11 @@ function createPlaywrightAxeScanner(options?: {
               }
             });
           } catch (error) {
-            const blocked = guard.blockedReason();
+            const blocked = await guard.blockedReason();
             if (blocked) throw new PublicError(blocked);
             throw error;
           }
-          const blocked = guard.blockedReason();
+          const blocked = await guard.blockedReason();
           if (blocked) {
             throw new PublicError(blocked);
           }
@@ -314,6 +322,7 @@ function createPlaywrightAxeScanner(options?: {
               ...customChecks.probeFailures,
               ...conditionProbeFailures,
               ...axeProbeFailures,
+              ...(pageHtmlValidateRan ? [] : [HTML_VALIDATE_PROBE_ID]),
               ...animationProbeFailures,
             ],
           };
@@ -325,6 +334,7 @@ function createPlaywrightAxeScanner(options?: {
             skippedProbes: result.probeFailures?.length ?? 0,
           });
         } catch (error) {
+          signal?.throwIfAborted();
           // Contained per page; a total outage still fails through `pageFailures`, never a silent pass.
           const message =
             error instanceof Error ? error.message : String(error);
@@ -340,6 +350,7 @@ function createPlaywrightAxeScanner(options?: {
         }
       }
     } finally {
+      signal?.removeEventListener("abort", onAbort);
       console.info("[progress] runtime context close started");
       await closeTeardown("context", context.close());
       console.info("[progress] runtime context close finished");
@@ -358,6 +369,8 @@ export interface ScanRuntimeOptions {
   scanner?: RuntimePageScanner;
   lookup?: DnsLookup;
   onProgress?: ProgressListener;
+  /** An abort throws the signal's reason instead of returning a partial result. */
+  signal?: AbortSignal;
 }
 
 /** Route path for coverage matching: query and hash dropped (preview tokens). */
@@ -415,10 +428,12 @@ export async function scanRuntime(
       lookup: options.lookup,
       browserConditions: options.browserConditions,
       onProgress: options.onProgress,
+      signal: options.signal,
     });
   try {
     const scanStart = Date.now();
     const { pages, pageFailures } = await scanner(urls);
+    options.signal?.throwIfAborted();
     const pagesMs = Date.now() - scanStart;
     // Total outage: surface the first failure so authority degrades to `unable_to_verify`.
     if (pages.length === 0 && pageFailures.length > 0) {
@@ -437,7 +452,7 @@ export async function scanRuntime(
     console.info(
       `[progress] runtime link check started urls=${urls.length} quota=${maxRuntimePages()}`,
     );
-    const linkFindings =
+    const links =
       pages.length > 0
         ? await brokenLinkFindingsForUrls(urls, {
             lookup: options.lookup,
@@ -446,14 +461,16 @@ export async function scanRuntime(
             snapshots: pages
               .map((page) => page.snapshot)
               .filter((snapshot) => snapshot !== undefined),
+            signal: options.signal,
           })
-        : [];
+        : null;
+    options.signal?.throwIfAborted();
     const linkcheckMs = Date.now() - linkStart;
     const linkCheckRan = pages.length > 0;
     const findings = [
       ...findingsFromAxePages(pages),
       ...(siteLevelChecksRan ? siteLevelFindingsFromPages(pages) : []),
-      ...linkFindings,
+      ...(links?.findings ?? []),
     ];
     const applicabilityFacts = aggregateApplicabilityObservations(pages);
     const probeFailures = [
@@ -471,11 +488,13 @@ export async function scanRuntime(
       siteLevelChecksRan,
       htmlValidateRan,
       linkCheckRan,
+      linkCrawl: links?.crawl,
       applicabilityFacts,
       probeFailures,
       pageFailures,
     };
   } catch (error) {
+    options.signal?.throwIfAborted();
     // The only place the unclassified cause is visible; query strings stripped.
     const raw = error instanceof Error ? error.message : String(error);
     // Keep the raw markers: the next generic failure names where it died.
@@ -590,7 +609,10 @@ export interface RuntimeViolationVerdict {
 export async function runtimeViolationVerification(
   finding: Pick<RawFinding, "checkId" | "location">,
   scanner?: RuntimePageScanner,
-  options?: { browserConditions?: ReadonlyArray<BrowserCondition> },
+  options?: {
+    browserConditions?: ReadonlyArray<BrowserCondition>;
+    lookup?: DnsLookup;
+  },
 ): Promise<RuntimeViolationVerdict> {
   if (finding.location.kind !== "dom") {
     throw new PublicError(
@@ -638,6 +660,10 @@ export async function runtimeViolationVerification(
     return { present: true, conclusive: false };
   }
 
+  if (isLinkCrawlCheck(finding.checkId)) {
+    return linkVerification(finding.location, pages, options?.lookup);
+  }
+
   const raw = findingsFromAxePages(pages);
   const present = raw.some(
     (candidate) =>
@@ -647,4 +673,35 @@ export async function runtimeViolationVerification(
         candidate.location.snippet === snippet),
   );
   return { present, conclusive: true };
+}
+
+/** The page scan never reports links: re-crawl the page's own. */
+async function linkVerification(
+  location: Extract<RawFinding["location"], { kind: "dom" }>,
+  pages: ReadonlyArray<RuntimeScanPageResult>,
+  lookup?: DnsLookup,
+): Promise<RuntimeViolationVerdict> {
+  try {
+    const { findings, crawl } = await brokenLinkFindingsForUrls(
+      [location.url],
+      {
+        lookup,
+        snapshots: pages
+          .map((page) => page.snapshot)
+          .filter((snapshot) => snapshot !== undefined),
+      },
+    );
+    const present = findings.some(
+      (candidate) =>
+        candidate.location.kind === "dom" &&
+        candidate.location.selector === location.selector &&
+        runtimePageMatchesAuditedUrl(candidate.location.url, location.url),
+    );
+    if (present) return { present: true, conclusive: true };
+    return linkCrawlCovers(crawl, location, true)
+      ? { present: false, conclusive: true }
+      : { present: true, conclusive: false };
+  } catch {
+    return { present: true, conclusive: false };
+  }
 }

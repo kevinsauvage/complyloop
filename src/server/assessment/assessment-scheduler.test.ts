@@ -53,6 +53,29 @@ describe("runAssessmentJobBatch", () => {
     expect(results.every((result) => result.kind === "idle")).toBe(true);
   });
 
+  it("claims a job that only became free when the scan before it ended", async () => {
+    let finishScan!: () => void;
+    const scanning = new Promise<void>((resolve) => {
+      finishScan = resolve;
+    });
+    processNextAssessmentJob
+      .mockImplementationOnce(async () => {
+        await scanning;
+        return { kind: "succeeded", jobId: "j1" };
+      })
+      .mockImplementationOnce(async () => {
+        setTimeout(finishScan);
+        return { kind: "idle" };
+      })
+      .mockResolvedValueOnce({ kind: "succeeded", jobId: "j2" })
+      .mockResolvedValue({ kind: "idle" });
+
+    const results = await runAssessmentJobBatch({ limit: 10, concurrency: 2 });
+
+    expect(results).toContainEqual({ kind: "succeeded", jobId: "j2" });
+    expect(results.at(-1)).toEqual({ kind: "idle" });
+  });
+
   it("prunes rate-limit buckets once per batch and survives prune failure", async () => {
     processNextAssessmentJob.mockResolvedValue({ kind: "idle" });
 

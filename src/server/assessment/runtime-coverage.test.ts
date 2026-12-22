@@ -38,6 +38,12 @@ describe("appPageRoute", () => {
     expect(appPageRoute("app/blog/[slug]/page.tsx")).toBe("/blog/[slug]");
   });
 
+  it("has no route for private folders and intercepting routes", () => {
+    expect(appPageRoute("app/_drafts/page.tsx")).toBeNull();
+    expect(appPageRoute("app/feed/(.)photo/[id]/page.tsx")).toBeNull();
+    expect(appPageRoute("app/%5Finternal/page.tsx")).toBe("/_internal");
+  });
+
   it("ignores non-page files and non-app trees", () => {
     expect(appPageRoute("app/layout.tsx")).toBeNull();
     expect(appPageRoute("app/about/route.ts")).toBeNull();
@@ -70,6 +76,9 @@ describe("routeMatches", () => {
     expect(routeMatches("/blog/[slug]", "/blog/hello")).toBe(true);
     expect(routeMatches("/blog/[slug]", "/blog/a/b")).toBe(false);
     expect(routeMatches("/docs/[...slug]", "/docs/a/b")).toBe(true);
+    expect(routeMatches("/docs/[...slug]", "/docs")).toBe(false);
+    expect(routeMatches("/docs/[[...slug]]", "/docs")).toBe(true);
+    expect(routeMatches("/café", "/caf%C3%A9")).toBe(true);
   });
 });
 
@@ -101,6 +110,53 @@ describe("buildRuntimeCoverage", () => {
     expect([...(coverage?.coveredFiles ?? [])]).toEqual([
       "app/blog/[slug]/page.tsx",
     ]);
+  });
+
+  it.each([
+    [
+      "/products/new",
+      ["app/products/new/page.tsx", "app/products/[id]/page.tsx"],
+      ["app/products/new/page.tsx"],
+    ],
+    [
+      "/docs/a",
+      ["app/docs/[...slug]/page.tsx", "app/docs/[id]/page.tsx"],
+      ["app/docs/[id]/page.tsx"],
+    ],
+    ["/docs", ["app/docs/[...slug]/page.tsx"], []],
+    [
+      "/docs",
+      ["app/docs/page.tsx", "app/docs/[[...slug]]/page.tsx"],
+      ["app/docs/page.tsx"],
+    ],
+    [
+      "/dash",
+      ["app/dash/page.tsx", "app/dash/@stats/page.tsx"],
+      ["app/dash/@stats/page.tsx", "app/dash/page.tsx"],
+    ],
+  ])("covers only the page Next.js renders for %s", (route, files, covered) => {
+    const root = makeTree(Object.fromEntries(files.map((file) => [file, "x"])));
+    const coverage = buildRuntimeCoverage(root, [route]);
+    expect([...(coverage?.coveredFiles ?? [])].sort()).toEqual(covered);
+    expect(coverage?.fullyCovered).toBe(covered.length === files.length);
+  });
+
+  it("ignores src/app when a root app folder exists, as Next.js does", () => {
+    const root = makeTree({
+      "app/products/[id]/page.tsx": "x",
+      "src/app/products/new/page.tsx": "x",
+    });
+    expect([
+      ...(buildRuntimeCoverage(root, ["/products/new"])?.coveredFiles ?? []),
+    ]).toEqual(["app/products/[id]/page.tsx"]);
+  });
+
+  it("is never fully covered while an intercepting route exists", () => {
+    const root = makeTree({
+      "app/page.tsx": "x",
+      "app/(.)photo/page.tsx": "x",
+    });
+    expect(buildRuntimeCoverage(root, ["/"])?.fullyCovered).toBe(false);
   });
 
   it("returns null when no page files are discoverable", () => {

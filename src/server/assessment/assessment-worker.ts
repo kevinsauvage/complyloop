@@ -89,11 +89,12 @@ async function runClaimedAssessmentJob(
   const authoritative = resolveJobAuthoritative(job);
   const progress = createJobProgress(job);
 
-  // Set when the heartbeat sees the job leave `running` (a cancel): the apply is skipped.
-  let cancelledRemotely = false;
-  const stopHeartbeat = startHeartbeat(job, () => {
-    cancelledRemotely = true;
-  });
+  // Aborted when the heartbeat sees the job leave `running` (a cancel): the scan stops.
+  const cancel = new AbortController();
+  const { signal } = cancel;
+  const stopHeartbeat = startHeartbeat(job, () =>
+    cancel.abort(new AssessmentJobCancelledError(job.id)),
+  );
 
   try {
     const reportStage = (stage: AssessmentJobStage): void => {
@@ -104,9 +105,8 @@ async function runClaimedAssessmentJob(
     let checkoutMs = 0;
     let scanMs = 0;
     let applyMs = 0;
-    let applyCancelled = false;
     reportStage("checkout");
-    const result = await withProjectCheckout(
+    await withProjectCheckout(
       project,
       async (rootPath) => {
         checkoutMs = Date.now() - checkoutStart;
@@ -116,6 +116,7 @@ async function runClaimedAssessmentJob(
           authoritative,
           deployedSha: job.payload.deployedSha,
           onStage: reportStage,
+          signal,
           onRuntimeProgress: (event) => {
             if (event.kind === "site") {
               progress.emit({ kind: "site", detail: {} });
@@ -128,11 +129,12 @@ async function runClaimedAssessmentJob(
         scanMs = Date.now() - scanStart;
         const trigger = job.payload.eventName ?? "manual assessment";
 
-        if (authoritative && !cancelledRemotely) {
+        signal.throwIfAborted();
+        if (authoritative) {
           const applyStart = Date.now();
           reportStage("apply");
           try {
-            await applyAuthoritativeAssessment({
+            const outcome = await applyAuthoritativeAssessment({
               project,
               job,
               scan,
@@ -140,26 +142,21 @@ async function runClaimedAssessmentJob(
               collectAlerts: shouldCollectAlerts(job, project, scan),
               trigger,
             });
-            progress.emit({
-              kind: "done",
-              detail: { assessmentId: scan.assessmentId },
-            });
-          } catch (error) {
-            if (!(error instanceof AssessmentJobCancelledError)) throw error;
-            applyCancelled = true;
-            return null;
+            // A superseded run saved no assessment to link to.
+            if (outcome === "applied") {
+              progress.emit({
+                kind: "done",
+                detail: { assessmentId: scan.assessmentId },
+              });
+            }
           } finally {
             applyMs = Date.now() - applyStart;
           }
         }
-
-        return true as const;
       },
       job.payload.ref,
+      signal,
     );
-    if (result === null || applyCancelled) {
-      return { cancelled: true };
-    }
     const totalMs = Date.now() - checkoutStart;
     reportEvent("assessment stage timings", {
       code: "assessment_stage_timing",
@@ -171,7 +168,12 @@ async function runClaimedAssessmentJob(
       totalMs,
     });
 
-    return { cancelled: cancelledRemotely };
+    return { cancelled: false };
+  } catch (error) {
+    if (signal.aborted || error instanceof AssessmentJobCancelledError) {
+      return { cancelled: true };
+    }
+    throw error;
   } finally {
     // Before the job is settled, so a finished run already has its whole log.
     await progress.flush();
@@ -221,6 +223,7 @@ async function settleRunningVerifyJob(
     return { kind: "succeeded", jobId: job.id };
   } catch (error) {
     const status = await failAssessmentJob(job, error);
+    if (status === "cancelled") return { kind: "cancelled", jobId: job.id };
     reportError(error, {
       code:
         status === "failed"
@@ -243,17 +246,21 @@ async function settleRunningReviewJob(
     await failAssessmentJob(job, new Error("Review job missing reviewId."));
     return { kind: "failed", jobId: job.id };
   }
-  const stopHeartbeat = startHeartbeat(job);
+  const controller = new AbortController();
+  const stopHeartbeat = startHeartbeat(job, () =>
+    controller.abort(new AssessmentJobCancelledError(job.id)),
+  );
   try {
     const { runRequirementReviewJob } =
       await import("./requirement-review-worker");
-    await runRequirementReviewJob(reviewId);
+    await runRequirementReviewJob(reviewId, controller.signal);
     stopHeartbeat();
     await completeAssessmentJob(job);
     return { kind: "succeeded", jobId: job.id };
   } catch (error) {
     stopHeartbeat();
     const status = await failAssessmentJob(job, error);
+    if (status === "cancelled") return { kind: "cancelled", jobId: job.id };
     if (status === "failed") {
       const { failQueuedReview } = await import("./requirement-review-worker");
       await failQueuedReview(reviewId);
@@ -307,6 +314,7 @@ export async function settleRunningAssessmentJob(
     return { kind: "succeeded", jobId: job.id };
   } catch (error) {
     const status = await failAssessmentJob(job, error);
+    if (status === "cancelled") return { kind: "cancelled", jobId: job.id };
     await recordAssessmentFailureEvidence({
       projectId: job.projectId,
       job,

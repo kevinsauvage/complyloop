@@ -6,11 +6,15 @@ import {
 } from "@complyloop/analysis-core/contract/ai-review";
 import type { Finding } from "@complyloop/analysis-core/contract/entities";
 import type { DrizzleDb } from "@complyloop/db/postgres";
-import { insertEvidence } from "@complyloop/db/repo/evidence";
+import {
+  insertEvidence,
+  insertEvidenceRecords,
+} from "@complyloop/db/repo/evidence";
 import {
   listOpenFindingsForControls,
   upsertFindings,
 } from "@complyloop/db/repo/findings";
+import { newEvidenceRecord } from "@complyloop/db/repo/mappers";
 import { upsertRemediations } from "@complyloop/db/repo/remediations";
 
 export const MAX_LISTED_ELEMENTS = 8;
@@ -34,18 +38,21 @@ export async function resolveOpenHumanReviewFindings(
       resolvedNote: note,
     })),
   );
-  for (const finding of open) {
-    await insertEvidence(tx, {
-      kind: "finding",
-      summary: `${HUMAN_REVIEW_CHECK_ID}: finding closed — ${note}`,
-      projectId,
-      controlId,
-      findingId: finding.id,
-      assessmentId: finding.assessmentId,
-      detail: { event: "resolved", reason: "human_review" },
-      actor,
-    });
-  }
+  await insertEvidenceRecords(
+    tx,
+    open.map((finding) =>
+      newEvidenceRecord({
+        kind: "finding",
+        summary: `${HUMAN_REVIEW_CHECK_ID}: finding closed — ${note}`,
+        projectId,
+        controlId,
+        findingId: finding.id,
+        assessmentId: finding.assessmentId,
+        detail: { event: "resolved", reason: "human_review" },
+        actor,
+      }),
+    ),
+  );
   return open.length;
 }
 

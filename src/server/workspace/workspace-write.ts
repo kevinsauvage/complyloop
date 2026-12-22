@@ -11,6 +11,7 @@ import {
   acquireNamedPostgresAdvisoryLock,
   type DrizzleDb,
   getDrizzle,
+  orgMembersLockKey,
   orgWriteLockKey,
   projectWriteLockKey,
 } from "@complyloop/db/postgres";
@@ -23,6 +24,7 @@ import {
   deleteOrganizationRow,
   insertOrganization,
   listMembershipsForOrgs,
+  updateMembershipRole,
   upsertMembership,
 } from "@complyloop/db/repo/orgs";
 import {
@@ -102,6 +104,7 @@ export async function withProjectTx<T>(
 export interface OrgWritePayload {
   insertOrgs?: Organization[];
   upsertMemberships?: OrgMembership[];
+  updateMembershipRoles?: OrgMembership[];
   deleteMembershipIds?: string[];
   deleteOrgIds?: string[];
 }
@@ -120,7 +123,9 @@ interface LockedTenancyContext {
   githubLogin: string | null;
 }
 
+/** The user lock alone lets two admins of one org write its members at the same time. */
 async function withLockedTenancy<T>(
+  orgId: string | null,
   fn: (ctx: LockedTenancyContext) => Promise<T>,
 ): Promise<T> {
   const session = await getSession();
@@ -131,6 +136,9 @@ async function withLockedTenancy<T>(
   const drizzle = await getDrizzle();
   return drizzle.transaction(async (tx) => {
     await acquireNamedPostgresAdvisoryLock(tx, orgWriteLockKey(userId));
+    if (orgId) {
+      await acquireNamedPostgresAdvisoryLock(tx, orgMembersLockKey(orgId));
+    }
     const db = await loadTenancyDb(tx, {
       userId,
       githubLogin,
@@ -139,19 +147,22 @@ async function withLockedTenancy<T>(
   });
 }
 
+/** `orgId` is the existing organization being changed; null when creating one. */
 export async function withOrgWrite<T>(
+  orgId: string | null,
   fn: (
     ctx: OrgWriteContext,
   ) =>
     | Promise<OrgWritePayload & { result: T }>
     | (OrgWritePayload & { result: T }),
 ): Promise<T> {
-  return withLockedTenancy(async ({ tx, db, userId, githubLogin }) => {
+  return withLockedTenancy(orgId, async ({ tx, db, userId, githubLogin }) => {
     const organizations = orgsForUser(db, userId);
     const {
       result,
       insertOrgs,
       upsertMemberships,
+      updateMembershipRoles,
       deleteMembershipIds,
       deleteOrgIds,
     } = await fn({ db, userId, githubLogin, organizations });
@@ -161,6 +172,11 @@ export async function withOrgWrite<T>(
     }
     for (const membership of upsertMemberships ?? []) {
       await upsertMembership(tx, membership);
+    }
+    for (const membership of updateMembershipRoles ?? []) {
+      if (!(await updateMembershipRole(tx, membership))) {
+        throw new PublicError("Member no longer exists.");
+      }
     }
     for (const id of deleteMembershipIds ?? []) {
       await deleteMembership(tx, id);
@@ -195,7 +211,7 @@ export async function withConnectWrite<T>(
     | Promise<ConnectWritePayload & { result: T }>
     | (ConnectWritePayload & { result: T }),
 ): Promise<T> {
-  return withLockedTenancy(async ({ tx, db, userId, githubLogin }) => {
+  return withLockedTenancy(null, async ({ tx, db, userId, githubLogin }) => {
     const { result, insertProjects, deleteProjectIds, evidence } = await fn({
       db,
       userId,

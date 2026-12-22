@@ -423,7 +423,6 @@ Open questions that must be answered before their phase:
    before Phase 5: a newer regression beyond the decided baseline, not simply
    a newer measurement.
 3. Does a proxy criterion ever deserve `passed`? Default: no.
-4. Keep `PROMPT.md` as history, or delete it once this direction is recorded?
 
 ## 11. Sources
 

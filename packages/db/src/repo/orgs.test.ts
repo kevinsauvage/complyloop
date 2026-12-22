@@ -118,6 +118,7 @@ describe("claimMembershipsForUser", () => {
     );
     const written: OrgMembership[] = [];
     const tx = {
+      execute: async () => [],
       select: () => ({
         from: () => ({
           where: async () => [{ payload: pending, userId: null }],
@@ -148,6 +149,7 @@ describe("claimMembershipsForUser", () => {
     const upserted: string[] = [];
     const deleted: string[] = [];
     const tx = {
+      execute: async () => [],
       select: () => ({
         from: () => ({
           where: async () => [

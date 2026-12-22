@@ -15,7 +15,16 @@ const latestWebhookJobRef = vi.hoisted(() => vi.fn());
 const appConfigured = vi.hoisted(() => vi.fn(() => false));
 const repositoryRequest = vi.hoisted(() => vi.fn());
 
-vi.mock("@complyloop/db/postgres", () => ({ getDrizzle: async () => ({}) }));
+const locked = vi.hoisted(() => ({ isLockedTx: true }));
+vi.mock("@complyloop/db/postgres", () => ({
+  getDrizzle: async () => ({}),
+  assessmentEnqueueLockKey: (id: string) => id,
+  withNamedPostgresAdvisoryLock: (
+    _db: unknown,
+    _key: string,
+    fn: (tx: unknown) => unknown,
+  ) => fn(locked),
+}));
 vi.mock("@complyloop/db/repo/projects", () => ({
   findProjectsByGithubFullName: (...args: unknown[]) =>
     findProjectsByGithubFullName(...args),
@@ -53,6 +62,46 @@ afterEach(() => {
   vi.clearAllMocks();
   findProjectsByGithubRepoId.mockReset();
   recordProjectRepositoryIdentity.mockReset();
+});
+
+describe("a delivery for several projects", () => {
+  it("still queues the others when one project fails", async () => {
+    findProjectsByGithubRepoId.mockResolvedValue(
+      ["p1", "p2", "p3"].map((id) => ({
+        id,
+        orgId: `org-${id}`,
+        fullName: "acme/app",
+        repoId: 7,
+        defaultBranch: "main",
+        installationId: 42,
+      })),
+    );
+    const failure = new Error("rate limited");
+    assertRateLimit.mockImplementation(async (key: string) => {
+      if (key === "webhook:p2") throw failure;
+    });
+    enqueueAssessmentJob.mockImplementation(
+      async ({ projectId }: { projectId: string }) => ({
+        id: `job-${projectId}`,
+      }),
+    );
+
+    const result = await handleGitHubWebhookEvent(
+      "push",
+      {
+        repository: { id: 7, full_name: "acme/app", default_branch: "main" },
+        installation: { id: 42 },
+        ref: "refs/heads/main",
+        after: "a".repeat(40),
+      },
+      "delivery-fanout",
+    );
+    assertRateLimit.mockReset();
+
+    expect(result.handled).toBe(true);
+    expect(result.jobIds).toEqual(["job-p1", "job-p3"]);
+    expect(result.errors).toEqual([{ projectId: "p2", error: failure }]);
+  });
 });
 
 describe("verifyGitHubSignature", () => {
@@ -406,16 +455,21 @@ describe("handleGitHubWebhookEvent", () => {
         "delivery-deploy",
       );
       expect(result.handled).toBe(true);
-      expect(enqueueAssessmentJob).toHaveBeenCalledWith({
-        projectId: "p1",
-        trigger: "webhook",
-        idempotencyKey: "delivery-deploy:p1",
-        payload: {
-          ref: sha,
-          eventName: "deployment_status",
-          deployedSha: sha,
+      expect(enqueueAssessmentJob).toHaveBeenCalledWith(
+        {
+          projectId: "p1",
+          trigger: "webhook",
+          idempotencyKey: "delivery-deploy:p1",
+          payload: {
+            ref: sha,
+            eventName: "deployment_status",
+            deployedSha: sha,
+          },
         },
-      });
+        locked,
+      );
+      // Check and enqueue share the lock, so no push can land between them.
+      expect(latestWebhookJobRef).toHaveBeenCalledWith("p1", locked);
     });
 
     it("ties a tracked develop branch to its preview, never to production", async () => {
@@ -465,6 +519,7 @@ describe("handleGitHubWebhookEvent", () => {
             deployedSha: sha,
           }),
         }),
+        locked,
       );
     });
 

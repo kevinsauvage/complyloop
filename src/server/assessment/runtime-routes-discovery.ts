@@ -2,6 +2,7 @@ import "server-only";
 
 import { gunzipSync } from "node:zlib";
 
+import { pinnedFetch } from "@complyloop/analysis-core/runtime/pinned-fetch";
 import {
   parseSitemapDocument,
   robotsSitemapUrls,
@@ -28,8 +29,7 @@ export interface DiscoveredRuntimeRoutes {
 }
 
 /**
- * SSRF surface like the audit: every hop goes through `assertSafeRuntimeUrl` and redirects are
- * followed by hand. The caller owns authorization and rate limiting.
+ * SSRF surface like the audit: `pinnedFetch` checks every hop and redirects are followed by hand. The caller owns authorization and rate limiting.
  */
 export async function discoverRuntimeRoutes(
   baseUrl: string,
@@ -98,35 +98,19 @@ async function fetchDocument(
   options: { lookup?: DnsLookup } | undefined,
   deadline: number,
 ): Promise<string | null> {
-  let url: string;
-  try {
-    url = await assertSafeRuntimeUrl(rawUrl, options);
-  } catch {
-    // A content-derived URL refused by the guard means skip this document.
-    return null;
-  }
-
+  let url = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return null;
-    const response = await fetchGuarded(url, remaining);
+    const response = await fetchGuarded(url, options, remaining);
     if (response === null) return null;
 
     if (isRedirect(response.status)) {
       const location = response.headers.get("location");
       await response.body?.cancel();
       if (!location) return null;
-      let target: string;
       try {
-        target = new URL(location, url).href;
-      } catch {
-        return null;
-      }
-      // The guard resolves DNS, which this module cannot time out.
-      if (Date.now() >= deadline) return null;
-      // Each hop is re-checked: a redirect is how an SSRF filter gets bypassed.
-      try {
-        url = await assertSafeRuntimeUrl(target, options);
+        url = new URL(location, url).href;
       } catch {
         return null;
       }
@@ -144,13 +128,15 @@ async function fetchDocument(
   return null;
 }
 
+/** Null also covers a URL the guard refuses: a document found in content is skipped, not an error. */
 async function fetchGuarded(
   url: string,
+  options: { lookup?: DnsLookup } | undefined,
   remainingMs: number,
 ): Promise<Response | null> {
   try {
-    return await fetch(url, {
-      redirect: "manual",
+    return await pinnedFetch(url, {
+      lookup: options?.lookup,
       signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, remainingMs)),
       headers: {
         accept: "application/xml,text/xml,text/plain;q=0.9,*/*;q=0.8",

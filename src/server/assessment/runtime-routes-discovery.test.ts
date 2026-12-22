@@ -2,9 +2,19 @@ import { gzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { DnsLookup } from "@complyloop/analysis-core/runtime/url-safety";
+import {
+  assertSafeRuntimeUrl,
+  type DnsLookup,
+} from "@complyloop/analysis-core/runtime/url-safety";
 
 import { discoverRuntimeRoutes } from "./runtime-routes-discovery";
+
+vi.mock("@complyloop/analysis-core/runtime/pinned-fetch", () => ({
+  pinnedFetch: async (url: string, options: { lookup?: DnsLookup }) => {
+    await assertSafeRuntimeUrl(url, options);
+    return fetch(url);
+  },
+}));
 
 const BASE = "https://preview.example.com";
 

@@ -293,6 +293,46 @@ describe("runAssessment with runtime engine", () => {
       expect(contrastStatus()).toBe("unable_to_verify");
     });
 
+    it("closes a finding as out of scope, not fixed, when its page leaves the audited routes", async () => {
+      const sha = await commitCheckout();
+      project.runtimeRoutes = ["/", "/contact"];
+      await assess({
+        runtimeLookup: publicLookup,
+        deployedSha: sha,
+        runtimeScanner: async (urls) => ({
+          pages: urls.map((url) => ({
+            url,
+            violations: url.endsWith("/contact")
+              ? [
+                  {
+                    id: "label",
+                    impact: "serious",
+                    description: "Form elements must have labels",
+                    help: "Form elements must have labels",
+                    nodes: [{ html: '<input id="email">', target: ["#email"] }],
+                  },
+                ]
+              : [],
+          })),
+          pageFailures: [],
+        }),
+      });
+      project.runtimeRoutes = ["/"];
+      const { evidence } = await assess({
+        runtimeLookup: publicLookup,
+        deployedSha: sha,
+        runtimeScanner: cleanPage,
+      });
+      const finding = db.findings.find((row) => row.checkId === "input-label");
+      expect(finding?.status).toBe("resolved");
+      expect(finding?.resolvedNote).toMatch(/removed from the audited routes/);
+      expect(
+        evidence
+          .filter((row) => row.findingId === finding?.id)
+          .map((row) => row.detail?.reason),
+      ).toEqual(["route_out_of_scope"]);
+    });
+
     it("stays advisory when the deployment serves a different commit", async () => {
       await commitCheckout();
       const { assessment } = await assess({

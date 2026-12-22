@@ -23,17 +23,12 @@ export const UNSAFE_RUNTIME_PORT_MESSAGE =
 export const TOO_MANY_REDIRECTS_MESSAGE =
   "Runtime audit stopped: too many redirects while loading the page.";
 
-export const DNS_REBIND_MESSAGE =
-  "Runtime audit stopped: the preview host resolved to different addresses between checks.";
-
 const EXTRA_BLOCKED_HOSTNAMES: BlockedHostnamePolicy = {
   exact: ["metadata.google.internal", "metadata.goog", "metadata"],
   suffixes: [".internal"],
 };
 
 const ALLOWED_PORTS = new Set(["80", "443"]);
-
-const MAX_RUNTIME_REDIRECT_HOPS = 10;
 
 export type DnsLookup = (
   hostname: string,
@@ -42,7 +37,6 @@ export type DnsLookup = (
 const nodeDnsLookup: DnsLookup = (hostname) =>
   dns.lookup(hostname, { all: true });
 
-/** Per scan, so rebinding checks that deliberately re-resolve can still use an uncached lookup. */
 export function createCachedDnsLookup(base?: DnsLookup): DnsLookup {
   const resolve = base ?? nodeDnsLookup;
   const cache = new Map<
@@ -102,7 +96,12 @@ interface ResolvedRuntimeUrl {
   records: ReadonlyArray<{ address: string; family: number }>;
 }
 
-async function resolveSafeRuntimeUrl(
+/** The host as sockets want it: an IPv6 literal without its URL brackets. */
+export function connectHostname(url: URL): string {
+  return url.hostname.replace(/^\[(.*)\]$/, "$1");
+}
+
+export async function resolveSafeRuntimeUrl(
   raw: string,
   options?: { lookup?: DnsLookup },
 ): Promise<ResolvedRuntimeUrl> {
@@ -110,7 +109,7 @@ async function resolveSafeRuntimeUrl(
   assertPublicHostname(parsed.hostname);
   assertAllowedPort(parsed);
 
-  const hostname = parsed.hostname;
+  const hostname = connectHostname(parsed);
   if (net.isIP(hostname) !== 0) {
     return { href: parsed.href, records: [] };
   }
@@ -126,36 +125,12 @@ async function resolveSafeRuntimeUrl(
     throw new PublicError(UNRESOLVED_RUNTIME_URL_MESSAGE);
   }
   try {
-    validateResolvedAddresses(parsed.href, hostname, records);
+    // Use what it returns: it drops `0.0.0.0` and `::`, which would connect to this machine.
+    records = validateResolvedAddresses(parsed.href, hostname, records);
   } catch {
     throw new PublicError(UNSAFE_RUNTIME_URL_MESSAGE);
   }
   return { href: parsed.href, records };
-}
-
-function addressSetKey(
-  records: ReadonlyArray<{ address: string; family: number }>,
-): string {
-  return records
-    .map((record) => `${record.family}:${record.address}`)
-    .sort()
-    .join(",");
-}
-
-/**
- * Resolve twice and reject when the set changes. Chromium re-resolves at connect time,
- * so this narrows the rebinding window; it does not close it.
- */
-export async function assertStableRuntimeDns(
-  raw: string,
-  options?: { lookup?: DnsLookup },
-): Promise<string> {
-  const first = await resolveSafeRuntimeUrl(raw, options);
-  const second = await resolveSafeRuntimeUrl(raw, options);
-  if (addressSetKey(first.records) !== addressSetKey(second.records)) {
-    throw new PublicError(DNS_REBIND_MESSAGE);
-  }
-  return second.href;
 }
 
 export async function allowRuntimeNavigation(
@@ -171,23 +146,4 @@ export async function allowRuntimeNavigation(
       message: publicMessage(error, UNSAFE_RUNTIME_URL_MESSAGE),
     };
   }
-}
-
-export function createRedirectHopGuard(
-  maxHops: number = MAX_RUNTIME_REDIRECT_HOPS,
-): {
-  countHop: (resourceType: string) => void;
-  hops: () => number;
-} {
-  let hops = 0;
-  return {
-    countHop(resourceType: string) {
-      if (resourceType !== "document") return;
-      hops += 1;
-      if (hops > maxHops) {
-        throw new PublicError(TOO_MANY_REDIRECTS_MESSAGE);
-      }
-    },
-    hops: () => hops,
-  };
 }

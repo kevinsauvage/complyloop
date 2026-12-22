@@ -7,5 +7,16 @@
       "master": true,
       "develop": true
     }
+  },
+  "functions": {
+    "src/app/api/schedules/catch-up/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "catch-up-missed-pushes": {
+      "schedule": "7 * * * *",
+      "function": "api/schedules/catch-up"
+    }
   }
 }

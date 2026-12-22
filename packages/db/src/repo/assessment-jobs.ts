@@ -12,6 +12,8 @@ export interface AssessmentJobData {
   requestedByUserId?: string | null;
   idempotencyKey?: string | null;
   absorbedKeys?: string[];
+  /** Refreshed when a newer push folds into the job, unlike pg-boss's `created_on`. */
+  requestedAt?: string;
   payload?: unknown;
 }
 
@@ -148,6 +150,8 @@ export function isAssessmentJobId(value: string): boolean {
   return UUID.test(value);
 }
 
+const REQUESTED_AT = sql`coalesce((data->>'requestedAt')::timestamptz, created_on)`;
+
 const projectIs = (projectId: string) => sql`data->>'projectId' = ${projectId}`;
 
 export async function findAssessmentJobById(
@@ -205,9 +209,38 @@ export async function findNewestAssessmentJob(
   const [row] = await selectJobs(
     drizzle,
     sql`${projectIs(projectId)} AND data->>'trigger' = ${trigger}`,
-    sql`ORDER BY created_on DESC LIMIT 1`,
+    sql`ORDER BY ${REQUESTED_AT} DESC LIMIT 1`,
   );
   return row;
+}
+
+/**
+ * The completed assessment that already covers a newer state than this job's commit. A job without
+ * a ref read the branch head when it started; this job is never stale if it has no ref itself.
+ */
+export async function findSupersedingAssessmentJob(
+  drizzle: DrizzleDb,
+  projectId: string,
+  jobId: string,
+): Promise<string | undefined> {
+  const [row] = await drizzle.execute<{ id: string }>(sql`
+    WITH stale AS (
+      SELECT ${REQUESTED_AT} AS requested_at FROM pgboss.job
+      WHERE name = ${ASSESSMENT_QUEUE} AND id = ${jobId}::uuid
+        AND data->'payload'->>'ref' IS NOT NULL
+    )
+    SELECT job.id::text AS id
+    FROM pgboss.job AS job, stale
+    WHERE name = ${ASSESSMENT_QUEUE} AND ${projectIs(projectId)}
+      AND id <> ${jobId}::uuid
+      AND state = 'completed'
+      AND data->>'trigger' IN ('manual', 'webhook')
+      AND CASE WHEN data->'payload'->>'ref' IS NULL THEN started_on ELSE ${REQUESTED_AT} END
+        > stale.requested_at
+    ORDER BY completed_on DESC
+    LIMIT 1
+  `);
+  return row?.id;
 }
 
 export async function findOldestActiveAssessmentJob(
@@ -313,6 +346,18 @@ export async function countActiveAssessmentJobs(
     WHERE name = ${ASSESSMENT_QUEUE} AND state IN ${ACTIVE_STATES}
   `);
   return Number(row?.value ?? 0);
+}
+
+/** How long until the next backed-off retry; a retry already due is not counted. */
+export async function nextAssessmentRetryDelayMs(
+  drizzle: DrizzleDb,
+): Promise<number | null> {
+  const [row] = await drizzle.execute<{ delay_ms: string | null }>(sql`
+    SELECT ceil(EXTRACT(EPOCH FROM (min(start_after) - now())) * 1000)::bigint AS delay_ms
+    FROM pgboss.job
+    WHERE name = ${ASSESSMENT_QUEUE} AND state = 'retry' AND start_after > now()
+  `);
+  return row?.delay_ms == null ? null : Number(row.delay_ms);
 }
 
 /** Measured since the job became due, so backoff and coalescing don't read older. */

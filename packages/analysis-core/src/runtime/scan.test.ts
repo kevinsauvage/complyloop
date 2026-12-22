@@ -22,6 +22,12 @@ import { emulateCoarsePointer } from "./viewport-conditions";
 
 registerPlaywrightBrowserTeardown();
 
+const linkCheck = vi.hoisted(() => vi.fn());
+vi.mock("linkinator", () => ({
+  LinkState: { OK: "OK", BROKEN: "BROKEN", SKIPPED: "SKIPPED" },
+  check: linkCheck,
+}));
+
 describe("browserEnv", () => {
   it("passes only the allowlisted variables to Chromium, never worker secrets", () => {
     const env = browserEnv({
@@ -432,5 +438,51 @@ describe("runtimeViolationVerification", () => {
         pageWith([]),
       ),
     ).rejects.toThrow(/DOM location/);
+  });
+
+  describe("broken links", () => {
+    const linkFinding = {
+      checkId: "broken-link" as const,
+      location: {
+        kind: "dom" as const,
+        url: "https://8.8.8.8/contact",
+        selector: 'a[href="https://8.8.8.8/gone"]',
+        snippet: '<a href="https://8.8.8.8/gone">',
+      },
+    };
+    const page = { url: "https://8.8.8.8/contact", state: "OK" };
+    const link = {
+      url: "https://8.8.8.8/gone",
+      parent: "https://8.8.8.8/contact",
+    };
+    const verify = () =>
+      runtimeViolationVerification(
+        linkFinding,
+        pageWith([], { url: linkFinding.location.url, loadedCleanly: true }),
+      );
+
+    it("re-crawls the page: still broken, fixed, or not observed", async () => {
+      linkCheck.mockResolvedValueOnce({
+        links: [page, { ...link, state: "BROKEN", status: 404 }],
+      });
+      await expect(verify()).resolves.toEqual({
+        present: true,
+        conclusive: true,
+      });
+      linkCheck.mockResolvedValueOnce({
+        links: [page, { ...link, state: "OK" }],
+      });
+      await expect(verify()).resolves.toEqual({
+        present: false,
+        conclusive: true,
+      });
+      linkCheck.mockResolvedValueOnce({
+        links: [{ ...page, state: "BROKEN", status: 503 }],
+      });
+      await expect(verify()).resolves.toEqual({
+        present: true,
+        conclusive: false,
+      });
+    });
   });
 });

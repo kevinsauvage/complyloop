@@ -13,11 +13,8 @@ import type { ActionState } from "@/core/actions/action-state";
 import { parseForm, requiredField } from "@/core/actions/validate";
 
 import { runAction } from "../action-state";
-import { withProjectLock } from "../workspace/db";
-import {
-  requireAlertAccess,
-  requireProjectAccess,
-} from "../workspace/workspace";
+import { requireAlertAccess } from "../workspace/workspace";
+import { withProjectTx } from "../workspace/workspace-write";
 import { refresh } from "./shared";
 
 const markAlertReadInput = z.object({
@@ -33,9 +30,11 @@ export async function markAlertReadAction(
 
     const { project } = await requireAlertAccess(alertId, "project.remediate");
 
-    const marked = await withProjectLock(project.id, async (tx) => {
-      return markAlertReadById(tx, alertId);
-    });
+    const marked = await withProjectTx(
+      project.id,
+      "project.remediate",
+      ({ tx }) => markAlertReadById(tx, alertId),
+    );
     if (!marked) throw new PublicError("Unknown alert.");
     refresh("/projects/[projectId]/dashboard");
     return "Alert marked as read.";
@@ -52,15 +51,16 @@ export async function markAllAlertsReadAction(
 ): Promise<ActionState> {
   return runAction(async () => {
     const { projectId } = parseForm(markAllAlertsReadInput, formData);
-    const project = await requireProjectAccess(projectId, "project.remediate");
-
     // Read inside the lock so the unread set cannot change between the check and the mark.
-    const count = await withProjectLock(project.id, async (tx) => {
-      return markAllProjectAlertsRead(
-        tx,
-        await listAlertsForProject(tx, project.id),
-      );
-    });
+    const count = await withProjectTx(
+      projectId,
+      "project.remediate",
+      async ({ tx, project }) =>
+        markAllProjectAlertsRead(
+          tx,
+          await listAlertsForProject(tx, project.id),
+        ),
+    );
     refresh("/projects/[projectId]/dashboard");
     return count === 0
       ? "No unread alerts."

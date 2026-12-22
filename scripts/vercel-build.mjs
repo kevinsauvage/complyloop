@@ -8,5 +8,6 @@ import { execSync } from "node:child_process";
 const vercelEnv = process.env.VERCEL_ENV;
 const shouldMigrate = !vercelEnv || vercelEnv === "production";
 
-if (shouldMigrate) execSync("npm run db:migrate", { stdio: "inherit" });
+// A failed build must leave the schema alone: the old code stays live.
 execSync("npm run build", { stdio: "inherit" });
+if (shouldMigrate) execSync("npm run db:migrate", { stdio: "inherit" });

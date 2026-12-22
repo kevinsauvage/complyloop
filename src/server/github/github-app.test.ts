@@ -1,13 +1,20 @@
+import { Octokit } from "@octokit/rest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertProductionGitHubApp,
   githubAppInstallUrl,
   isGitHubAppConfigured,
+  listReposViaInstallations,
   resolveUserInstallationForRepo,
 } from "./github-app";
 
 const paginate = vi.fn();
+const getRepoInstallation = vi.fn();
+
+vi.mock("@octokit/auth-app", () => ({
+  createAppAuth: () => async () => ({ token: "app-jwt" }),
+}));
 
 vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn(function MockOctokit(this: {
@@ -16,6 +23,7 @@ vi.mock("@octokit/rest", () => ({
       apps: {
         listInstallationsForAuthenticatedUser: ReturnType<typeof vi.fn>;
         listInstallationReposForAuthenticatedUser: ReturnType<typeof vi.fn>;
+        getRepoInstallation: typeof getRepoInstallation;
       };
     };
   }) {
@@ -24,6 +32,7 @@ vi.mock("@octokit/rest", () => ({
       apps: {
         listInstallationsForAuthenticatedUser: vi.fn(),
         listInstallationReposForAuthenticatedUser: vi.fn(),
+        getRepoInstallation,
       },
     };
   }),
@@ -32,7 +41,15 @@ vi.mock("@octokit/rest", () => ({
 afterEach(() => {
   vi.unstubAllEnvs();
   paginate.mockReset();
+  getRepoInstallation.mockReset();
 });
+
+function stubAppCredentials() {
+  vi.stubEnv("GITHUB_APP_ID", "12345");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "key");
+}
+
+const notFound = Object.assign(new Error("Not Found"), { status: 404 });
 
 describe("GitHub App configuration", () => {
   it("detects when App credentials are present", () => {
@@ -114,6 +131,7 @@ describe("GitHub App configuration", () => {
 
 describe("resolveUserInstallationForRepo", () => {
   it("rejects a claimed installation that is not on the user account", async () => {
+    stubAppCredentials();
     paginate.mockResolvedValueOnce([{ id: 11 }, { id: 22 }]);
 
     await expect(
@@ -123,15 +141,13 @@ describe("resolveUserInstallationForRepo", () => {
         claimedInstallationId: 999,
       }),
     ).rejects.toThrow(/not available on your account/);
+    expect(getRepoInstallation).not.toHaveBeenCalled();
   });
 
-  it("accepts a claimed installation that exposes the repo", async () => {
-    paginate
-      .mockResolvedValueOnce([{ id: 11 }, { id: 22 }])
-      .mockResolvedValueOnce([
-        { full_name: "Acme/Shop" },
-        { full_name: "acme/other" },
-      ]);
+  it("accepts a claimed installation that is the repo's installation", async () => {
+    stubAppCredentials();
+    paginate.mockResolvedValueOnce([{ id: 11 }, { id: 22 }]);
+    getRepoInstallation.mockResolvedValueOnce({ data: { id: 22 } });
 
     await expect(
       resolveUserInstallationForRepo({
@@ -140,12 +156,19 @@ describe("resolveUserInstallationForRepo", () => {
         claimedInstallationId: 22,
       }),
     ).resolves.toBe(22);
+    expect(getRepoInstallation).toHaveBeenCalledWith({
+      owner: "acme",
+      repo: "shop",
+    });
+    expect(vi.mocked(Octokit)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ auth: "app-jwt" }),
+    );
   });
 
-  it("rejects a claimed installation that does not include the repo", async () => {
-    paginate
-      .mockResolvedValueOnce([{ id: 11 }])
-      .mockResolvedValueOnce([{ full_name: "acme/other" }]);
+  it("rejects a claimed installation that is not the repo's installation", async () => {
+    stubAppCredentials();
+    paginate.mockResolvedValueOnce([{ id: 11 }, { id: 22 }]);
+    getRepoInstallation.mockResolvedValueOnce({ data: { id: 22 } });
 
     await expect(
       resolveUserInstallationForRepo({
@@ -156,11 +179,10 @@ describe("resolveUserInstallationForRepo", () => {
     ).rejects.toThrow(/not accessible via the selected/);
   });
 
-  it("resolves the installation by scanning when no claim is provided", async () => {
-    paginate
-      .mockResolvedValueOnce([{ id: 11 }, { id: 22 }])
-      .mockResolvedValueOnce([{ full_name: "acme/other" }])
-      .mockResolvedValueOnce([{ full_name: "acme/shop" }]);
+  it("resolves the repo's installation when it is one of the user's", async () => {
+    stubAppCredentials();
+    paginate.mockResolvedValueOnce([{ id: 11 }, { id: 22 }]);
+    getRepoInstallation.mockResolvedValueOnce({ data: { id: 22 } });
 
     await expect(
       resolveUserInstallationForRepo({
@@ -170,10 +192,23 @@ describe("resolveUserInstallationForRepo", () => {
     ).resolves.toBe(22);
   });
 
-  it("fails when the repo is not on any user installation", async () => {
-    paginate
-      .mockResolvedValueOnce([{ id: 11 }])
-      .mockResolvedValueOnce([{ full_name: "acme/other" }]);
+  it("refuses a repo installed under someone else's installation", async () => {
+    stubAppCredentials();
+    paginate.mockResolvedValueOnce([{ id: 11 }]);
+    getRepoInstallation.mockResolvedValueOnce({ data: { id: 99 } });
+
+    await expect(
+      resolveUserInstallationForRepo({
+        userAccessToken: "user-token",
+        fullName: "acme/shop",
+      }),
+    ).rejects.toThrow(/not available via your GitHub App installations/);
+  });
+
+  it("fails when the App is not installed on the repo", async () => {
+    stubAppCredentials();
+    paginate.mockResolvedValueOnce([{ id: 11 }]);
+    getRepoInstallation.mockRejectedValueOnce(notFound);
 
     await expect(
       resolveUserInstallationForRepo({
@@ -192,5 +227,97 @@ describe("resolveUserInstallationForRepo", () => {
         fullName: "acme/shop",
       }),
     ).rejects.toThrow(/No GitHub App installations found/);
+  });
+});
+
+describe("listReposViaInstallations", () => {
+  const repo = (name: string) => ({
+    id: name.length,
+    full_name: `acme/${name}`,
+    name,
+    private: false,
+    default_branch: "main",
+    description: null,
+    permissions: { push: true },
+  });
+
+  it("lists once and filters each query in memory", async () => {
+    paginate
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce([repo("shop"), repo("shopfront"), repo("blog")]);
+    const token = `token-${Date.now()}-a`;
+
+    const first = await listReposViaInstallations({
+      userAccessToken: token,
+      q: "sh",
+    });
+    const second = await listReposViaInstallations({
+      userAccessToken: token,
+      q: "shopf",
+    });
+
+    expect(first.map((r) => r.fullName)).toEqual([
+      "acme/shop",
+      "acme/shopfront",
+    ]);
+    expect(second.map((r) => r.fullName)).toEqual(["acme/shopfront"]);
+    expect(paginate).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one listing between concurrent queries", async () => {
+    let release: (rows: unknown[]) => void = () => {};
+    paginate
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const token = `token-${Date.now()}-c`;
+
+    const first = listReposViaInstallations({ userAccessToken: token, q: "s" });
+    const second = listReposViaInstallations({
+      userAccessToken: token,
+      q: "sh",
+    });
+    await vi.waitFor(() => expect(paginate).toHaveBeenCalledTimes(2));
+    release([repo("shop")]);
+
+    expect((await first).map((r) => r.fullName)).toEqual(["acme/shop"]);
+    expect((await second).map((r) => r.fullName)).toEqual(["acme/shop"]);
+    expect(paginate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cache a failed listing", async () => {
+    paginate
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce([repo("shop")]);
+    const token = `token-${Date.now()}-d`;
+
+    await expect(
+      listReposViaInstallations({ userAccessToken: token }),
+    ).rejects.toThrow(/GitHub App installation API error/);
+    const repos = await listReposViaInstallations({ userAccessToken: token });
+    expect(repos.map((r) => r.fullName)).toEqual(["acme/shop"]);
+  });
+
+  it("starts page 2 of a search where page 1 ended", async () => {
+    paginate
+      .mockResolvedValueOnce([{ id: 1 }])
+      .mockResolvedValueOnce(["x1", "b1", "x2", "x3"].map(repo));
+    const token = `token-${Date.now()}-b`;
+
+    const page1 = await listReposViaInstallations({
+      userAccessToken: token,
+      q: "x",
+      perPage: 2,
+      page: 1,
+    });
+    const page2 = await listReposViaInstallations({
+      userAccessToken: token,
+      q: "x",
+      perPage: 2,
+      page: 2,
+    });
+
+    expect(page1.map((r) => r.fullName)).toEqual(["acme/x1", "acme/x2"]);
+    expect(page2.map((r) => r.fullName)).toEqual(["acme/x3"]);
   });
 });

@@ -27,7 +27,7 @@ const refreshRequirementsForControls = vi.hoisted(() =>
     return { requirements: [], evidence: [] };
   }),
 );
-const withProjectLock = vi.hoisted(() => vi.fn());
+const withProjectLockForWorker = vi.hoisted(() => vi.fn());
 const runtimeViolationVerification = vi.hoisted(() => vi.fn());
 const scanRuntime = vi.hoisted(() => vi.fn());
 
@@ -71,8 +71,8 @@ vi.mock("@complyloop/analysis-core/runtime/scan", () => ({
 }));
 
 vi.mock("../workspace/db", () => ({
-  withProjectLock: (projectId: string, fn: (tx: unknown) => unknown) =>
-    withProjectLock(projectId, fn),
+  withProjectLockForWorker: (projectId: string, fn: (tx: unknown) => unknown) =>
+    withProjectLockForWorker(projectId, fn),
 }));
 
 vi.mock("../observability", () => ({
@@ -130,7 +130,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getDrizzle.mockResolvedValue({});
   // The lock helper runs its callback with an opaque tx handle.
-  withProjectLock.mockImplementation(
+  withProjectLockForWorker.mockImplementation(
     async (_projectId: string, fn: (tx: unknown) => unknown) => fn({}),
   );
   getProjectById.mockResolvedValue(project);
@@ -316,6 +316,22 @@ describe("runRemediationVerifyJob", () => {
 
     expect(written().remediations[0]?.status).toBe("verified");
     expect(written().findings[0]?.status).toBe("resolved");
+  });
+
+  it("verifies nothing when one of the finding's pages failed to load", async () => {
+    getFindingById.mockResolvedValue(siteFinding());
+    getRemediationByFindingId.mockResolvedValue(implementedRemediation());
+    scanRuntime.mockResolvedValue({
+      findings: [],
+      pagesScanned: 2,
+      siteLevelChecksRan: true,
+      pageFailures: [{ url: "https://preview.example/b", error: "HTTP 500" }],
+    });
+
+    await runRemediationVerifyJob("f1");
+
+    expect(upsertFindings).not.toHaveBeenCalled();
+    expect(upsertRemediations).not.toHaveBeenCalled();
   });
 
   it("keeps an already-resolved finding resolved on a clean site re-audit", async () => {

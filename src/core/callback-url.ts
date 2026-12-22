@@ -1,17 +1,17 @@
-/**
- * Post-login redirect guard, shared by the sign-in action and `proxy.ts` so the
- * two validators cannot drift. Internal path only: rejects `//` (protocol-relative)
- * and `/\` (browsers normalize backslash-as-slash, so `/\evil.com` becomes an
- * attacker-host bounce). Dependency-free so the edge proxy can import it.
- */
+const FALLBACK = "/projects";
+const ANY_ORIGIN = "http://callback.invalid";
+
+/** Checks the parsed result, not the raw string: URL parsers drop tabs and dots that hide `//evil.com`. */
 export function safeCallbackUrl(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    !value.startsWith("/") ||
-    value.startsWith("//") ||
-    value.startsWith("/\\")
-  ) {
-    return "/projects";
+  if (typeof value !== "string" || !value.startsWith("/")) return FALLBACK;
+  let url: URL;
+  try {
+    url = new URL(value, ANY_ORIGIN);
+  } catch {
+    return FALLBACK;
   }
-  return value;
+  if (url.origin !== ANY_ORIGIN || url.pathname.startsWith("//")) {
+    return FALLBACK;
+  }
+  return `${url.pathname}${url.search}`;
 }

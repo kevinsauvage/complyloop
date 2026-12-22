@@ -5,7 +5,12 @@ import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import { applyEditToText } from "@/ai/patch-apply";
 import type { FileEdit } from "@/ai/patch-types";
 
-import { createOctokit, octokitErrorMessage, parseOwnerRepo } from "./github";
+import {
+  createOctokit,
+  octokitErrorMessage,
+  octokitErrorStatus,
+  parseOwnerRepo,
+} from "./github";
 
 /** An installation has no ambient git identity. */
 const FIX_COMMIT_AUTHOR = {
@@ -30,18 +35,6 @@ export interface FixBranchCommitResult {
   commitSha: string;
 }
 
-function errorStatus(error: unknown): number | undefined {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "status" in error &&
-    typeof (error as { status?: unknown }).status === "number"
-  ) {
-    return (error as { status: number }).status;
-  }
-  return undefined;
-}
-
 /** GitHub omits `content` above ~1 MB; patch targets are bounded, so a missing payload is out of contract. */
 async function readFileText(
   octokit: ReturnType<typeof createOctokit>,
@@ -60,7 +53,7 @@ async function readFileText(
       ref,
     }));
   } catch (error) {
-    if (errorStatus(error) === 404) {
+    if (octokitErrorStatus(error) === 404) {
       throw new PublicError(
         `File not found in ${fullName} at \`${ref}\`: ${filePath}`,
         "connect",
@@ -100,7 +93,7 @@ async function resolveBaseCommit(
       });
       return data.object.sha;
     } catch (error) {
-      if (errorStatus(error) === 404) return null;
+      if (octokitErrorStatus(error) === 404) return null;
       throw error;
     }
   };
@@ -294,7 +287,7 @@ export async function commitFixBranch(
       sha: commit.sha,
     });
   } catch (error) {
-    if (errorStatus(error) !== 422) throw error;
+    if (octokitErrorStatus(error) !== 422) throw error;
     await octokit.rest.git.updateRef({
       owner,
       repo,

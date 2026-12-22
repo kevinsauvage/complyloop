@@ -16,8 +16,10 @@ const store = vi.hoisted(() => ({
 
 vi.mock("@complyloop/db/postgres", () => ({ getDrizzle: async () => ({}) }));
 vi.mock("../workspace/db", () => ({
-  withProjectLock: (_id: string, fn: (tx: unknown) => Promise<unknown>) =>
-    fn({}),
+  withProjectLockForWorker: (
+    _id: string,
+    fn: (tx: unknown) => Promise<unknown>,
+  ) => fn({}),
 }));
 vi.mock("@complyloop/db/repo/projects", () => ({
   getProjectById: async (_tx: unknown, id: string) =>

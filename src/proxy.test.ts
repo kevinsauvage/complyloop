@@ -162,6 +162,33 @@ describe("proxy basic auth gate", () => {
   });
 });
 
+describe("proxy login redirect", () => {
+  it("keeps the query of the callback URL", async () => {
+    baseEnv();
+    vi.stubEnv("BASIC_AUTH_USERNAME", "");
+    getToken.mockResolvedValue({ sub: "123" });
+    const callback = "/projects/p1/findings?status=open";
+    const response = await proxy(
+      request(`/login?callbackUrl=${encodeURIComponent(callback)}`),
+    );
+    expect(response?.headers.get("location")).toBe(
+      `https://app.example${callback}`,
+    );
+  });
+
+  it("stays on the app for a disguised external callback", async () => {
+    baseEnv();
+    vi.stubEnv("BASIC_AUTH_USERNAME", "");
+    getToken.mockResolvedValue({ sub: "123" });
+    const response = await proxy(
+      request(`/login?callbackUrl=${encodeURIComponent("/.//evil.com")}`),
+    );
+    expect(response?.headers.get("location")).toBe(
+      "https://app.example/projects",
+    );
+  });
+});
+
 describe("proxy content security policy", () => {
   it("attaches a nonce-based CSP to authorized page responses", async () => {
     baseEnv();

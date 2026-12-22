@@ -31,7 +31,7 @@ import {
   resolveChanges,
   summarizeChanges,
 } from "./monitor";
-import { buildRuntimeCoverage } from "./runtime-coverage";
+import { buildRuntimeCoverage, pathnameOfUrl } from "./runtime-coverage";
 
 interface RuntimeScanEngineInput {
   pagesScanned: number;
@@ -81,15 +81,6 @@ function originOf(url: string | undefined): string | undefined {
   }
 }
 
-function pathnameOfUrl(url: string): string | null {
-  try {
-    const pathname = new URL(url).pathname.replace(/\/+$/, "");
-    return pathname === "" ? "/" : pathname;
-  } catch {
-    return null;
-  }
-}
-
 /** Nothing persisted: the worker reconciles inside the apply transaction on reloaded rows. */
 export interface AssessmentScanResult {
   assessmentId: string;
@@ -115,6 +106,7 @@ export interface AssessmentScanResult {
     pagesScanned: number;
     scannedRoutes: readonly string[];
     failedRoutes: readonly string[];
+    linkCrawl?: RuntimeScanResult["linkCrawl"];
     siteLevelChecksRan?: boolean;
     htmlValidateRan?: boolean;
     /** Check ids whose runtime probe crashed or timed out on an audited page. */
@@ -130,8 +122,10 @@ export function createStageTimer(
   stageMs: Record<string, number>,
   onStage: RunAssessmentOptions["onStage"],
   projectId: string,
+  signal?: AbortSignal,
 ): <T>(label: AssessmentJobStage, fn: () => Promise<T> | T) => Promise<T> {
   return async (label, fn) => {
+    signal?.throwIfAborted();
     const start = Date.now();
     console.info(`[progress] assessment stage ${label} started`);
     try {
@@ -163,7 +157,12 @@ export async function scanAssessment(
   const startedAt = new Date().toISOString();
 
   const stageMs: Record<string, number> = {};
-  const timed = createStageTimer(stageMs, options.onStage, projectId);
+  const timed = createStageTimer(
+    stageMs,
+    options.onStage,
+    projectId,
+    options.signal,
+  );
 
   const previous = latestAssessmentFor(input.assessments, projectId);
   const scoped = assertAssessableCatalog(project, options.controls);
@@ -278,6 +277,7 @@ export async function scanAssessment(
           scanner: options.runtimeScanner,
           lookup: options.runtimeLookup,
           onProgress: options.onRuntimeProgress,
+          signal: options.signal,
         })
       : Promise.resolve<RuntimeScanResult>({
           findings: [],
@@ -366,6 +366,7 @@ export async function scanAssessment(
       failedRoutes: runtimePageFailures
         .map((failure) => pathnameOfUrl(failure.url))
         .filter((route): route is string => route !== null),
+      linkCrawl: runtimeResult.linkCrawl,
       siteLevelChecksRan: runtimeResult.siteLevelChecksRan,
       htmlValidateRan: runtimeResult.htmlValidateRan,
       failedCheckIds: checkIdsForFailedProbes(

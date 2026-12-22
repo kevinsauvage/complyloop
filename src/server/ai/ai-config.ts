@@ -20,7 +20,7 @@ import {
   openSecret,
   SecretBoxError,
 } from "./secret-box";
-import type { AiStatus } from "./types";
+import { type AiStatus, aiUnavailableCopy } from "./types";
 
 const AI_REVIEW_UNAVAILABLE_MESSAGE =
   "AI reviews need your organization's own AI key. An organization admin can add it under Organization → AI.";
@@ -47,6 +47,12 @@ function orgAiConfig(row: OrgAiSettingsRow): AiConfig {
   } catch (error) {
     reportError(error, { code: "ai_key_unreadable", orgId: row.orgId });
     if (error instanceof SecretBoxError) {
+      if (error.reason !== "authentication_failed") {
+        throw new PublicError(
+          aiUnavailableCopy("encryption_unavailable"),
+          "ai_encryption_unavailable",
+        );
+      }
       throw new PublicError(AI_KEY_UNREADABLE_MESSAGE, "ai_key_unreadable");
     }
     throw error;

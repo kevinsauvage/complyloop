@@ -113,7 +113,6 @@ import {
   assertAssessRateLimit,
   assertConnectRateLimit,
   assertExportRateLimit,
-  assertJobPollRateLimit,
   assertOrgCreateRateLimit,
   assertOrgInviteRateLimit,
   assertPrRateLimit,
@@ -227,7 +226,6 @@ describe("wrappers", () => {
     await assertExportRateLimit("user-1");
     await assertPrRateLimit("user-1");
     await assertReposRateLimit("user-1");
-    await assertJobPollRateLimit("user-1");
     for (const key of [
       "remediation:user-1",
       "requirements:user-1",
@@ -237,7 +235,6 @@ describe("wrappers", () => {
       "export:user-1",
       "pr:user-1",
       "repos:user-1",
-      "job-poll:user-1",
     ]) {
       expect(buckets.has(key)).toBe(true);
     }

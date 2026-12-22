@@ -1,6 +1,6 @@
 import "@/test-fixtures/register-action-workspace-mock";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OrgMembership } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
@@ -17,7 +17,7 @@ import { testWorkspace } from "@/test-fixtures/workspace";
 import type { ConnectWriteContext } from "../workspace/workspace-write";
 import { connectGitHubRepoAction, disconnectGitHubRepoAction } from "./connect";
 
-const { withConnectWrite } = actionWorkspaceMocks;
+const { getWorkspace, withConnectWrite } = actionWorkspaceMocks;
 const connectGitHubRepo = vi.hoisted(() => vi.fn());
 const disconnectGitHubRepo = vi.hoisted(() => vi.fn());
 const findConnectedGitHubProject = vi.hoisted(() => vi.fn());
@@ -111,6 +111,7 @@ function workspaceFor(membership: OrgMembership) {
 }
 
 function stubConnectWrite(membership: OrgMembership) {
+  getWorkspace.mockResolvedValue(workspaceFor(membership));
   withConnectWrite.mockImplementation(
     async (
       fn: (
@@ -127,6 +128,10 @@ function stubConnectWrite(membership: OrgMembership) {
     },
   );
 }
+
+beforeEach(() => {
+  getWorkspace.mockResolvedValue(workspaceFor(ownerMembership));
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -183,6 +188,8 @@ describe("connectGitHubRepoAction", () => {
 
     const result = await connectGitHubRepoAction(initialActionState, form);
     expect(result.ok ? null : result.message).toMatch(/admin or owner/);
+    expect(resolveUserInstallationForRepo).not.toHaveBeenCalled();
+    expect(fetchGitHubRepo).not.toHaveBeenCalled();
   });
 
   it("refuses a repository the user can only read", async () => {
@@ -204,8 +211,61 @@ describe("connectGitHubRepoAction", () => {
 
     const result = await connectGitHubRepoAction(initialActionState, form);
     expect(result.ok ? null : result.message).toMatch(/write access/);
+    expect(resolveUserInstallationForRepo).not.toHaveBeenCalled();
+    expect(createInstallationAccessToken).not.toHaveBeenCalled();
     expect(connectGitHubRepo).not.toHaveBeenCalled();
   });
+
+  it("never asks the App about a repository the user cannot see", async () => {
+    actionAuthMocks.auth.mockResolvedValue({ user: { id: "user-1" } });
+    actionAuthMocks.getGitHubAccessToken.mockResolvedValue("gho_token");
+    fetchGitHubRepo.mockRejectedValueOnce(
+      new PublicError("Could not load repository acme/secret (404)", "connect"),
+    );
+    const form = new FormData();
+    form.set("fullName", "acme/secret");
+
+    const result = await connectGitHubRepoAction(initialActionState, form);
+    expect(result.ok ? null : result.message).toMatch(/Could not load/);
+    expect(resolveUserInstallationForRepo).not.toHaveBeenCalled();
+  });
+
+  it("checks the connect permission again under the lock", async () => {
+    actionAuthMocks.auth.mockResolvedValue({ user: { id: "user-1" } });
+    actionAuthMocks.getGitHubAccessToken.mockResolvedValue("gho_token");
+    resolveUserInstallationForRepo.mockResolvedValue(42);
+    createInstallationAccessToken.mockResolvedValue("ghs_install");
+    fetchGitHubRepo.mockResolvedValue({
+      id: 1,
+      fullName: "acme/shop",
+      defaultBranch: "main",
+      private: false,
+      canPush: true,
+    });
+    // Demoted between the early check and the write.
+    stubConnectWrite(viewerMembership);
+    getWorkspace.mockResolvedValue(workspaceFor(ownerMembership));
+    const form = new FormData();
+    form.set("fullName", "acme/shop");
+
+    const result = await connectGitHubRepoAction(initialActionState, form);
+    expect(result.ok ? null : result.message).toMatch(/admin or owner/);
+    expect(withConnectWrite).toHaveBeenCalled();
+    expect(connectGitHubRepo).not.toHaveBeenCalled();
+  });
+
+  it.each(["acme/shop/extra", "acme/..", "acme/sh op", "acme"])(
+    "refuses the malformed repository name %s",
+    async (fullName) => {
+      const form = new FormData();
+      form.set("fullName", fullName);
+      const result = await connectGitHubRepoAction(initialActionState, form);
+      expect(result.ok ? null : result.message).toMatch(
+        /Invalid GitHub repository name/,
+      );
+      expect(fetchGitHubRepo).not.toHaveBeenCalled();
+    },
+  );
 
   it("surfaces already-connected errors", async () => {
     actionAuthMocks.auth.mockResolvedValue({ user: { id: "user-1" } });

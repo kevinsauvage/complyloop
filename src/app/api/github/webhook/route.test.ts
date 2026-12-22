@@ -182,6 +182,24 @@ describe("POST /api/github/webhook", () => {
     expect(handleGitHubWebhookEvent).toHaveBeenCalledTimes(2);
   });
 
+  it("drains what was queued but still fails when one project got no job", async () => {
+    handleGitHubWebhookEvent.mockResolvedValue({
+      handled: true,
+      message: "Queued",
+      jobIds: ["job-1"],
+      errors: [{ projectId: "p2", error: new Error("db down") }],
+    });
+    const response = await POST(
+      webhookRequest("{}", {
+        "x-github-delivery": "del-partial",
+        "x-github-event": "push",
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("db down");
+    expect(afterFn).toHaveBeenCalledOnce();
+  });
+
   it("rejects oversized bodies without a content-length header", async () => {
     // Stream bodies carry no content-length (chunked transfer), which used to
     // bypass the size limit entirely.

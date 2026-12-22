@@ -8,6 +8,7 @@ import {
   createOctokit,
   mapGitHubRepo,
   octokitErrorMessage,
+  octokitErrorStatus,
   parseOwnerRepo,
 } from "./github";
 import {
@@ -86,11 +87,7 @@ export async function assertBranchExists(
       branch,
     });
   } catch (error) {
-    const status =
-      typeof error === "object" && error !== null && "status" in error
-        ? (error as { status?: number }).status
-        : undefined;
-    if (status === 404) {
+    if (octokitErrorStatus(error) === 404) {
       throw new PublicError(
         `Branch "${branch}" does not exist in ${fullName}.`,
         "ref_not_found",

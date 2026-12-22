@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { hkdfSync } from "node:crypto";
 
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import {
@@ -13,6 +13,8 @@ import {
   findGithubTokenRowByUserId,
   upsertGithubTokenRow,
 } from "@complyloop/db/repo/github-tokens";
+
+import { resolveAuthSecret } from "@/auth-secret";
 
 import { openAead, sealAead } from "../aead";
 import { reportError } from "../observability";
@@ -27,26 +29,41 @@ interface EncryptedTokenEntry {
   expiresAt?: string;
 }
 
+/** Separate from the session-signing use of the same secret. Rotating it means signing in again. */
 function deriveKey(): Buffer {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) {
+  if (!process.env.AUTH_SECRET) {
     throw new Error(
       "AUTH_SECRET is required to encrypt/decrypt stored GitHub tokens.",
     );
   }
-  return createHash("sha256").update(secret).digest();
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      resolveAuthSecret(),
+      "",
+      "complyloop:github-tokens:v1",
+      32,
+    ),
+  );
 }
 
-export function encryptToken(accessToken: string): EncryptedTokenEntry {
+/** The user id is AAD: a ciphertext copied into another user's row fails to open. */
+export function encryptToken(
+  accessToken: string,
+  userId: string,
+): EncryptedTokenEntry {
   return {
     v: 1,
-    ...sealAead(accessToken, deriveKey()),
+    ...sealAead(accessToken, deriveKey(), userId),
     updatedAt: new Date().toISOString(),
   };
 }
 
-export function decryptToken(entry: EncryptedTokenEntry): string {
-  return openAead(entry, deriveKey());
+export function decryptToken(
+  entry: EncryptedTokenEntry,
+  userId: string,
+): string {
+  return openAead(entry, deriveKey(), userId);
 }
 
 export async function storeUserGitHubToken(
@@ -57,12 +74,12 @@ export async function storeUserGitHubToken(
   db?: DrizzleDb,
 ): Promise<void> {
   if (!userId || !accessToken) return;
-  const entry = encryptToken(accessToken);
+  const entry = encryptToken(accessToken, userId);
   const drizzle = db ?? (await getDrizzle());
 
   let refreshEntry: EncryptedTokenEntry | null = null;
   if (refreshToken) {
-    refreshEntry = encryptToken(refreshToken);
+    refreshEntry = encryptToken(refreshToken, userId);
   }
 
   await upsertGithubTokenRow(drizzle, {
@@ -95,22 +112,28 @@ export async function getStoredGitHubTokenWithExpiry(
   );
   if (!row) return null;
   try {
-    const accessToken = decryptToken({
-      v: 1,
-      iv: row.iv,
-      tag: row.tag,
-      ciphertext: row.ciphertext,
-      updatedAt: row.updatedAt,
-    });
+    const accessToken = decryptToken(
+      {
+        v: 1,
+        iv: row.iv,
+        tag: row.tag,
+        ciphertext: row.ciphertext,
+        updatedAt: row.updatedAt,
+      },
+      userId,
+    );
     const refreshToken =
       row.refreshToken && row.refreshIv && row.refreshTag
-        ? decryptToken({
-            v: 1,
-            iv: row.refreshIv,
-            tag: row.refreshTag,
-            ciphertext: row.refreshToken,
-            updatedAt: row.updatedAt,
-          })
+        ? decryptToken(
+            {
+              v: 1,
+              iv: row.refreshIv,
+              tag: row.refreshTag,
+              ciphertext: row.refreshToken,
+              updatedAt: row.updatedAt,
+            },
+            userId,
+          )
         : undefined;
     return {
       accessToken,

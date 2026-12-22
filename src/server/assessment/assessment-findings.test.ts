@@ -18,6 +18,7 @@ import type { ProjectRows } from "../workspace/project-rows";
 import {
   buildSuggestion,
   createFinding,
+  isRouteOutOfScope,
   locateFindingInProject,
   mergeFix,
   reconcileControlFindings,
@@ -597,8 +598,157 @@ describe("shouldResolveOpenFinding", () => {
         finding: domFinding,
         scopedFileSet: null,
         runtimeRan: true,
+        runtimeScannedRoutes: new Set(["/"]),
       }),
     ).toBe(true);
+  });
+
+  it("keeps a finding open when its page was not audited this run", () => {
+    expect(
+      shouldResolveOpenFinding({
+        finding: domFinding,
+        scopedFileSet: null,
+        runtimeRan: true,
+        runtimeScannedRoutes: new Set(["/contact"]),
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps a site-level finding open when site-level checks did not run", () => {
+    const finding = testFinding({
+      location: {
+        kind: "site",
+        pages: ["https://preview.example/", "https://preview.example/a"],
+        detail: "nav differs",
+      },
+    });
+    const audit = {
+      finding,
+      scopedFileSet: null,
+      runtimeRan: true,
+      runtimeScannedRoutes: new Set(["/", "/a"]),
+    };
+    expect(
+      shouldResolveOpenFinding({ ...audit, siteLevelChecksRan: false }),
+    ).toBe(false);
+    expect(
+      shouldResolveOpenFinding({ ...audit, siteLevelChecksRan: true }),
+    ).toBe(true);
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        siteLevelChecksRan: true,
+        runtimeScannedRoutes: new Set(["/", "/b"]),
+      }),
+    ).toBe(false);
+  });
+
+  it("resolves a broken link on a crawled page only when the crawl covered it", () => {
+    const finding = testFinding({
+      checkId: "broken-link",
+      location: {
+        kind: "dom",
+        url: "https://preview.example/crawled",
+        selector: 'a[href="https://preview.example/gone"]',
+        snippet: "<a>",
+      },
+    });
+    const audit = { finding, scopedFileSet: null, runtimeRan: true };
+    const crawl = {
+      truncated: true,
+      visited: new Set(["/", "/crawled"]),
+      reached: new Set(["/", "/crawled"]),
+      skippedByQuota: new Set<string>(),
+    };
+    expect(shouldResolveOpenFinding({ ...audit, linkCrawl: crawl })).toBe(true);
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        linkCrawl: { ...crawl, skippedByQuota: new Set(["/gone"]) },
+      }),
+    ).toBe(false);
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        linkCrawl: { ...crawl, reached: new Set(["/"]) },
+      }),
+    ).toBe(false);
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        linkCrawl: { ...crawl, truncated: false, reached: new Set(["/"]) },
+      }),
+    ).toBe(false);
+  });
+
+  it("closes a link finding as out of scope only when a complete crawl no longer meets its page", () => {
+    const finding = testFinding({
+      checkId: "broken-link",
+      location: {
+        kind: "dom",
+        url: "https://preview.example/beta",
+        selector: 'a[href="https://preview.example/old"]',
+        snippet: "<a>",
+      },
+    });
+    const crawl = {
+      truncated: false,
+      visited: new Set(["/"]),
+      reached: new Set(["/"]),
+      skippedByQuota: new Set<string>(),
+    };
+    const routes = new Set(["/"]);
+    expect(isRouteOutOfScope(finding, routes, crawl)).toBe(true);
+    expect(isRouteOutOfScope(finding, routes)).toBe(false);
+    expect(
+      isRouteOutOfScope(finding, routes, { ...crawl, truncated: true }),
+    ).toBe(false);
+    // The page answered an error: it exists, nobody read its links.
+    expect(
+      isRouteOutOfScope(finding, routes, {
+        ...crawl,
+        visited: new Set(["/", "/beta"]),
+      }),
+    ).toBe(false);
+    expect(isRouteOutOfScope(finding, new Set(["/", "/beta"]), crawl)).toBe(
+      false,
+    );
+  });
+
+  it("needs the rendered page to resolve a missing fragment target", () => {
+    const finding = testFinding({
+      checkId: "broken-link",
+      location: {
+        kind: "dom",
+        url: "https://preview.example/",
+        selector: 'a[href="#gone"]',
+        snippet: "<a>",
+      },
+    });
+    const audit = {
+      finding,
+      scopedFileSet: null,
+      runtimeRan: true,
+      linkCrawl: {
+        truncated: false,
+        visited: new Set(["/"]),
+        reached: new Set(["/"]),
+        skippedByQuota: new Set<string>(),
+      },
+    };
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        runtimeScannedRoutes: new Set(["/"]),
+      }),
+    ).toBe(true);
+    expect(
+      shouldResolveOpenFinding({
+        ...audit,
+        runtimeScannedRoutes: new Set(["/"]),
+        runtimeFailedRoutes: new Set(["/"]),
+      }),
+    ).toBe(false);
   });
 
   it("lets an untied audit close findings it reported for the same origin only", () => {
@@ -607,6 +757,7 @@ describe("shouldResolveOpenFinding", () => {
         finding: domFinding,
         scopedFileSet: null,
         runtimeRan: false,
+        runtimeScannedRoutes: new Set(["/"]),
         untiedRuntimeOrigin: "https://preview.example",
       }),
     ).toBe(true);
@@ -689,6 +840,7 @@ describe("shouldResolveOpenFinding", () => {
         finding: domFinding,
         scopedFileSet: new Set(["Other.tsx"]),
         runtimeRan: true,
+        runtimeScannedRoutes: new Set(["/"]),
       }),
     ).toBe(true);
   });

@@ -91,17 +91,8 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  let result: Awaited<ReturnType<typeof handleGitHubWebhookEvent>>;
-  try {
-    result = await handleGitHubWebhookEvent(eventName, payload, deliveryId);
-  } catch (error) {
-    // GitHub does not redeliver a failed delivery on its own; this log is the only trace.
-    reportError(error, {
-      code: "github_webhook_queue_failed",
-      deliveryId,
-      eventName,
-    });
-    return Response.json(
+  const failed = () =>
+    Response.json(
       {
         error:
           "Could not queue the webhook assessment. Redeliver it from the GitHub App settings.",
@@ -109,13 +100,36 @@ export async function POST(request: Request): Promise<Response> {
       },
       { status: 503 },
     );
+  // GitHub does not redeliver a failed delivery on its own; the hourly catch-up sweep queues the branch head.
+  let result: Awaited<ReturnType<typeof handleGitHubWebhookEvent>>;
+  try {
+    result = await handleGitHubWebhookEvent(eventName, payload, deliveryId);
+  } catch (error) {
+    reportError(error, {
+      code: "github_webhook_queue_failed",
+      deliveryId,
+      eventName,
+    });
+    return failed();
   }
   // Each handled delivery schedules a drain; the executor's 15-minute schedule is the backstop.
   if (result.handled) {
     after(() => scheduleAssessmentDrain());
   }
+  const { errors, ...outcome } = result;
+  if (errors) {
+    for (const { projectId, error } of errors) {
+      reportError(error, {
+        code: "github_webhook_queue_failed",
+        deliveryId,
+        eventName,
+        projectId,
+      });
+    }
+    return failed();
+  }
   return Response.json(
-    { ...result, deliveryId },
-    { status: result.handled ? 200 : 202 },
+    { ...outcome, deliveryId },
+    { status: outcome.handled ? 200 : 202 },
   );
 }

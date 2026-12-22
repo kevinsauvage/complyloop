@@ -18,12 +18,12 @@
  */
 import path from "node:path";
 
+import * as Sentry from "@sentry/nextjs";
+
+import { sentryInitOptions } from "../src/sentry/init";
+import { drainUntilIdle } from "../src/server/assessment/assessment-drain";
 import { releaseInFlightAssessmentJobs } from "../src/server/assessment/assessment-job-lease";
-import {
-  ASSESSMENT_DRAIN_DEFAULTS,
-  type AssessmentWorkerResult,
-  runAssessmentJobBatch,
-} from "../src/server/assessment/assessment-scheduler";
+import { ASSESSMENT_DRAIN_DEFAULTS } from "../src/server/assessment/assessment-scheduler";
 import { closeAssessmentWorker } from "../src/server/assessment/assessment-worker";
 import { loadLocalEnv } from "./env";
 
@@ -39,6 +39,7 @@ export async function main(): Promise<void> {
   // not override by default, and this stays inside main so importing this
   // module — e.g. in tests — has no env side effects).
   loadLocalEnv();
+  Sentry.init(sentryInitOptions(process.env.SENTRY_DSN));
   const missing = [
     "DATABASE_URL",
     "GITHUB_APP_ID",
@@ -46,6 +47,11 @@ export async function main(): Promise<void> {
   ].filter((name) => !process.env[name]?.trim());
   if (missing.length > 0) {
     throw new Error(`Missing required env: ${missing.join(", ")}.`);
+  }
+  if (!process.env.AI_KEYS_ENCRYPTION_KEY?.trim()) {
+    console.warn(
+      "[warning] AI_KEYS_ENCRYPTION_KEY is unset: AI requirement reviews will fail.",
+    );
   }
   const limit = numeric(
     "ASSESSMENT_WORKER_LIMIT",
@@ -60,33 +66,12 @@ export async function main(): Promise<void> {
     ASSESSMENT_DRAIN_DEFAULTS.maxMs,
   );
 
-  // `limit` bounds one batch (claim size + in-process pool width). The queue is
-  // drained batch after batch until it goes idle or the wall-clock budget runs
-  // out, so a backlog larger than `limit` no longer waits for the next tick —
-  // the previous behaviour left jobs queued behind a 15-minute schedule.
   const startedAt = Date.now();
-  const deadline = startedAt + maxMs;
-  const results: AssessmentWorkerResult[] = [];
-  let batches = 0;
-  let budgetExhausted = false;
-  for (;;) {
-    const batch = await runAssessmentJobBatch({
-      limit,
-      concurrency,
-      deadlineAt: deadline,
-      // One drain prunes once, not once per batch.
-      prune: batches === 0,
-    });
-    batches += 1;
-    results.push(...batch);
-    // The batch stops claiming at the deadline; distinguish "queue empty"
-    // from "budget spent" so the log says whether work is still waiting.
-    if (Date.now() >= deadline) {
-      budgetExhausted = true;
-      break;
-    }
-    if (batch.length === 0 || batch.some((r) => r.kind === "idle")) break;
-  }
+  const { results, batches, budgetExhausted } = await drainUntilIdle({
+    limit,
+    concurrency,
+    maxMs,
+  });
 
   const byKind: Record<string, number> = {};
   for (const result of results) {
@@ -109,6 +94,7 @@ export async function main(): Promise<void> {
 
 async function shutdown(code: number): Promise<never> {
   await closeAssessmentWorker();
+  await Sentry.flush(2_000);
   process.exit(code);
 }
 
@@ -121,30 +107,37 @@ function isDirectRun(): boolean {
   return entry.startsWith("assessment-worker-drain");
 }
 
+let crashing = false;
+
 /**
- * A fatal error outside any per-job handler (an unhandled rejection from a
- * browser callback, say) used to kill the process with the claimed job still
- * `running` until its 30-minute lease expired — the dashboard showed a scan
- * "running for 14 min" that no process owned. Hand the job back first, bounded
- * so a hung DB cannot keep a dead worker alive.
+ * Hands claimed jobs back first, or they look `running` until the 15-minute heartbeat lapses.
+ * Bounded: Actions kills the process about 10 s after its first signal.
  */
-async function crash(error: unknown): Promise<never> {
+async function crash(error: unknown): Promise<void> {
+  if (crashing) return;
+  crashing = true;
   console.error(error);
+  Sentry.captureException(error);
   const reason = `Worker crashed: ${error instanceof Error ? error.message : String(error)}`;
   await Promise.race([
     releaseInFlightAssessmentJobs(reason).catch(() => 0),
-    new Promise((resolve) => setTimeout(resolve, 10_000)),
+    new Promise((resolve) => setTimeout(resolve, 4_000)),
   ]);
+  await Sentry.flush(1_500);
   process.exit(1);
 }
 
 if (isDirectRun()) {
   process.on("unhandledRejection", (error) => void crash(error));
   process.on("uncaughtException", (error) => void crash(error));
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.on(signal, () => void crash(new Error(`Received ${signal}`)));
+  }
   main().then(
     () => shutdown(0),
     async (error: unknown) => {
       console.error(error);
+      Sentry.captureException(error);
       await shutdown(1);
     },
   );

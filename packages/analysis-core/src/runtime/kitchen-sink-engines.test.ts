@@ -303,7 +303,7 @@ describe("kitchen-sink site-level engine", () => {
 
 describe("kitchen-sink link engine", () => {
   it("fires broken-link on a dangling same-page fragment", async () => {
-    const findings = await brokenLinkFindingsForUrls(
+    const { findings } = await brokenLinkFindingsForUrls(
       ["https://bad-site.test/"],
       {
         snapshots: [

@@ -26,7 +26,7 @@ import {
 
 import { prepareOrgOwnAiCall } from "../ai/ai-config";
 import { reportError } from "../observability";
-import { withProjectLock } from "../workspace/db";
+import { withProjectLockForWorker } from "../workspace/db";
 import { controlById } from "../workspace/workspace";
 
 const NO_PAGES_MESSAGE =
@@ -39,7 +39,7 @@ async function settle(
   review: RequirementAiReview,
   patch: Partial<RequirementAiReview>,
 ): Promise<void> {
-  await withProjectLock(review.projectId, async (tx) => {
+  await withProjectLockForWorker(review.projectId, async (tx) => {
     const live = await getAiReviewById(tx, review.id, { forUpdate: true });
     if (live?.status !== "queued") return;
     const next: RequirementAiReview = {
@@ -92,7 +92,10 @@ export async function failQueuedReview(reviewId: string): Promise<void> {
  * A person decides the draft later; nothing here changes a status. A bad key or unreachable site
  * is a recorded failure, not a retry.
  */
-export async function runRequirementReviewJob(reviewId: string): Promise<void> {
+export async function runRequirementReviewJob(
+  reviewId: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const drizzle = await getDrizzle();
   const review = await getAiReviewById(drizzle, reviewId);
   if (review?.status !== "queued") return;
@@ -124,6 +127,7 @@ export async function runRequirementReviewJob(reviewId: string): Promise<void> {
       runtimeRoutes: project.runtimeRoutes,
       kind: criterion.pack,
       withImages,
+      signal,
     });
   } catch (error) {
     if (error instanceof PublicError) {
@@ -132,6 +136,7 @@ export async function runRequirementReviewJob(reviewId: string): Promise<void> {
     }
     throw error;
   }
+  signal?.throwIfAborted();
   if (capture.pagesVisited === 0) {
     await fail(NO_PAGES_MESSAGE);
     return;

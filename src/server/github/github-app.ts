@@ -16,8 +16,9 @@ import {
   filterReposByQuery,
   type GitHubRepoSummary,
   mapGitHubRepo,
-  normalizeGitHubFullName,
   octokitErrorMessage,
+  octokitErrorStatus,
+  parseOwnerRepo,
 } from "./github";
 
 export function isGitHubAppConfigured(): boolean {
@@ -83,28 +84,34 @@ async function listUserInstallationIds(octokit: Octokit): Promise<number[]> {
   return installations.map((installation) => installation.id);
 }
 
-async function installationHasRepo(
-  octokit: Octokit,
-  installationId: number,
-  fullNameNormalized: string,
-): Promise<boolean> {
-  const repos = await octokit.paginate(
-    octokit.rest.apps.listInstallationReposForAuthenticatedUser,
-    { installation_id: installationId, per_page: 100 },
-  );
-  return repos.some(
-    (repo) => normalizeGitHubFullName(repo.full_name) === fullNameNormalized,
-  );
+/** One App-JWT call instead of listing every repo of every installation. */
+async function repositoryInstallationId(
+  fullName: string,
+): Promise<number | undefined> {
+  const { owner, repo } = parseOwnerRepo(fullName.trim());
+  const { token } = await createAppAuth(appAuthOptions())({ type: "app" });
+  try {
+    const { data } = await createOctokit(token).rest.apps.getRepoInstallation({
+      owner,
+      repo,
+    });
+    return data.id;
+  } catch (error) {
+    if (octokitErrorStatus(error) === 404) return undefined;
+    throw error;
+  }
 }
 
-/** Never trusts a client-claimed installation id unless the user's installations expose the repo. */
+/**
+ * The repo's installation must be one of the user's own. Call only after the user's own token has
+ * shown they can push to the repo (`fetchRepo`): the App-side lookup reveals private repositories.
+ */
 export async function resolveUserInstallationForRepo(options: {
   userAccessToken: string;
   fullName: string;
   claimedInstallationId?: number;
 }): Promise<number> {
   const octokit = createOctokit(options.userAccessToken);
-  const target = normalizeGitHubFullName(options.fullName);
 
   let installationIds: number[];
   try {
@@ -124,35 +131,20 @@ export async function resolveUserInstallationForRepo(options: {
   }
 
   const claimed = options.claimedInstallationId;
-  if (claimed != null && Number.isFinite(claimed)) {
-    if (!installationIds.includes(claimed)) {
-      throw new PublicError(
-        "That GitHub App installation is not available on your account.",
-        "connect",
-      );
-    }
-    try {
-      if (await installationHasRepo(octokit, claimed, target)) {
-        return claimed;
-      }
-    } catch (error) {
-      throw new PublicError(
-        octokitErrorMessage(error, "GitHub App installation API error"),
-        "connect",
-      );
-    }
+  if (
+    claimed != null &&
+    Number.isFinite(claimed) &&
+    !installationIds.includes(claimed)
+  ) {
     throw new PublicError(
-      `${options.fullName.trim()} is not accessible via the selected GitHub App installation.`,
+      "That GitHub App installation is not available on your account.",
       "connect",
     );
   }
 
+  let repoInstallationId: number | undefined;
   try {
-    for (const installationId of installationIds) {
-      if (await installationHasRepo(octokit, installationId, target)) {
-        return installationId;
-      }
-    }
+    repoInstallationId = await repositoryInstallationId(options.fullName);
   } catch (error) {
     throw new PublicError(
       octokitErrorMessage(error, "GitHub App installation API error"),
@@ -160,6 +152,19 @@ export async function resolveUserInstallationForRepo(options: {
     );
   }
 
+  if (claimed != null && Number.isFinite(claimed)) {
+    if (repoInstallationId === claimed) return claimed;
+    throw new PublicError(
+      `${options.fullName.trim()} is not accessible via the selected GitHub App installation.`,
+      "connect",
+    );
+  }
+  if (
+    repoInstallationId !== undefined &&
+    installationIds.includes(repoInstallationId)
+  ) {
+    return repoInstallationId;
+  }
   throw new PublicError(
     `${options.fullName.trim()} is not available via your GitHub App installations. Install the App on that repository first.`,
     "connect",
@@ -168,23 +173,56 @@ export async function resolveUserInstallationForRepo(options: {
 
 interface RepoListCacheEntry {
   expiresAt: number;
-  repos: GitHubRepoSummary[];
+  repos: Promise<GitHubRepoSummary[]>;
 }
 
 const REPO_LIST_CACHE_TTL_MS = 30_000;
 const REPO_LIST_CACHE_MAX = 200;
 const repoListCache = new Map<string, RepoListCacheEntry>();
 
-function repoListCacheKey(options: {
-  userAccessToken: string;
-  perPage: number;
-  page: number;
-  q?: string;
-}): string {
-  const tokenHash = createHash("sha256")
-    .update(options.userAccessToken)
-    .digest("hex");
-  return `${tokenHash}:${options.perPage}:${options.page}:${options.q ?? ""}`;
+async function fetchInstallationRepos(
+  userAccessToken: string,
+): Promise<GitHubRepoSummary[]> {
+  const octokit = createOctokit(userAccessToken);
+  try {
+    const installationIds = await listUserInstallationIds(octokit);
+    const perInstallation = await Promise.all(
+      installationIds.map(async (installationId) =>
+        octokit
+          .paginate(
+            octokit.rest.apps.listInstallationReposForAuthenticatedUser,
+            { installation_id: installationId, per_page: 100 },
+          )
+          .then((rows) =>
+            rows.map((repo) => mapGitHubRepo(repo, installationId)),
+          ),
+      ),
+    );
+    return perInstallation.flat();
+  } catch (error) {
+    throw new PublicError(
+      octokitErrorMessage(error, "GitHub App installation API error"),
+      "connect",
+    );
+  }
+}
+
+/** The whole list, cached per user while in flight too: each keystroke filters it instead of refetching. */
+function allInstallationRepos(
+  userAccessToken: string,
+): Promise<GitHubRepoSummary[]> {
+  const key = createHash("sha256").update(userAccessToken).digest("hex");
+  const cached = repoListCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.repos;
+
+  const repos = fetchInstallationRepos(userAccessToken);
+  if (repoListCache.size >= REPO_LIST_CACHE_MAX) repoListCache.clear();
+  const entry = { expiresAt: Date.now() + REPO_LIST_CACHE_TTL_MS, repos };
+  repoListCache.set(key, entry);
+  repos.catch(() => {
+    if (repoListCache.get(key) === entry) repoListCache.delete(key);
+  });
+  return repos;
 }
 
 export async function listReposViaInstallations(options: {
@@ -195,47 +233,7 @@ export async function listReposViaInstallations(options: {
 }): Promise<GitHubRepoSummary[]> {
   const perPage = Math.min(options.perPage ?? 50, 100);
   const page = Math.max(options.page ?? 1, 1);
-  const key = repoListCacheKey({
-    userAccessToken: options.userAccessToken,
-    perPage,
-    page,
-    q: options.q,
-  });
-  const cached = repoListCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.repos;
-
-  const octokit = createOctokit(options.userAccessToken);
-  let repos: GitHubRepoSummary[];
-  try {
-    const installationIds = await listUserInstallationIds(octokit);
-    const perInstallation = await Promise.all(
-      installationIds.map(async (installationId) =>
-        octokit
-          .paginate(
-            octokit.rest.apps.listInstallationReposForAuthenticatedUser,
-            { installation_id: installationId, per_page: perPage, page },
-          )
-          .then((rows) =>
-            rows.map((repo) => mapGitHubRepo(repo, installationId)),
-          ),
-      ),
-    );
-    repos = perInstallation.flat();
-  } catch (error) {
-    throw new PublicError(
-      octokitErrorMessage(error, "GitHub App installation API error"),
-      "connect",
-    );
-  }
-
-  // Filter before slicing: a match in a later installation must not lose to the first page.
-  const filtered = filterReposByQuery(repos, options.q).slice(0, perPage);
-  if (repoListCache.size >= REPO_LIST_CACHE_MAX) {
-    repoListCache.clear();
-  }
-  repoListCache.set(key, {
-    expiresAt: Date.now() + REPO_LIST_CACHE_TTL_MS,
-    repos: filtered,
-  });
-  return filtered;
+  const offset = (page - 1) * perPage;
+  const repos = await allInstallationRepos(options.userAccessToken);
+  return filterReposByQuery(repos, options.q).slice(offset, offset + perPage);
 }

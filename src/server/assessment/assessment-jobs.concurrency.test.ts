@@ -1,16 +1,25 @@
+import fs from "node:fs";
+
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { ASSESSMENT_QUEUE, createJobQueue } from "@complyloop/db/job-queue";
 import { closeDrizzle, getDrizzle } from "@complyloop/db/postgres";
 import {
+  countActiveAssessmentJobs,
   deleteAssessmentJobsForProject,
+  findSupersedingAssessmentJob,
   getAssessmentJobStatus,
+  nextAssessmentRetryDelayMs,
 } from "@complyloop/db/repo/assessment-jobs";
+import { listTemporaryExceptionRequirements } from "@complyloop/db/repo/requirements";
+
+import { exceptionHasLapsed } from "@/core/requirements/requirement-human-determination";
 
 import {
   claimNextAssessmentJob,
   completeAssessmentJob,
+  failAssessmentJob,
   releaseInFlightAssessmentJobs,
   touchAssessmentJob,
 } from "./assessment-job-lease";
@@ -18,6 +27,7 @@ import {
   activeAssessmentJobForProject,
   cancelAssessmentJob,
   enqueueAssessmentJob,
+  latestWebhookJobRef,
   recentAssessmentJobsForProject,
 } from "./assessment-jobs";
 
@@ -187,6 +197,119 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
       await getAssessmentJobStatus(drizzle, first.id, first.attempts),
     ).toBeUndefined();
     expect(await getAssessmentJobStatus(drizzle, first.id, 2)).toBe("running");
+  });
+
+  const push = (ref: string) =>
+    enqueueAssessmentJob({
+      projectId: projectA,
+      trigger: "webhook",
+      payload: { ref, eventName: "push" },
+    });
+
+  async function claimNow(id: string) {
+    await (
+      await getDrizzle()
+    ).execute(sql`
+      UPDATE pgboss.job SET start_after = now() WHERE id = ${id}::uuid
+    `);
+    const job = await claimOurs();
+    if (!job) throw new Error("no job");
+    expect(job.id).toBe(id);
+    return job;
+  }
+
+  it("supersedes a retried commit once a newer one completed", async () => {
+    const drizzle = await getDrizzle();
+    const old = await push("sha-1");
+    const running = await claimNow(old.id);
+    const newer = await push("sha-2");
+    expect(newer.id).not.toBe(old.id);
+    expect(await failAssessmentJob(running, new Error("flaky"))).toBe("queued");
+    expect(await nextAssessmentRetryDelayMs(drizzle)).toBeGreaterThan(0);
+    await completeAssessmentJob(await claimNow(newer.id));
+
+    expect(await findSupersedingAssessmentJob(drizzle, projectA, old.id)).toBe(
+      newer.id,
+    );
+    expect(
+      await findSupersedingAssessmentJob(drizzle, projectA, newer.id),
+    ).toBeUndefined();
+  });
+
+  it("keeps a retrying job current when an even newer push folds into it", async () => {
+    const drizzle = await getDrizzle();
+    const old = await push("sha-1");
+    const running = await claimNow(old.id);
+    const newer = await push("sha-2");
+    await failAssessmentJob(running, new Error("flaky"));
+    await completeAssessmentJob(await claimNow(newer.id));
+
+    const folded = await push("sha-3");
+    expect(folded).toMatchObject({ id: old.id, payload: { ref: "sha-3" } });
+    expect(await latestWebhookJobRef(projectA)).toBe("sha-3");
+    expect(
+      await findSupersedingAssessmentJob(drizzle, projectA, old.id),
+    ).toBeUndefined();
+  });
+
+  it("never supersedes a run that reads the branch head itself", async () => {
+    const drizzle = await getDrizzle();
+    const manual = await enqueueAssessmentJob({
+      projectId: projectA,
+      trigger: "manual",
+    });
+    await failAssessmentJob(await claimNow(manual.id), new Error("flaky"));
+    const newer = await push("sha-2");
+    await completeAssessmentJob(await claimNow(newer.id));
+    expect(
+      await findSupersedingAssessmentJob(drizzle, projectA, manual.id),
+    ).toBeUndefined();
+  });
+
+  it("is not superseded by a one-finding re-check", async () => {
+    const drizzle = await getDrizzle();
+    const old = await push("sha-1");
+    await failAssessmentJob(await claimNow(old.id), new Error("flaky"));
+    const verify = await enqueueAssessmentJob({
+      projectId: projectA,
+      trigger: "verify_remediation",
+      payload: { findingId: "f-1" },
+    });
+    await completeAssessmentJob(await claimNow(verify.id));
+    expect(
+      await findSupersedingAssessmentJob(drizzle, projectA, old.id),
+    ).toBeUndefined();
+  });
+
+  it("reports a cancelled job as cancelled when its scan then fails", async () => {
+    const job = await claimNow((await push("sha-1")).id);
+    await cancelAssessmentJob({ projectId: projectA, jobId: job.id });
+    expect(await failAssessmentJob(job, new Error("late"))).toBe("cancelled");
+  });
+
+  it("folds simultaneous pushes into one job", async () => {
+    const jobs = await Promise.all(["s1", "s2", "s3"].map(push));
+    expect(new Set(jobs.map((job) => job.id)).size).toBe(1);
+  });
+
+  it("gates the scheduled drain on the same work the worker counts", async () => {
+    await push("sha-1");
+    const gate = fs.readFileSync("scripts/queue-gate.sql", "utf8");
+    await (
+      await getDrizzle()
+    ).transaction(
+      async (tx) => {
+        const [row] = await tx.execute<Record<string, string>>(sql.raw(gate));
+        const lapsed = (await listTemporaryExceptionRequirements(tx)).filter(
+          (requirement) =>
+            exceptionHasLapsed(requirement.exception, Date.now()),
+        );
+        const jobs = await countActiveAssessmentJobs(tx);
+        expect(jobs).toBeGreaterThan(0);
+        expect(Number(Object.values(row ?? {})[0])).toBe(jobs + lapsed.length);
+      },
+      { isolationLevel: "repeatable read" },
+    );
   });
 
   it("drops a deleted project's jobs", async () => {

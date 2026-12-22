@@ -7,6 +7,9 @@ const SECRETS = [
   "sk-proj-abcdefghijklmnopqrstuvwxyz",
   `AIza${"A".repeat(35)}`,
   "vck_abcdefghijklmnop",
+  ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"].map(
+    (prefix) => `${prefix}11ABCDEFG0_abc.def-GHIJKLMNOP`,
+  ),
 ];
 
 describe("redactSecrets", () => {
@@ -33,5 +36,8 @@ describe("redactSecrets", () => {
       "postgres://***@host/db",
     );
     expect(redactSecrets("api_key=plainvalue")).toBe("api_key=***");
+    expect(redactSecrets('{"client_secret":"plainvalue"}')).toBe(
+      '{"client_secret":"***"}',
+    );
   });
 });

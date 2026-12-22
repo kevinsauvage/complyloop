@@ -5,8 +5,6 @@ import {
   publicAssessmentJobView,
   recentAssessmentJobsForProject,
 } from "@/server/assessment/assessment-jobs";
-import { getSession } from "@/server/auth-session";
-import { assertJobPollRateLimit, RateLimitError } from "@/server/rate-limit";
 import { viewerCanViewProject } from "@/server/workspace/workspace";
 
 const assessmentJobsParamsSchema = z.object({
@@ -27,19 +25,6 @@ export async function GET(
   // Polled every few seconds: authorize with one project row, not the full tenancy load.
   if (!(await viewerCanViewProject(projectId))) {
     return Response.json({ error: "Not found." }, { status: 404 });
-  }
-
-  const userId = (await getSession())?.user?.id;
-  if (userId) {
-    try {
-      await assertJobPollRateLimit(userId);
-    } catch (error) {
-      if (!(error instanceof RateLimitError)) throw error;
-      return Response.json(
-        { error: "Too many requests. Try again shortly." },
-        { status: 429 },
-      );
-    }
   }
 
   const jobs = (await recentAssessmentJobsForProject(projectId)).map(

@@ -32,6 +32,12 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
       "Could not connect to the live site URL (connection refused). Confirm it is up and publicly reachable.",
   },
   {
+    // The guard proxy refused or failed an https connection.
+    test: (raw) => /ERR_TUNNEL_CONNECTION_FAILED/.test(raw),
+    message:
+      "Could not connect to the live site URL. Confirm it is up and publicly reachable.",
+  },
+  {
     test: (raw) => /ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/.test(raw),
     message:
       "Could not resolve the live site URL hostname. Check the DNS name.",
@@ -55,7 +61,7 @@ const PATTERNS: RuntimeScanErrorPattern[] = [
     test: (raw) =>
       /ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/.test(raw),
     message:
-      "The live site URL closed the connection before the page finished loading.",
+      "The live site URL refused or closed the connection before the page finished loading.",
   },
   {
     test: (raw) =>

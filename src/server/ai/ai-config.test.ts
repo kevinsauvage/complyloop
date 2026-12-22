@@ -118,6 +118,19 @@ describe("prepareAiCallForOrg", () => {
   });
 });
 
+describe("missing encryption key", () => {
+  it("points to the operator instead of asking for the key again", async () => {
+    findOrgAiSettings.mockResolvedValue(storedRow());
+    vi.stubEnv("AI_KEYS_ENCRYPTION_KEY", "");
+    const { prepareOrgOwnAiCall } = await loadModule();
+
+    await expect(prepareOrgOwnAiCall(ORG_ID)).rejects.toMatchObject({
+      code: "ai_encryption_unavailable",
+      message: expect.stringMatching(/operator/),
+    });
+  });
+});
+
 describe("aiStatusForOrg", () => {
   it("reports an org key without decrypting it", async () => {
     findOrgAiSettings.mockResolvedValue(storedRow());

@@ -3,11 +3,19 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import type { OrgMembership } from "@complyloop/analysis-core/contract/project-types";
 
-import { closeDrizzle, getDrizzle } from "../postgres.ts";
 import {
+  closeDrizzle,
+  getDrizzle,
+  orgMembersLockKey,
+  orgWriteLockKey,
+  withNamedPostgresAdvisoryLock,
+} from "../postgres.ts";
+import {
+  deleteMembership,
   insertOrganization,
   listOrgIdsForUser,
   provisionPersonalOrg,
+  updateMembershipRole,
   upsertMembership,
 } from "./orgs.ts";
 
@@ -156,6 +164,113 @@ describe.skipIf(!enabled)("membership and provisioning concurrency", () => {
       expect(row.role).toBe("viewer");
     } finally {
       await drizzle.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`);
+    }
+  });
+
+  it("keeps a member removed when a role change was waiting", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-removed`;
+    const orgId = `org-${suffix}`;
+    await drizzle.execute(sql`
+      INSERT INTO organizations (id, slug, payload)
+      VALUES (${orgId}, ${`slug-${suffix}`}, '{}'::jsonb)
+    `);
+    const member = invite(orgId, suffix, "a");
+    await upsertMembership(drizzle, member);
+    try {
+      expect(
+        await updateMembershipRole(drizzle, { ...member, role: "viewer" }),
+      ).toBe(true);
+      await deleteMembership(drizzle, member.id);
+      expect(
+        await updateMembershipRole(drizzle, { ...member, role: "admin" }),
+      ).toBe(false);
+      const rows = await drizzle.execute(
+        sql`SELECT id FROM memberships WHERE org_id = ${orgId}`,
+      );
+      expect(rows).toHaveLength(0);
+    } finally {
+      await drizzle.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`);
+    }
+  });
+
+  it("does not bring back an invite revoked while it is being claimed", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-revoke`;
+    const orgId = `org-${suffix}`;
+    const userId = `gh-${suffix}`;
+    await drizzle.execute(sql`
+      INSERT INTO organizations (id, slug, payload)
+      VALUES (${orgId}, ${`slug-${suffix}`}, '{}'::jsonb)
+    `);
+    const pending = {
+      ...invite(orgId, suffix, "a"),
+      githubUserId: userId,
+      createdAt: new Date().toISOString(),
+    };
+    await upsertMembership(drizzle, pending);
+    try {
+      let claim: Promise<unknown> | undefined;
+      await withNamedPostgresAdvisoryLock(
+        drizzle,
+        orgMembersLockKey(orgId),
+        async (tx) => {
+          claim = provisionPersonalOrg(drizzle, userId, `Claimer-${suffix}`);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          await deleteMembership(tx, pending.id);
+        },
+      );
+      await claim;
+      expect(await listOrgIdsForUser(drizzle, userId)).not.toContain(orgId);
+    } finally {
+      await drizzle.execute(sql`
+        DELETE FROM organizations
+        WHERE id = ${orgId}
+           OR id IN (SELECT org_id FROM memberships WHERE user_id = ${userId})
+      `);
+    }
+  });
+
+  it("does not wait for the org-write lock once the user is provisioned", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-provisioned`;
+    const userId = `user-${suffix}`;
+    const githubLogin = `Provisioned-${suffix}`;
+
+    try {
+      await provisionPersonalOrg(drizzle, userId, githubLogin);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holder = withNamedPostgresAdvisoryLock(
+        drizzle,
+        orgWriteLockKey(userId),
+        async () => {
+          locked();
+          await held;
+        },
+      );
+      await lockTaken;
+
+      const result = await Promise.race([
+        provisionPersonalOrg(drizzle, userId, githubLogin),
+        new Promise<"blocked">((resolve) =>
+          setTimeout(() => resolve("blocked"), 2_000),
+        ),
+      ]);
+      release();
+      await holder;
+      expect(result).toEqual({ created: false });
+    } finally {
+      const orgIds = await listOrgIdsForUser(drizzle, userId);
+      for (const id of orgIds) {
+        await drizzle.execute(sql`DELETE FROM organizations WHERE id = ${id}`);
+      }
     }
   });
 

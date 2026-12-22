@@ -1,6 +1,8 @@
+import { Readable } from "node:stream";
+
 import { describe, expect, it, vi } from "vitest";
 
-import { brokenLinkFindingsForUrls } from "./link-check";
+import { brokenLinkFindingsForUrls, containStrayErrors } from "./link-check";
 
 const checkMock = vi.fn();
 
@@ -44,7 +46,9 @@ describe("brokenLinkFindingsForUrls", () => {
       ],
     });
 
-    const findings = await brokenLinkFindingsForUrls(["https://app.example/"]);
+    const { findings } = await brokenLinkFindingsForUrls([
+      "https://app.example/",
+    ]);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.checkId).toBe("broken-link");
     expect(findings[0]?.reason).toContain("404");
@@ -67,16 +71,19 @@ describe("brokenLinkFindingsForUrls", () => {
       ],
     });
 
-    const findings = await brokenLinkFindingsForUrls(["https://app.example/"], {
-      snapshots: [
-        {
-          url: "https://app.example/",
-          sitemapHref: "/plan-du-site#top",
-          elementIds: [],
-          fragmentLinks: [],
-        } as never,
-      ],
-    });
+    const { findings } = await brokenLinkFindingsForUrls(
+      ["https://app.example/"],
+      {
+        snapshots: [
+          {
+            url: "https://app.example/",
+            sitemapHref: "/plan-du-site#top",
+            elementIds: [],
+            fragmentLinks: [],
+          } as never,
+        ],
+      },
+    );
     expect(checkMock.mock.calls[0]?.[0]).toMatchObject({
       path: "https://app.example/plan-du-site",
     });
@@ -89,27 +96,64 @@ describe("brokenLinkFindingsForUrls", () => {
   it("flags broken same-page fragment links from snapshots", async () => {
     checkMock.mockResolvedValue({ passed: true, links: [] });
 
-    const findings = await brokenLinkFindingsForUrls(["https://app.example/"], {
-      snapshots: [
-        {
-          url: "https://app.example/",
-          title: "Home",
-          htmlLang: "en",
-          elementIds: ["intro"],
-          fragmentLinks: [{ href: "#missing", label: "Skip" }],
-          navLinks: [],
-          helpLinks: [],
-          searchInputs: [],
-          sitemapLinks: [],
-          formFields: [],
-          landmarkRoles: [],
-        },
-      ],
-    });
+    const { findings } = await brokenLinkFindingsForUrls(
+      ["https://app.example/"],
+      {
+        snapshots: [
+          {
+            url: "https://app.example/",
+            title: "Home",
+            htmlLang: "en",
+            elementIds: ["intro"],
+            fragmentLinks: [{ href: "#missing", label: "Skip" }],
+            navLinks: [],
+            helpLinks: [],
+            searchInputs: [],
+            sitemapLinks: [],
+            formFields: [],
+            landmarkRoles: [],
+          },
+        ],
+      },
+    );
 
     expect(findings).toHaveLength(1);
     expect(findings[0]?.checkId).toBe("broken-link");
     expect(findings[0]?.reason).toContain("fragment target missing");
+  });
+
+  it("reports what a crawl cut short by the quota reached and skipped", async () => {
+    checkMock.mockImplementationOnce(
+      async (options: { linksToSkip: (url: string) => Promise<boolean> }) => {
+        await options.linksToSkip("https://app.example/a/");
+        await options.linksToSkip("https://app.example/b?x=1");
+        return {
+          passed: true,
+          links: [
+            { url: "https://app.example/", state: "OK" },
+            { url: "https://app.example/a/", state: "OK" },
+          ],
+        };
+      },
+    );
+    const { crawl } = await brokenLinkFindingsForUrls(
+      ["https://app.example/"],
+      { recurse: true, maxUrls: 2 },
+    );
+    expect(crawl.truncated).toBe(true);
+    expect([...crawl.reached]).toEqual(["/", "/a"]);
+    expect([...crawl.skippedByQuota]).toEqual(["/b?x=1"]);
+  });
+
+  it("treats a page that answers 500 as cutting the crawl short", async () => {
+    checkMock.mockResolvedValueOnce({
+      passed: false,
+      links: [{ url: "https://app.example/", state: "BROKEN", status: 500 }],
+    });
+    const { crawl } = await brokenLinkFindingsForUrls(["https://app.example/"]);
+    expect(crawl.truncated).toBe(true);
+    expect([...crawl.visited]).toEqual(["/"]);
+    expect([...crawl.reached]).toEqual([]);
   });
 
   it("bounds the recursive crawl with a timeout, concurrency, and URL quota", async () => {
@@ -151,28 +195,44 @@ describe("brokenLinkFindingsForUrls", () => {
   it("skips malformed fragment encodings without losing other findings", async () => {
     checkMock.mockResolvedValue({ passed: true, links: [] });
 
-    const findings = await brokenLinkFindingsForUrls(["https://app.example/"], {
-      snapshots: [
-        {
-          url: "https://app.example/",
-          title: "Home",
-          htmlLang: "en",
-          elementIds: ["intro"],
-          fragmentLinks: [
-            { href: "#%zz", label: "Broken" },
-            { href: "#missing", label: "Skip" },
-          ],
-          navLinks: [],
-          helpLinks: [],
-          searchInputs: [],
-          sitemapLinks: [],
-          formFields: [],
-          landmarkRoles: [],
-        },
-      ],
-    });
+    const { findings } = await brokenLinkFindingsForUrls(
+      ["https://app.example/"],
+      {
+        snapshots: [
+          {
+            url: "https://app.example/",
+            title: "Home",
+            htmlLang: "en",
+            elementIds: ["intro"],
+            fragmentLinks: [
+              { href: "#%zz", label: "Broken" },
+              { href: "#missing", label: "Skip" },
+            ],
+            navLinks: [],
+            helpLinks: [],
+            searchInputs: [],
+            sitemapLinks: [],
+            formFields: [],
+            landmarkRoles: [],
+          },
+        ],
+      },
+    );
 
     expect(findings).toHaveLength(1);
     expect(findings[0]?.reason).toContain("fragment target missing");
+  });
+});
+
+describe("containStrayErrors", () => {
+  it("turns an unheard stream error into a rejection", async () => {
+    await expect(
+      containStrayErrors(async () => {
+        await Promise.resolve();
+        const stream = new Readable({ read() {} });
+        setTimeout(() => stream.destroy(new Error("terminated")));
+        return new Promise(() => {});
+      }),
+    ).rejects.toThrow("terminated");
   });
 });

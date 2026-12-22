@@ -2,19 +2,34 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { emptyWorkspaceSlice } from "@complyloop/db/types";
 
 import {
   assertAssessableRoot,
+  assertGitHubRepoAssessable,
   deriveProjectName,
   uniqueProjectName,
 } from "./connect-github";
 
+const getTree = vi.hoisted(() => vi.fn());
+const withRepoCheckout = vi.hoisted(() => vi.fn());
+
+vi.mock("../github/github", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../github/github")>()),
+  createOctokit: () => ({ rest: { git: { getTree } } }),
+}));
+
+vi.mock("../assessment/repo-checkout", () => ({
+  withRepoCheckout: (...args: unknown[]) => withRepoCheckout(...args),
+}));
+
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  getTree.mockReset();
+  withRepoCheckout.mockReset();
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -81,5 +96,69 @@ describe("assertAssessableRoot", () => {
     tempDirs.push(dir);
     fs.writeFileSync(path.join(dir, "App.tsx"), "export const A = 1;\n");
     expect(() => assertAssessableRoot(dir)).not.toThrow();
+  });
+});
+
+describe("assertGitHubRepoAssessable", () => {
+  const input = {
+    fullName: "acme/shop",
+    accessToken: "ghs_install",
+    defaultBranch: "main",
+  };
+  const blob = (path: string) => ({ path, type: "blob", mode: "100644" });
+
+  it("accepts a repo whose tree lists a source file, without cloning", async () => {
+    getTree.mockResolvedValueOnce({
+      data: {
+        truncated: false,
+        tree: [blob("README.md"), blob("src/app/page.tsx")],
+      },
+    });
+
+    await expect(assertGitHubRepoAssessable(input)).resolves.toBeUndefined();
+    expect(getTree).toHaveBeenCalledWith({
+      owner: "acme",
+      repo: "shop",
+      tree_sha: "refs/heads/main",
+      recursive: "true",
+    });
+    expect(withRepoCheckout).not.toHaveBeenCalled();
+  });
+
+  it("refuses a complete tree with only tests, stories and vendored code", async () => {
+    getTree.mockResolvedValueOnce({
+      data: {
+        truncated: false,
+        tree: [
+          blob("src/button.test.tsx"),
+          blob("node_modules/react/index.js"),
+          { path: "link.tsx", type: "blob", mode: "120000" },
+        ],
+      },
+    });
+
+    await expect(assertGitHubRepoAssessable(input)).rejects.toThrow(/No \.tsx/);
+    expect(withRepoCheckout).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty repository", async () => {
+    getTree.mockRejectedValueOnce(
+      Object.assign(new Error("Git Repository is empty."), { status: 409 }),
+    );
+
+    await expect(assertGitHubRepoAssessable(input)).rejects.toThrow(/No \.tsx/);
+  });
+
+  it("clones when a truncated tree lists no source", async () => {
+    getTree.mockResolvedValueOnce({
+      data: { truncated: true, tree: [blob("README.md")] },
+    });
+    withRepoCheckout.mockResolvedValueOnce(undefined);
+
+    await assertGitHubRepoAssessable(input);
+    expect(withRepoCheckout).toHaveBeenCalledWith(
+      { fullName: "acme/shop", accessToken: "ghs_install" },
+      expect.any(Function),
+    );
   });
 });

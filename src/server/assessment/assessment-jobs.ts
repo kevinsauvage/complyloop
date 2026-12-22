@@ -8,7 +8,12 @@ import {
 } from "@complyloop/analysis-core/contract/assessment-jobs";
 import { isOneOf } from "@complyloop/analysis-core/contract/literal-sets";
 import { ASSESSMENT_QUEUE, createJobQueue } from "@complyloop/db/job-queue";
-import { type DrizzleDb, getDrizzle } from "@complyloop/db/postgres";
+import {
+  assessmentEnqueueLockKey,
+  type DrizzleDb,
+  getDrizzle,
+  withNamedPostgresAdvisoryLock,
+} from "@complyloop/db/postgres";
 import {
   type AssessmentJobData,
   type AssessmentJobRow,
@@ -117,7 +122,17 @@ export async function enqueueAssessmentJob(
   input: EnqueueAssessmentJobInput,
   db?: DrizzleDb,
 ): Promise<AssessmentJob> {
-  const drizzle = db ?? (await getDrizzle());
+  return withNamedPostgresAdvisoryLock(
+    db ?? (await getDrizzle()),
+    assessmentEnqueueLockKey(input.projectId),
+    (tx) => enqueueLocked(tx, input),
+  );
+}
+
+async function enqueueLocked(
+  drizzle: DrizzleDb,
+  input: EnqueueAssessmentJobInput,
+): Promise<AssessmentJob> {
   const queue = createJobQueue(drizzle);
   const keyedId = input.idempotencyKey
     ? jobIdForKey(input.idempotencyKey)
@@ -169,6 +184,7 @@ export async function enqueueAssessmentJob(
         absorbedKeys: input.idempotencyKey
           ? [...pending.absorbedKeys, input.idempotencyKey]
           : pending.absorbedKeys,
+        requestedAt: new Date().toISOString(),
         payload: mergedPayload,
       };
       const { updated } = await queue.update(ASSESSMENT_QUEUE, data, {
@@ -191,6 +207,7 @@ export async function enqueueAssessmentJob(
     trigger: input.trigger,
     requestedByUserId: input.requestedByUserId ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
+    requestedAt: new Date().toISOString(),
     payload: { ...(input.payload ?? {}) },
   };
   const id = await queue.send(ASSESSMENT_QUEUE, data, {
@@ -238,9 +255,10 @@ export function publicAssessmentJobView(job: AssessmentJob): AssessmentJob {
 /** Drops deployments of commits a newer push replaced: auditing them re-derives from stale code. */
 export async function latestWebhookJobRef(
   projectId: string,
+  db?: DrizzleDb,
 ): Promise<string | null> {
   const row = await findNewestAssessmentJob(
-    await getDrizzle(),
+    db ?? (await getDrizzle()),
     projectId,
     "webhook",
   );

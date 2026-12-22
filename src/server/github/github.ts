@@ -23,14 +23,18 @@ export function createOctokit(accessToken: string): Octokit {
   });
 }
 
-export function octokitErrorMessage(error: unknown, fallback: string): string {
-  if (
-    error &&
-    typeof error === "object" &&
+export function octokitErrorStatus(error: unknown): number | undefined {
+  return typeof error === "object" &&
+    error !== null &&
     "status" in error &&
     typeof (error as { status: unknown }).status === "number"
-  ) {
-    const status = (error as { status: number }).status;
+    ? (error as { status: number }).status
+    : undefined;
+}
+
+export function octokitErrorMessage(error: unknown, fallback: string): string {
+  const status = octokitErrorStatus(error);
+  if (status !== undefined && error && typeof error === "object") {
     const message =
       "message" in error &&
       typeof (error as { message: unknown }).message === "string"

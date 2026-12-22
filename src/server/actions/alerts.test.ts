@@ -2,10 +2,13 @@ import "@/test-fixtures/register-action-workspace-mock";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PublicError } from "@complyloop/analysis-core/contract/public-error";
+
 import { initialActionState } from "@/core/actions/action-state";
 import {
   actionAuthMocks,
   actionWorkspaceMocks,
+  mockProjectTx,
 } from "@/test-fixtures/action-workspace-mocks";
 import { testMembership } from "@/test-fixtures/membership";
 import { testProject } from "@/test-fixtures/project";
@@ -13,7 +16,7 @@ import { testWorkspace } from "@/test-fixtures/workspace";
 
 import { markAlertReadAction, markAllAlertsReadAction } from "./alerts";
 
-const { withProjectLock, getWorkspace } = actionWorkspaceMocks;
+const { withProjectTx, getWorkspace } = actionWorkspaceMocks;
 const markAlertReadById = vi.hoisted(() => vi.fn());
 const getAlertById = vi.hoisted(() => vi.fn());
 const getProjectById = vi.hoisted(() => vi.fn());
@@ -71,7 +74,7 @@ describe("markAlertReadAction", () => {
     listMembershipsForOrgs.mockResolvedValue([
       testMembership("member", { orgId: project.orgId, userId: "user-1" }),
     ]);
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
+    mockProjectTx(testWorkspace({ role: "member", project }));
     markAlertReadById.mockResolvedValue(true);
     const form = new FormData();
     form.set("alertId", "alert-1");
@@ -92,13 +95,34 @@ describe("markAlertReadAction", () => {
     listMembershipsForOrgs.mockResolvedValue([
       testMembership("member", { orgId: project.orgId, userId: "user-1" }),
     ]);
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
+    mockProjectTx(testWorkspace({ role: "member", project }));
     markAlertReadById.mockResolvedValue(false);
     const form = new FormData();
     form.set("alertId", "alert-1");
 
     const result = await markAlertReadAction(initialActionState, form);
     expect(result.ok ? null : result.message).toMatch(/Unknown alert/);
+  });
+
+  it("re-checks the permission under the project lock", async () => {
+    signIn();
+    getAlertById.mockResolvedValue(alert);
+    getProjectById.mockResolvedValue(project);
+    listMembershipsForOrgs.mockResolvedValue([
+      testMembership("member", { orgId: project.orgId, userId: "user-1" }),
+    ]);
+    withProjectTx.mockRejectedValue(new PublicError("Not allowed."));
+    const form = new FormData();
+    form.set("alertId", "alert-1");
+
+    const result = await markAlertReadAction(initialActionState, form);
+    expect(result.ok ? null : result.message).toMatch(/Not allowed/);
+    expect(withProjectTx).toHaveBeenCalledWith(
+      project.id,
+      "project.remediate",
+      expect.any(Function),
+    );
+    expect(markAlertReadById).not.toHaveBeenCalled();
   });
 
   it("rejects a viewer without membership in the alert's org", async () => {
@@ -148,8 +172,7 @@ describe("markAllAlertsReadAction", () => {
 
   it("marks every unread alert and pluralizes the count", async () => {
     signIn();
-    getWorkspace.mockResolvedValue(testWorkspace({ role: "member", project }));
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
+    mockProjectTx(testWorkspace({ role: "member", project }));
     listAlertsForProject.mockResolvedValue([alert]);
     markAllProjectAlertsRead.mockResolvedValue(2);
 
@@ -162,8 +185,7 @@ describe("markAllAlertsReadAction", () => {
 
   it("uses the singular for one alert", async () => {
     signIn();
-    getWorkspace.mockResolvedValue(testWorkspace({ role: "member", project }));
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
+    mockProjectTx(testWorkspace({ role: "member", project }));
     listAlertsForProject.mockResolvedValue([alert]);
     markAllProjectAlertsRead.mockResolvedValue(1);
 
@@ -176,8 +198,7 @@ describe("markAllAlertsReadAction", () => {
 
   it("reports no unread alerts", async () => {
     signIn();
-    getWorkspace.mockResolvedValue(testWorkspace({ role: "member", project }));
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
+    mockProjectTx(testWorkspace({ role: "member", project }));
     listAlertsForProject.mockResolvedValue([]);
     markAllProjectAlertsRead.mockResolvedValue(0);
 
@@ -190,10 +211,9 @@ describe("markAllAlertsReadAction", () => {
 
   it("rejects a viewer without the project permission", async () => {
     signIn();
-    getWorkspace.mockResolvedValue(
+    mockProjectTx(
       testWorkspace({ role: "viewer", project, db: { memberships: [] } }),
     );
-    withProjectLock.mockImplementation(async (_id, fn) => fn({}));
 
     const result = await markAllAlertsReadAction(
       initialActionState,

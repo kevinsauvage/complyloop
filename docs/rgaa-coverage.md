@@ -6,7 +6,7 @@ Source of the criteria and tests: https://accessibilite.numerique.gouv.fr/method
 **This table is per criterion; the truth about tests is in [rgaa-test-coverage.md](./rgaa-test-coverage.md).**
 "Automated" means a check evaluates at least part of the criterion. For the 59 criteria so
 first classified, only 17 of their 130 official tests are fully covered and 89 partially; the rest are
-not checked. Plan to raise this: [rgaa-coverage-plan.md](./rgaa-coverage-plan.md).
+not checked. The rules behind these choices: [Decisions](#decisions-answered-2026-12-18).
 
 Phase 3 (2026-12-18): 16 of the manual controls (1.3, 1.4, 1.7, 2.2, 3.1, 4.9, 5.2, 5.5, 8.6, 10.2, 10.9, 10.10, 11.2,
 11.7, 11.9, 12.3) can get an AI-drafted review that a person accepts or rejects. They stay "manual" in the table below:
@@ -132,3 +132,63 @@ requirement.
 | 13.10     | 2              | pointer-gesture                                                                                                             | heuristic (flags for review)                              | heuristic |
 | 13.11     | 1              | pointer-cancellation                                                                                                        | heuristic (flags for review)                              | heuristic |
 | 13.12     | 3              | motion-actuation                                                                                                            | heuristic (flags for review)                              | heuristic |
+
+## Decisions (answered 2026-12-18)
+
+From the four-phase plan that raised coverage (all built; the plan itself is in git history). Numbers such as 0.1 are its
+items.
+
+1. **Dormant rules (0.1): turn them on for real**, as checks that can fail. No "warnings first" stage. Rules too weak
+   to decide (`hidden-content`, `focus-order-semantics`) make their requirement manual. Deprecated rules stay off.
+2. **Probe failure (0.2): a crashed or timed-out probe gives `unable_to_verify`.** Approved to edit
+   `contract/requirement-status.ts`.
+3. **False failures (0.5): fix them directly**, one by one. A false positive means
+   fixing ComplyLoop.
+4. **Multi-criterion checks: one check per requirement.** The test map (0.6) records which official tests each check
+   covers; statuses are unchanged.
+
+5. **Requirement page wording: "Checks N of M official tests"**, counting partial as checked, with a link to the
+   test list. The numbers come from the test map (0.6).
+6. **`dir="auto"` under 8.10.2: flag for review only.**
+7. **Language detection (8.4.1, 8.8.1): add the dependency, flag-only**, never a failure. Two uses, which meets the
+   AGENTS.md rule.
+8. **Phase 3: AI drafts, a person confirms.** The AI proposal carries reasoning, model id and timestamp; the status is
+   set only by a person.
+
+9. **13.9.1: render each page in both orientations and compare** visible text and controls, plus the orientation-lock
+   detection. Measure the worker time on the portfolio and storefront projects before shipping.
+
+10. **Phase 3 scope: text and image criteria.** Media content (4.1.2, 4.1.3, 4.5, 13.7) and session limits (13.1.4) stay manual.
+11. **Phase 3 inputs: captured at draft time**, extracts stored with the review, no screenshots kept; images fetched
+    through the SSRF guard and not stored.
+12. **Phase 3 negative verdict:** accepting `looks_wrong` creates a human-review finding (new analyzer id) and the
+    requirement fails because of it; the finding goes through normal remediation, but an automated re-audit cannot verify it: a person clears it by accepting a new `looks_ok` review or marking the requirement passed. Fixing it with AI always uses the organization's own key.
+13. **Phase 3 trigger: on demand** per requirement plus "draft all open", cached by a hash of the pack.
+
+### Phase 3: what was built
+
+- **Criteria** (`catalog/rgaa/review-criteria.ts`): the 16 manual controls a page capture can judge: 1.3, 1.4, 1.7, 2.2,
+  5.2, 5.5, 8.6, 11.2, 11.7, 11.9, 4.9, 12.3, 10.2, 10.9, 10.10, 3.1. Criteria with no manual control (6.1.x, 9.1.2,
+  11.8.3, 12.3.1 and 12.3.3, 13.4, 13.6 beyond the cryptic-content control) have nothing to attach a review to; 4.2, 4.4
+  and 4.6 stay manual because a capture cannot show what a video or audio says.
+- **Capture** (`runtime/review-capture.ts`, `review-pack.ts`): visits the project's routes through the same navigation
+  guard as an audit (`runtime/navigation-guard.ts`), extracts elements per pack kind, and takes a transient JPEG per image
+  element for a vision model. Nothing but extracts is stored.
+- **Draft** (`src/ai/requirement-review.ts`): schema-validated verdict, confidence, reasoning and observations. A vision
+  criterion without pictures (text-only model) is capped at `unsure`. Only the organization's own key is used.
+- **Storage:** `requirement_ai_reviews` (status `queued|ready|failed|accepted|rejected|superseded`), job trigger
+  `review_requirement`, evidence kind `requirement_ai_review`.
+- **Decision** (`decideRequirementReviewAction`, `project.decide`): accept `looks_ok` records a human pass linked to the
+  review; accept `looks_wrong` creates a human-review finding (analyzer `human-review`, site location) and the manual
+  requirement derives `failed` from it; reject only closes the draft. An `unsure` draft can only be rejected. A later
+  human pass, or an accepted `looks_ok`, closes the open human-review findings.
+- **Fixture sanity check (2026-12-21, by Claude reading the fixtures, not a model run):** all 16 expected verdicts in
+  `scripts/review-eval-fixtures.ts` match what a careful reviewer would give (8 controls, one ok and one wrong each).
+  This is not the agreement-rate gate: it tests the fixtures, not the configured model or the prompt. Gaps: the
+  fixtures cover 8 of the 16 review controls (none for `ctl-captcha-alt`, `ctl-css-disabled-content`,
+  `ctl-image-description-relevant`, `ctl-info-not-color-only`, `ctl-nontemporal-media-alt-relevant`,
+  `ctl-sensory-rule-relevant`, `ctl-sitemap-relevant`, `ctl-table-summary-relevant`), only one uses an image, and every
+  pair is clear-cut, so none sits near a verdict boundary.
+- **Not done:** the agreement-rate eval (`npm run review:eval`) has no result. Free gateway models fail it (no
+  structured output, or too slow); it needs a paid model with vision, such as `anthropic/claude-haiku-5.5`. Retention
+  of old review rows.

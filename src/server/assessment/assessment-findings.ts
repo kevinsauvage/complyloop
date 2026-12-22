@@ -24,6 +24,12 @@ import type {
   Project,
 } from "@complyloop/analysis-core/contract/project-types";
 import { describeFix, previewFixedLine } from "@complyloop/analysis-core/fixes";
+import {
+  isLinkCrawlCheck,
+  type LinkCrawl,
+  linkCrawlCovers,
+  linkCrawlLeftPage,
+} from "@complyloop/analysis-core/runtime/site-level/link-check";
 import { scanFile } from "@complyloop/analysis-core/scan";
 import type { RawFinding } from "@complyloop/analysis-core/types";
 import { resolveInside } from "@complyloop/analysis-core/workspace-path";
@@ -31,6 +37,7 @@ import { resolveInside } from "@complyloop/analysis-core/workspace-path";
 import { deterministicExplanation } from "@/ai/explainer";
 
 import { appendEvidence, type ProjectRows } from "../workspace/project-rows";
+import { pathnameOfUrl } from "./runtime-coverage";
 
 /** Source: snippet first (line numbers drift). DOM: the selector (contrast failures share snippets). */
 export function sameInstance(
@@ -164,7 +171,7 @@ function findingLocationMatchesScope(
   return scopedFileSet.has(location.filePath);
 }
 
-export interface ReconcileControlFindingsInput {
+export interface ReconcileControlFindingsInput extends RuntimeAuditFacts {
   rows: ProjectRows;
   project: Project;
   control: Control;
@@ -175,25 +182,8 @@ export interface ReconcileControlFindingsInput {
   dismissedFindings: Finding[];
   resolvedFindings?: Finding[];
   scopedFileSet: Set<string> | null;
-  runtimeRan: boolean;
-  runtimeScannedRoutes?: ReadonlySet<string>;
-  runtimeFailedRoutes?: ReadonlySet<string>;
-  /** The check's runtime probe failed: its absence of findings proves nothing. */
-  probeFailed?: boolean;
-  /** Untied run: still closes its own origin's findings, never statuses. */
-  untiedRuntimeOrigin?: string;
   fileTextCache?: FileTextCache;
   onFindingResolved: (finding: Finding) => void;
-}
-
-function pathnameOfLocation(finding: Finding): string | null {
-  if (!isDomLocation(finding.location)) return null;
-  try {
-    const pathname = new URL(finding.location.url).pathname.replace(/\/+$/, "");
-    return pathname === "" ? "/" : pathname;
-  } catch {
-    return null;
-  }
 }
 
 function originOfLocation(finding: Finding): string | undefined {
@@ -217,43 +207,100 @@ function isRuntimeOwnedFinding(finding: Finding): boolean {
   return engineFor(finding) === "runtime";
 }
 
-export function shouldResolveOpenFinding(input: {
-  finding: Finding;
-  scopedFileSet: Set<string> | null;
+/** Runtime evidence is per page: a page nobody audited this run proves nothing about its findings. */
+interface RuntimeAuditFacts {
   runtimeRan: boolean;
+  /** Untied run: still closes its own origin's findings, never statuses. */
   untiedRuntimeOrigin?: string;
   runtimeScannedRoutes?: ReadonlySet<string>;
   runtimeFailedRoutes?: ReadonlySet<string>;
+  siteLevelChecksRan?: boolean;
+  linkCrawl?: LinkCrawl;
+  /** The check's runtime probe failed: its absence of findings proves nothing. */
   probeFailed?: boolean;
-}): boolean {
-  if (isRuntimeOwnedFinding(input.finding)) {
-    if (input.probeFailed) return false;
-    const route = isDomLocation(input.finding.location)
-      ? pathnameOfLocation(input.finding)
-      : null;
-    if (route !== null) {
-      if (input.runtimeFailedRoutes?.has(route)) return false;
-      if (input.runtimeScannedRoutes?.has(route)) {
-        if (
-          input.untiedRuntimeOrigin === undefined ||
-          originOfLocation(input.finding) === input.untiedRuntimeOrigin
-        ) {
-          return true;
-        }
-      }
-    }
-    if (input.runtimeRan) return true;
-    return (
-      input.untiedRuntimeOrigin !== undefined &&
-      originOfLocation(input.finding) === input.untiedRuntimeOrigin
-    );
-  }
+}
+
+function wasRendered(url: string, audit: RuntimeAuditFacts): boolean {
+  const route = pathnameOfUrl(url);
+  return (
+    route !== null &&
+    audit.runtimeScannedRoutes?.has(route) === true &&
+    audit.runtimeFailedRoutes?.has(route) !== true
+  );
+}
+
+function runtimeAuditCovers(
+  finding: Finding,
+  audit: RuntimeAuditFacts,
+): boolean {
+  if (audit.probeFailed) return false;
   if (
-    !findingLocationMatchesScope(input.finding.location, input.scopedFileSet)
+    audit.untiedRuntimeOrigin !== undefined &&
+    originOfLocation(finding) !== audit.untiedRuntimeOrigin
   ) {
     return false;
   }
-  return true;
+  if (isDomLocation(finding.location)) {
+    const pageRendered = wasRendered(finding.location.url, audit);
+    if (isLinkCrawlCheck(finding.checkId)) {
+      return (
+        audit.linkCrawl !== undefined &&
+        linkCrawlCovers(audit.linkCrawl, finding.location, pageRendered)
+      );
+    }
+    return pageRendered;
+  }
+  if (
+    isSiteLocation(finding.location) &&
+    !(
+      audit.siteLevelChecksRan &&
+      finding.location.pages.every((page) => wasRendered(page, audit))
+    )
+  ) {
+    return false;
+  }
+  return (
+    audit.runtimeRan ||
+    (audit.untiedRuntimeOrigin !== undefined &&
+      !audit.runtimeFailedRoutes?.size)
+  );
+}
+
+export function shouldResolveOpenFinding(
+  input: RuntimeAuditFacts & {
+    finding: Finding;
+    scopedFileSet: Set<string> | null;
+  },
+): boolean {
+  return isRuntimeOwnedFinding(input.finding)
+    ? runtimeAuditCovers(input.finding, input)
+    : findingLocationMatchesScope(input.finding.location, input.scopedFileSet);
+}
+
+/** True when a page this finding needs left the audited routes (for links: the crawl too). */
+export function isRouteOutOfScope(
+  finding: Finding,
+  configuredRoutes: ReadonlySet<string>,
+  linkCrawl?: LinkCrawl,
+): boolean {
+  if (isLinkCrawlCheck(finding.checkId) && isDomLocation(finding.location)) {
+    const route = pathnameOfUrl(finding.location.url);
+    return (
+      route !== null &&
+      !configuredRoutes.has(route) &&
+      linkCrawl !== undefined &&
+      linkCrawlLeftPage(linkCrawl, finding.location)
+    );
+  }
+  const urls = isDomLocation(finding.location)
+    ? [finding.location.url]
+    : isSiteLocation(finding.location)
+      ? finding.location.pages
+      : [];
+  return urls.some((url) => {
+    const route = pathnameOfUrl(url);
+    return route !== null && !configuredRoutes.has(route);
+  });
 }
 
 export function reconcileControlFindings(
@@ -269,12 +316,6 @@ export function reconcileControlFindings(
     openFindings,
     dismissedFindings,
     resolvedFindings = [],
-    scopedFileSet,
-    runtimeRan,
-    runtimeScannedRoutes,
-    runtimeFailedRoutes,
-    probeFailed,
-    untiedRuntimeOrigin,
     fileTextCache,
     onFindingResolved,
   } = input;
@@ -359,19 +400,7 @@ export function reconcileControlFindings(
 
   for (const finding of openFindings) {
     if (matchedIds.has(finding.id)) continue;
-    if (
-      !shouldResolveOpenFinding({
-        finding,
-        scopedFileSet,
-        runtimeRan,
-        runtimeScannedRoutes,
-        runtimeFailedRoutes,
-        probeFailed,
-        untiedRuntimeOrigin,
-      })
-    ) {
-      continue;
-    }
+    if (!shouldResolveOpenFinding({ ...input, finding })) continue;
     finding.status = "resolved";
     finding.resolvedNote = "No longer detected by the latest assessment.";
     appendEvidence(rows, {

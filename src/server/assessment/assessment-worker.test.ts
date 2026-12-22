@@ -225,11 +225,14 @@ const JOB_STATE_OF_STATUS: Record<string, string> = {
   cancelled: "cancelled",
 };
 
-function stubTx(jobStatus: string) {
+function stubTx(jobStatus: string, supersededBy?: string) {
   return {
-    execute: async () => [
-      { state: JOB_STATE_OF_STATUS[jobStatus], retry_count: 0 },
-    ],
+    execute: vi
+      .fn()
+      .mockResolvedValueOnce([
+        { state: JOB_STATE_OF_STATUS[jobStatus], retry_count: 0 },
+      ])
+      .mockResolvedValue(supersededBy ? [{ id: supersededBy }] : []),
   };
 }
 
@@ -389,6 +392,30 @@ describe("settleRunningAssessmentJob", () => {
         detail: expect.objectContaining({ phase: "retrying" }),
       }),
     );
+  });
+
+  it("stops a cancelled AI review", async () => {
+    vi.useFakeTimers();
+    try {
+      runRequirementReviewJob.mockImplementation(
+        (_id: string, signal: AbortSignal) =>
+          new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+      );
+      touchAssessmentJob.mockResolvedValue(false);
+      failAssessmentJob.mockResolvedValue("cancelled");
+      const pending = settleRunningAssessmentJob(
+        job({ trigger: "review_requirement", payload: { reviewId: "r1" } }),
+      );
+      await vi.advanceTimersByTimeAsync(ASSESSMENT_JOB_HEARTBEAT_MS + 1);
+      await expect(pending).resolves.toEqual({
+        kind: "cancelled",
+        jobId: "job-1",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps an AI review job alive while the review runs", async () => {
@@ -587,6 +614,93 @@ describe("settleRunningAssessmentJob", () => {
     );
   });
 
+  it("applies nothing when a newer commit was assessed while this job waited to retry", async () => {
+    loadProjectDb.mockResolvedValue(projectDb());
+    withProjectCheckout.mockImplementation(
+      async (_project: unknown, fn: (rootPath: string) => Promise<unknown>) =>
+        fn("/tmp/checkout"),
+    );
+    completeAssessmentJob.mockResolvedValue(undefined);
+    transaction.mockImplementationOnce(async (fn: (tx: object) => unknown) =>
+      fn(stubTx("running", "job-newer")),
+    );
+
+    await expect(
+      settleRunningAssessmentJob(
+        job({ trigger: "webhook", payload: { ref: "a", eventName: "push" } }),
+      ),
+    ).resolves.toEqual({ kind: "succeeded", jobId: "job-1" });
+    expect(applyAssessmentPayload).not.toHaveBeenCalled();
+    expect(insertEvidence).toHaveBeenCalledOnce();
+    expect(insertEvidence).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        detail: expect.objectContaining({
+          phase: "superseded",
+          supersededBy: "job-newer",
+        }),
+      }),
+    );
+  });
+
+  it("records no failure when the scan throws after the job was cancelled", async () => {
+    loadProjectDb.mockResolvedValue(projectDb());
+    withProjectCheckout.mockImplementation(
+      async (_project: unknown, fn: (rootPath: string) => Promise<unknown>) =>
+        fn("/tmp/checkout"),
+    );
+    scanAssessment.mockRejectedValue(new Error("page timed out"));
+    // The queue no longer has this attempt: cancelled before the heartbeat saw it.
+    failAssessmentJob.mockResolvedValue("cancelled");
+
+    await expect(settleRunningAssessmentJob(job())).resolves.toEqual({
+      kind: "cancelled",
+      jobId: "job-1",
+    });
+    expect(insertEvidence).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it("aborts the running scan once the heartbeat sees the cancel", async () => {
+    vi.useFakeTimers();
+    try {
+      loadProjectDb.mockResolvedValue(projectDb());
+      withProjectCheckout.mockImplementation(
+        async (_project: unknown, fn: (rootPath: string) => Promise<unknown>) =>
+          fn("/tmp/checkout"),
+      );
+      scanAssessment.mockImplementation(
+        (_input: unknown, { signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+      );
+      touchAssessmentJob.mockResolvedValue(false);
+
+      const pending = settleRunningAssessmentJob(job());
+      await vi.advanceTimersByTimeAsync(ASSESSMENT_JOB_HEARTBEAT_MS + 1);
+      await expect(pending).resolves.toEqual({
+        kind: "cancelled",
+        jobId: "job-1",
+      });
+      expect(failAssessmentJob).not.toHaveBeenCalled();
+      expect(insertEvidence).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stores a failure message without the tokens it quotes", async () => {
+    loadProjectDb.mockResolvedValue(projectDb());
+    const token = `ghs_${"a".repeat(36)}`;
+    withProjectCheckout.mockRejectedValue(new Error(`push with ${token} died`));
+    failAssessmentJob.mockResolvedValue("failed");
+
+    await settleRunningAssessmentJob(job());
+    const [, record] = insertEvidence.mock.calls[0] ?? [];
+    expect(record.detail.error).toBe("push with *** died");
+  });
+
   it("discards the run when the job is cancelled mid-apply", async () => {
     loadProjectDb.mockResolvedValue(projectDb());
     withProjectCheckout.mockImplementation(
@@ -658,6 +772,7 @@ describe("processNextAssessmentJob", () => {
         authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
+        signal: expect.any(AbortSignal),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();
@@ -786,6 +901,7 @@ describe("processNextAssessmentJob", () => {
         authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
+        signal: expect.any(AbortSignal),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalledWith(
@@ -1039,6 +1155,7 @@ describe("processNextAssessmentJob", () => {
         authoritative: false,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
+        signal: expect.any(AbortSignal),
       },
     );
     expect(applyAssessmentPayload).not.toHaveBeenCalled();
@@ -1116,6 +1233,7 @@ describe("processNextAssessmentJob", () => {
         authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
+        signal: expect.any(AbortSignal),
       },
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();

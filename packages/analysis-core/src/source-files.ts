@@ -87,6 +87,17 @@ export function listSourceFiles(
     .sort((a, b) => a.localeCompare(b));
 }
 
+/** For paths listed without a checkout (a git tree from the API), always `/`-separated. */
+export function isSourceFilePath(
+  posixRelativePath: string,
+  extensions: SourceExtensionSet = "script",
+): boolean {
+  return matchesSourceSet(
+    posixRelativePath.split("/").join(path.sep),
+    extensions,
+  );
+}
+
 export function hasSourceFiles(
   rootPath: string,
   extensions: SourceExtensionSet = "script",

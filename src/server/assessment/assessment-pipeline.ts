@@ -15,21 +15,28 @@ import {
   applyAssessmentPayload,
   type ProjectSlice,
 } from "@complyloop/db/repo/apply";
-import { getAssessmentJobStatus } from "@complyloop/db/repo/assessment-jobs";
+import {
+  findSupersedingAssessmentJob,
+  getAssessmentJobStatus,
+} from "@complyloop/db/repo/assessment-jobs";
 import { insertEvidence } from "@complyloop/db/repo/evidence";
 import { loadProjectRuntime } from "@complyloop/db/workspace-load";
 
 import type { AssessmentJobStage } from "@/core/assessment/assessment-jobs";
 
 import { reportWarning } from "../observability";
-import { loadProjectDb, withProjectLock } from "../workspace/db";
+import { loadProjectDb, withProjectLockForWorker } from "../workspace/db";
 import { type AssessmentRunResult, reconcileAssessment } from "./assessment";
+import { storedJobError } from "./assessment-job-lease";
 import {
   type AssessmentJob,
   AssessmentJobCancelledError,
 } from "./assessment-jobs";
 import type { AssessmentScanResult } from "./assessment-scan";
 export { toPipelineInput } from "./assessment-scratch";
+
+/** `superseded`: a newer commit was already applied while this job waited for its retry. */
+export type ApplyOutcome = "applied" | "superseded";
 
 /**
  * Reconciles against rows loaded under the lock, not the pre-scan slice, so mid-scan user edits
@@ -44,16 +51,36 @@ export async function applyAuthoritativeAssessment(input: {
   trigger: string;
   controls?: readonly Control[];
   onStage?: (stage: AssessmentJobStage) => void;
-}): Promise<void> {
+}): Promise<ApplyOutcome> {
   const { project, job, scan, rootPath, collectAlerts, trigger } = input;
   const drizzle = await getDrizzle();
-  await drizzle.transaction(async (tx) => {
+  return drizzle.transaction(async (tx) => {
     await acquireNamedPostgresAdvisoryLock(tx, projectWriteLockKey(project.id));
     // Re-check the job inside the transaction: a cancel after the worker's pre-apply check must discard the run.
     if (
       (await getAssessmentJobStatus(tx, job.id, job.attempts)) !== "running"
     ) {
       throw new AssessmentJobCancelledError(job.id);
+    }
+
+    const newerJobId = await findSupersedingAssessmentJob(
+      tx,
+      project.id,
+      job.id,
+    );
+    if (newerJobId) {
+      await insertEvidence(tx, {
+        kind: "assessment_job",
+        summary: `Assessment job ${job.id} was not applied: a newer commit of "${project.name}" is already assessed.`,
+        projectId: project.id,
+        detail: {
+          phase: "superseded",
+          jobId: job.id,
+          trigger: job.trigger,
+          supersededBy: newerJobId,
+        },
+      });
+      return "superseded";
     }
 
     // `reconcileAssessment` clones its input, so `baseline` stays the pre-reconcile slice for the no-op diff.
@@ -117,6 +144,7 @@ export async function applyAuthoritativeAssessment(input: {
           : {}),
       },
     });
+    return "applied";
   });
 }
 
@@ -190,7 +218,7 @@ export async function recordAssessmentFailureEvidence(input: {
     if (!project) return;
     const errorMessage =
       error instanceof Error ? error.message : "Assessment job failed.";
-    await withProjectLock(projectId, async (tx) => {
+    await withProjectLockForWorker(projectId, async (tx) => {
       await insertEvidence(tx, {
         kind: "assessment_job",
         summary:
@@ -202,7 +230,7 @@ export async function recordAssessmentFailureEvidence(input: {
           phase,
           jobId: job.id,
           attempts: job.attempts,
-          error: errorMessage,
+          error: storedJobError(errorMessage),
         },
       });
     });

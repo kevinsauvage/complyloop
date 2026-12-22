@@ -160,6 +160,16 @@ export async function findProjectsByGithubRepoId(
   );
 }
 
+/** Every project whose pushes reach us through a GitHub App installation. */
+export async function listInstalledGithubProjects(
+  drizzle: DrizzleDb,
+): Promise<DeliveryProject[]> {
+  return findDeliveryProjects(
+    drizzle,
+    sql`(${projects.payload}->'github'->>'installationId') IS NOT NULL`,
+  );
+}
+
 export interface DeliveryProject {
   id: string;
   orgId: string;

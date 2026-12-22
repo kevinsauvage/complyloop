@@ -1,6 +1,8 @@
 import type { CheckId } from "../../check-registry.ts";
+import { htmlValidateMappedCheckIds } from "../html-validate-map.ts";
 
 export const FORCED_AXE_PROBE_ID = "axe-forced-rules";
+export const HTML_VALIDATE_PROBE_ID = "html-validate";
 
 /** Probes that emit several checks; every other probe emits the check of its own id. */
 const PROBE_CHECKS: Readonly<Record<string, readonly CheckId[]>> = {
@@ -19,6 +21,7 @@ const PROBE_CHECKS: Readonly<Record<string, readonly CheckId[]>> = {
     "table-headers",
     "table-caption",
   ],
+  [HTML_VALIDATE_PROBE_ID]: htmlValidateMappedCheckIds(),
 };
 
 export function checkIdsForFailedProbes(

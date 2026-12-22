@@ -14,11 +14,9 @@ import { scanRuntime } from "./scan";
 import {
   allowRuntimeNavigation,
   assertSafeRuntimeUrl,
-  assertStableRuntimeDns,
   createCachedDnsLookup,
-  createRedirectHopGuard,
   type DnsLookup,
-  TOO_MANY_REDIRECTS_MESSAGE,
+  resolveSafeRuntimeUrl,
   UNSAFE_RUNTIME_PORT_MESSAGE,
   UNSAFE_RUNTIME_URL_MESSAGE,
 } from "./url-safety";
@@ -194,44 +192,6 @@ describe("assertSafeRuntimeUrl", () => {
   });
 });
 
-describe("assertStableRuntimeDns", () => {
-  it("blocks navigation when the host flips from public to private", async () => {
-    const rebinding = vi
-      .fn<DnsLookup>()
-      .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
-      .mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
-
-    await expect(
-      assertStableRuntimeDns("https://evil.example.com", { lookup: rebinding }),
-    ).rejects.toThrow(UNSAFE_RUNTIME_URL_MESSAGE);
-    expect(rebinding).toHaveBeenCalledTimes(2);
-  });
-
-  it("rejects when the address set differs between checks", async () => {
-    const shifting = vi
-      .fn<DnsLookup>()
-      .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
-      .mockResolvedValueOnce([{ address: "93.184.216.35", family: 4 }]);
-
-    await expect(
-      assertStableRuntimeDns("https://shift.example.com", {
-        lookup: shifting,
-      }),
-    ).rejects.toThrow(/different addresses/);
-  });
-
-  it("allows a stable resolution", async () => {
-    const stable = vi
-      .fn<DnsLookup>()
-      .mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
-
-    await expect(
-      assertStableRuntimeDns("https://preview.example.com", { lookup: stable }),
-    ).resolves.toBe("https://preview.example.com/");
-    expect(stable).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe("scanRuntime SSRF gate", () => {
   it("refuses scans when the base URL resolves to a private IP", async () => {
     const scanner = vi.fn(async () => ({ pages: [], pageFailures: [] }));
@@ -259,6 +219,8 @@ describe("scanRuntime SSRF gate", () => {
   });
 
   it("allows scans when DNS resolves to a public address", async () => {
+    // Only the injected lookup resolves: the link crawl must not dial a real host.
+    dnsLookupMock.mockRejectedValue(new Error("ENOTFOUND"));
     const scanner = vi.fn(async () => ({
       pages: [{ url: "https://preview.example.com/", violations: [] }],
       pageFailures: [],
@@ -341,16 +303,36 @@ describe("allowRuntimeNavigation", () => {
   });
 });
 
-describe("createRedirectHopGuard", () => {
-  it("allows up to the max document hops then throws", () => {
-    const guard = createRedirectHopGuard(2);
-    guard.countHop("document");
-    guard.countHop("script");
-    guard.countHop("document");
-    expect(guard.hops()).toBe(2);
-    expect(() => guard.countHop("document")).toThrow(
-      TOO_MANY_REDIRECTS_MESSAGE,
-    );
+describe("resolveSafeRuntimeUrl", () => {
+  const publicRecord = { address: "93.184.216.34", family: 4 };
+
+  it.each(["0.0.0.0", "::"])(
+    "never hands out %s, which connects to this machine",
+    async (address) => {
+      const { records } = await resolveSafeRuntimeUrl("https://a.test/", {
+        lookup: async () => [
+          { address, family: address === "::" ? 6 : 4 },
+          publicRecord,
+        ],
+      });
+      expect(records).toEqual([publicRecord]);
+      await expect(
+        resolveSafeRuntimeUrl("https://a.test/", {
+          lookup: async () => [{ address, family: address === "::" ? 6 : 4 }],
+        }),
+      ).rejects.toThrow();
+    },
+  );
+
+  it("accepts a public IPv6 literal and refuses a private one", async () => {
+    const lookup = vi.fn();
+    await expect(
+      resolveSafeRuntimeUrl("https://[2606:4700:4700::1111]/", { lookup }),
+    ).resolves.toMatchObject({ records: [] });
+    await expect(
+      resolveSafeRuntimeUrl("https://[::1]/", { lookup }),
+    ).rejects.toThrow(UNSAFE_RUNTIME_URL_MESSAGE);
+    expect(lookup).not.toHaveBeenCalled();
   });
 });
 

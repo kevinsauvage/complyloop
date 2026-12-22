@@ -44,14 +44,13 @@ export function isDatabaseSslInsecureEnabled(
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
-/** If the OS resolver NXDOMAINs the host (common right after Aiven create), connect by IP from public DNS. */
 export async function createPostgresClient(
   connectionString: string,
-  options: { max?: number; debug?: boolean } = {},
+  options: { max?: number } = {},
 ): Promise<ReturnType<typeof postgres>> {
   const parsed = new URL(connectionString);
   const hostname = parsed.hostname;
-  const host = await resolveHostname(hostname);
+  const host = await connectHost(hostname);
 
   const sslmode = parsed.searchParams.get("sslmode")?.toLowerCase() ?? null;
   const allowInsecureSsl = isDatabaseSslInsecureEnabled();
@@ -62,14 +61,12 @@ export async function createPostgresClient(
     hostname === "[::1]";
   const e2eHarness = process.env.E2E_PROD_HARNESS === "1";
   if (
-    process.env.NODE_ENV === "production" &&
-    !allowInsecureSsl &&
     !isLocalHost &&
     !e2eHarness &&
     (sslmode === null || sslmode === "disable" || sslmode === "allow")
   ) {
     throw new Error(
-      "DATABASE_URL must set sslmode=require (or verify-ca/verify-full) in production. Set DATABASE_SSL_INSECURE=true only for a deliberately unverified CA.",
+      "DATABASE_URL must set sslmode=require (or verify-ca/verify-full) for a remote host. For a private CA, add DATABASE_SSL_INSECURE=true: the connection stays encrypted, the certificate is not verified.",
     );
   }
   const ssl = resolvePostgresSslOptions({
@@ -78,7 +75,7 @@ export async function createPostgresClient(
     allowInsecureSsl,
   });
 
-  const debug = options.debug ?? process.env.NODE_ENV !== "production";
+  const debug = process.env.DB_DEBUG === "1";
   const client = postgres({
     host,
     port: Number(parsed.port || 5432),
@@ -163,10 +160,12 @@ function wrapPostgresConnectError(
   return error instanceof Error ? error : new Error(message);
 }
 
-async function resolveHostname(hostname: string): Promise<string> {
+/** The name, so reconnects follow a failover; an IP from public DNS only when the OS cannot resolve it (new Aiven hosts). */
+async function connectHost(hostname: string): Promise<string> {
+  const name = hostname.replace(/^\[|\]$/g, "");
   try {
-    const result = await dns.lookup(hostname);
-    return result.address;
+    await dns.lookup(name);
+    return name;
   } catch {
     const resolver = new dns.Resolver();
     resolver.setServers(["8.8.8.8", "1.1.1.1"]);
@@ -245,8 +244,18 @@ export function projectWriteLockKey(projectId: string): string {
   return `project-write:${projectId}`;
 }
 
+/** Serializes enqueues, so two pushes cannot both miss the job they should fold into. */
+export function assessmentEnqueueLockKey(projectId: string): string {
+  return `assessment-enqueue:${projectId}`;
+}
+
 export function orgWriteLockKey(userId: string): string {
   return `org-write:${userId}`;
+}
+
+/** Taken after `orgWriteLockKey(userId)`, and in org id order when several are needed. */
+export function orgMembersLockKey(orgId: string): string {
+  return `org-members:${orgId}`;
 }
 
 export function orgAiWriteLockKey(orgId: string): string {

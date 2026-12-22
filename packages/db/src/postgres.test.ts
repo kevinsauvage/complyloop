@@ -1,8 +1,29 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const connect = vi.hoisted(() => vi.fn());
+const lookup = vi.hoisted(() => vi.fn());
+const resolve4 = vi.hoisted(() => vi.fn());
+
+vi.mock("postgres", () => ({
+  default: (options: unknown) => {
+    connect(options);
+    return Object.assign(async () => [], { end: async () => {} });
+  },
+}));
+vi.mock("node:dns/promises", () => ({
+  default: {
+    lookup,
+    Resolver: class {
+      setServers() {}
+      resolve4 = resolve4;
+    },
+  },
+}));
 
 import type { DrizzleDb } from "./postgres.ts";
 import {
   acquireNamedPostgresAdvisoryLock,
+  createPostgresClient,
   isDatabaseSslInsecureEnabled,
   projectWriteLockKey,
   resolvePostgresSslOptions,
@@ -106,5 +127,57 @@ describe("withNamedPostgresAdvisoryLock", () => {
 
     expect(tx.execute).toHaveBeenCalledOnce();
     expect(fn).toHaveBeenCalledWith(tx);
+  });
+});
+
+describe("createPostgresClient", () => {
+  const REMOTE = "postgres://u:p@db.example.com:5432/app";
+
+  beforeEach(() => {
+    connect.mockClear();
+    lookup.mockResolvedValue({ address: "10.0.0.1", family: 4 });
+    vi.stubEnv("DATABASE_SSL_INSECURE", "");
+    vi.stubEnv("E2E_PROD_HARNESS", "");
+    vi.stubEnv("DB_DEBUG", "");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses plaintext to a remote host whatever NODE_ENV says", async () => {
+    vi.stubEnv("NODE_ENV", undefined);
+    await expect(createPostgresClient(REMOTE)).rejects.toThrow(/sslmode/);
+    vi.stubEnv("DATABASE_SSL_INSECURE", "true");
+    await expect(createPostgresClient(REMOTE)).rejects.toThrow(/sslmode/);
+    expect(connect).not.toHaveBeenCalled();
+    await createPostgresClient("postgres://u:p@localhost:5432/app");
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
+  it("connects by name so a failover to another address is followed", async () => {
+    await createPostgresClient(`${REMOTE}?sslmode=require`);
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({ host: "db.example.com" }),
+    );
+  });
+
+  it("falls back to public DNS only when the OS cannot resolve the host", async () => {
+    lookup.mockRejectedValue(new Error("ENOTFOUND"));
+    resolve4.mockResolvedValue(["203.0.113.9"]);
+    await createPostgresClient(`${REMOTE}?sslmode=require`);
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: "203.0.113.9",
+        ssl: { rejectUnauthorized: true, servername: "db.example.com" },
+      }),
+    );
+  });
+
+  it("logs SQL only with DB_DEBUG=1", async () => {
+    await createPostgresClient(`${REMOTE}?sslmode=require`);
+    expect(connect.mock.calls[0]?.[0]).not.toHaveProperty("debug");
+    vi.stubEnv("DB_DEBUG", "1");
+    await createPostgresClient(`${REMOTE}?sslmode=require`);
+    expect(connect.mock.calls[1]?.[0]).toHaveProperty("debug");
   });
 });

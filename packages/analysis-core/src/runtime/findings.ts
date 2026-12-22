@@ -18,6 +18,7 @@ import {
 import { rawFindingFromDom } from "./raw-finding-from-dom.ts";
 import { normalizeRoutes } from "./routes.ts";
 import { runSiteLevelChecks } from "./site-level/checks.ts";
+import type { LinkCrawl } from "./site-level/link-check.ts";
 import type { RuntimePageSnapshot } from "./site-level/types.ts";
 
 interface AxeNodeLike {
@@ -59,6 +60,7 @@ export interface RuntimeScanResult {
   siteLevelChecksRan?: boolean;
   htmlValidateRan?: boolean;
   linkCheckRan?: boolean;
+  linkCrawl?: LinkCrawl;
   applicabilityFacts?: ReadonlyMap<CheckId, string>;
   probeFailures?: string[];
   /** Sibling pages keep their findings; a total outage still surfaces as `error`. */

@@ -31,10 +31,16 @@ afterEach(() => {
 describe("github token encryption", () => {
   it("round-trips encrypt/decrypt", async () => {
     const { encryptToken, decryptToken } = await import("./github-tokens");
-    const entry = encryptToken("gho_secret_token");
+    const entry = encryptToken("gho_secret_token", "user-1");
     expect(entry.v).toBe(1);
     expect(entry.ciphertext).not.toContain("gho_secret_token");
-    expect(decryptToken(entry)).toBe("gho_secret_token");
+    expect(decryptToken(entry, "user-1")).toBe("gho_secret_token");
+  });
+
+  it("does not open one user's token for another user", async () => {
+    const { encryptToken, decryptToken } = await import("./github-tokens");
+    const entry = encryptToken("gho_secret_token", "user-1");
+    expect(() => decryptToken(entry, "user-2")).toThrow();
   });
 
   it("fails loudly when AUTH_SECRET is missing", async () => {
@@ -84,8 +90,8 @@ describe("getStoredGitHubTokenWithExpiry", () => {
   it("returns decrypted token with refresh and expiry", async () => {
     const { encryptToken, getStoredGitHubTokenWithExpiry } =
       await import("./github-tokens");
-    const encrypted = encryptToken("gho_access");
-    const encryptedRefresh = encryptToken("gho_refresh");
+    const encrypted = encryptToken("gho_access", "user-1");
+    const encryptedRefresh = encryptToken("gho_refresh", "user-1");
     getDrizzle.mockResolvedValue({
       select: vi.fn(() => ({
         from: vi.fn(() => ({
@@ -119,7 +125,7 @@ describe("getStoredGitHubTokenWithExpiry", () => {
       await import("./github-tokens");
     const { reportError } = await import("../observability");
     vi.mocked(reportError).mockClear();
-    const encrypted = encryptToken("gho_access");
+    const encrypted = encryptToken("gho_access", "user-1");
     getDrizzle.mockResolvedValue({
       select: vi.fn(() => ({
         from: vi.fn(() => ({

@@ -169,10 +169,12 @@ export async function proxy(req: NextRequest) {
 
   if (isLoggedIn && normalizePath(pathname) === "/login") {
     const dashboardUrl = req.nextUrl.clone();
-    dashboardUrl.pathname = safeCallbackUrl(
-      req.nextUrl.searchParams.get("callbackUrl"),
+    const target = new URL(
+      safeCallbackUrl(req.nextUrl.searchParams.get("callbackUrl")),
+      req.nextUrl,
     );
-    dashboardUrl.search = "";
+    dashboardUrl.pathname = target.pathname;
+    dashboardUrl.search = target.search;
     return NextResponse.redirect(dashboardUrl);
   }
 

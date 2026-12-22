@@ -1,9 +1,9 @@
 # Deploying ComplyLoop on Vercel
 
 > **TL;DR** — Next.js app on Vercel, Postgres on Neon/Supabase, assessments on
-> GitHub Actions. No worker process, no Docker image, no `git` CLI, no Vercel
-> Cron. App enqueues jobs → dispatches the `assessment-worker` workflow →
-> 15-min schedule backstop.
+> GitHub Actions. No worker process, no Docker image, no `git` CLI. App
+> enqueues jobs → dispatches the `assessment-worker` workflow → 15-min schedule
+> backstop. One hourly Vercel Schedule catches missed pushes.
 
 Single topology: the Next.js app (web + API) runs on Vercel; assessments
 execute on GitHub Actions runners (same Playwright Chromium family as local
@@ -23,7 +23,13 @@ Checkouts use pure-JS git (isomorphic-git).
   - No second executor: an unconfigured/failed dispatch leaves the job
     `queued` for the schedule.
   - pg-boss queue (`pgboss` schema, installed by `db:migrate`): serial per
-    project, 3 attempts with backoff, 5-min heartbeat.
+    project, 3 attempts with backoff, 20-s heartbeat.
+- **Missed pushes** — an hourly Vercel Schedule (`schedules.catch-up` in
+  `vercel.json`) runs the private function `src/app/api/schedules/catch-up`. It
+  compares each tracked branch head on GitHub with the last webhook job and the
+  last assessment, and queues a head neither has seen. The function has no
+  public URL, so there is no secret to manage. Run it by hand with
+  `vercel schedules invoke catch-up`.
 - **Checkouts** — Ephemeral isomorphic-git shallow clone per job into `/tmp`;
   deleted after.
 - **Browsers** — Playwright Chromium (`npx playwright install chromium`,
@@ -43,7 +49,13 @@ exhausts direct connections):
   in `packages/db/src/postgres.ts`).
 
 Migrations run **on every deploy**: Vercel picks up the `vercel-build` script
-(`db:migrate && build`), so the schema is current before the app starts.
+(`build`, then `db:migrate`), so a failed build never leaves the live app on a
+newer schema, and the schema is current before the deployment is promoted.
+
+Every host that is not local needs `sslmode=require` (or `verify-full`) in
+`DATABASE_URL`, whatever `NODE_ENV` says; the connection is refused otherwise.
+Set `DB_DEBUG=1` to log SQL.
+
 For the very first deploy (or a wiped database), run once from your machine:
 
 ```bash
@@ -65,7 +77,9 @@ ever appears in the output. Workspace-external native deps
 `node_modules` (they depend on `__dirname`/self-`require()` at runtime).
 
 Runtime behavior: claims and runs queued jobs in batches until idle or
-`ASSESSMENT_WORKER_MAX_MS` (default 20 min) elapses; `ASSESSMENT_WORKER_CONCURRENCY`
+`ASSESSMENT_WORKER_MAX_MS` (default 20 min) elapses. Idle includes failed jobs
+waiting for their next attempt: the drain waits for them within its budget. On
+SIGTERM, SIGINT or a crash it hands claimed jobs back to the queue. `ASSESSMENT_WORKER_CONCURRENCY`
 bounds the in-process pool and per-project claims serialize concurrent jobs. It exits
 non-zero only when the batch itself crashes (DB down, missing env) —
 per-job failures and retries are recorded in Postgres, so the workflow run
@@ -89,10 +103,14 @@ The dispatch needs a fine-grained PAT with Actions write on the app repo:
 `APP_REPO_FULL_NAME` (`owner/repo`) or Vercel's `VERCEL_GIT_REPO_OWNER` /
 `VERCEL_GIT_REPO_SLUG`.
 
-The worker itself needs repo secrets `DATABASE_URL` (pooled Postgres) plus
-`COMPLYLOOP_APP_ID` / `COMPLYLOOP_APP_PRIVATE_KEY` — same values as Vercel's
-`GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY` (the `GITHUB_` prefix is reserved
-in Actions, so the workflow maps them).
+The worker itself needs these repo secrets, with the same values as on Vercel:
+
+- `DATABASE_URL` (pooled Postgres, with `sslmode=require`).
+- `COMPLYLOOP_APP_ID` / `COMPLYLOOP_APP_PRIVATE_KEY`: Vercel's `GITHUB_APP_ID` /
+  `GITHUB_APP_PRIVATE_KEY` (the `GITHUB_` prefix is reserved in Actions, so the
+  workflow maps them).
+- `AI_KEYS_ENCRYPTION_KEY`: without it, AI reviews fail in the worker.
+- `SENTRY_DSN`: without it, worker errors only reach the run log.
 
 A missing/rejected dispatch leaves the job `queued` for the 15-min schedule
 (a warning with code `assessment_worker_dispatch_failed` marks those runs in
@@ -101,7 +119,7 @@ job instead of stacking a duplicate scan.
 
 The old curl sweep (`assessment-sweep.yml`, retired) hit a Vercel worker
 route every 5 min; it stays retired — the GH executor is the only drain
-path. There is no Vercel Cron — Hobby plans only allow daily schedules.
+path. The hourly Vercel Schedule only queues jobs; it never runs them.
 
 The drain loops batch after batch until the queue is idle or its wall-clock
 budget (`ASSESSMENT_WORKER_MAX_MS`, default 20 min) runs out;
@@ -241,7 +259,7 @@ on organization deletion; disconnecting a project leaves them untouched.
 - [ ] Remote Postgres reachable; `db:migrate` applied from local machine
 - [ ] All env vars set, `GH_WORKER_DISPATCH_TOKEN` configured, no placeholders
 - [ ] Basic Auth credentials set (private preview); remove them at public launch
-- [ ] Worker workflow firing (Actions tab: dispatch on enqueue + every-15-min schedule) + `DATABASE_URL` / `COMPLYLOOP_APP_ID` / `COMPLYLOOP_APP_PRIVATE_KEY` repo secrets set + `GH_WORKER_DISPATCH_TOKEN` on Vercel
+- [ ] Worker workflow firing (Actions tab: dispatch on enqueue + every-15-min schedule) + `DATABASE_URL` / `COMPLYLOOP_APP_ID` / `COMPLYLOOP_APP_PRIVATE_KEY` / `AI_KEYS_ENCRYPTION_KEY` / `SENTRY_DSN` repo secrets set + `GH_WORKER_DISPATCH_TOKEN` on Vercel
 - [ ] Sign in → connect a repo → run assessment → results appear
 - [ ] Assessment of a real repo exercises the isomorphic-git clone path
 - [ ] Push a commit → webhook re-assessment enqueues (job history shows it)

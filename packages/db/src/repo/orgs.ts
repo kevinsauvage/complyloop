@@ -7,7 +7,12 @@ import type {
 
 import { isUniqueViolation } from "../pg-errors.ts";
 import type { DrizzleDb } from "../postgres.ts";
-import { orgWriteLockKey, withNamedPostgresAdvisoryLock } from "../postgres.ts";
+import {
+  acquireNamedPostgresAdvisoryLock,
+  orgMembersLockKey,
+  orgWriteLockKey,
+  withNamedPostgresAdvisoryLock,
+} from "../postgres.ts";
 import { memberships, organizations } from "../schema.ts";
 import { membershipToRow, organizationToRow } from "./mappers.ts";
 
@@ -151,6 +156,20 @@ async function upsertMembershipById(
     });
 }
 
+/** Never an upsert: that would bring back a member removed meanwhile. */
+export async function updateMembershipRole(
+  tx: DrizzleDb,
+  membership: OrgMembership,
+): Promise<boolean> {
+  const { role, payload } = membershipToRow(membership);
+  const updated = await tx
+    .update(memberships)
+    .set({ role, payload })
+    .where(eq(memberships.id, membership.id))
+    .returning({ id: memberships.id });
+  return updated.length > 0;
+}
+
 async function findMembershipByOrgLogin(
   tx: DrizzleDb,
   orgId: string,
@@ -221,11 +240,29 @@ export async function claimMembershipsForUser(
   userId: string,
   githubLogin: string,
 ): Promise<boolean> {
+  const unclaimed = and(
+    eq(memberships.githubUserId, userId),
+    isNull(memberships.userId),
+  );
+  const invites = await tx
+    .select({ orgId: memberships.orgId })
+    .from(memberships)
+    .where(unclaimed);
+  // Re-read under each org's lock, or claiming would bring back an invite revoked meanwhile.
+  for (const orgId of [...new Set(invites.map((row) => row.orgId))].sort()) {
+    await acquireNamedPostgresAdvisoryLock(tx, orgMembersLockKey(orgId));
+  }
   const rows = await tx
     .select()
     .from(memberships)
     .where(
-      and(eq(memberships.githubUserId, userId), isNull(memberships.userId)),
+      and(
+        unclaimed,
+        inArray(
+          memberships.orgId,
+          invites.map((row) => row.orgId),
+        ),
+      ),
     );
   let changed = false;
   for (const row of rows) {
@@ -280,6 +317,10 @@ export async function provisionPersonalOrg(
   userId: string,
   githubLogin: string,
 ): Promise<{ created: boolean }> {
+  // Every signed-in page load calls this: answer the common case without a transaction or lock.
+  if (await isPersonalOrgProvisioned(drizzle, userId)) {
+    return { created: false };
+  }
   return withNamedPostgresAdvisoryLock(
     drizzle,
     orgWriteLockKey(userId),

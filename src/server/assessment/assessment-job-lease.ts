@@ -2,7 +2,6 @@ import "server-only";
 
 import type { JobAttempt } from "pg-boss";
 
-import { type AssessmentJobStatus } from "@complyloop/analysis-core/contract/assessment-jobs";
 import { ASSESSMENT_QUEUE, createJobQueue } from "@complyloop/db/job-queue";
 import { getDrizzle } from "@complyloop/db/postgres";
 import {
@@ -17,10 +16,11 @@ import {
 } from "@/core/assessment/assessment-jobs";
 
 import { reportWarning } from "../observability";
+import { redactSecrets } from "../redact";
 import { isJobPayloadWellFormed, jobFromRow } from "./assessment-jobs";
 
-/** Well below the queue's 15-minute `heartbeatSeconds`, after which pg-boss retries the job. */
-export const ASSESSMENT_JOB_HEARTBEAT_MS = 5 * 60_000;
+/** Also how fast a cancelled scan stops; the queue's own limit is the 15-minute `heartbeatSeconds`. */
+export const ASSESSMENT_JOB_HEARTBEAT_MS = 20_000;
 
 async function queue() {
   return createJobQueue(await getDrizzle());
@@ -55,6 +55,11 @@ export async function claimNextAssessmentJob(): Promise<AssessmentJob | null> {
   }
 }
 
+/** Stored in the job and in insert-only evidence: redact before cutting, or half a token survives. */
+export function storedJobError(message: string): string {
+  return redactSecrets(message).slice(0, 500);
+}
+
 /** Handed back on a fatal crash instead of staying active until the heartbeat lapses. */
 const inFlightJobs = new Map<string, JobAttempt>();
 
@@ -65,7 +70,7 @@ export async function releaseInFlightAssessmentJobs(
   if (attempts.length === 0) return 0;
   const { affected } = await (
     await queue()
-  ).fail(ASSESSMENT_QUEUE, attempts, { message: reason.slice(0, 2_000) });
+  ).fail(ASSESSMENT_QUEUE, attempts, { message: storedJobError(reason) });
   inFlightJobs.clear();
   return affected;
 }
@@ -85,19 +90,23 @@ export async function completeAssessmentJob(job: AssessmentJob): Promise<void> {
   if (affected === 0) reportStaleLease(job.id);
 }
 
+/** `cancelled`: the job already left this worker's hands, so there is no failure to record. */
 export async function failAssessmentJob(
   job: AssessmentJob,
   error: unknown,
-): Promise<AssessmentJobStatus> {
+): Promise<"failed" | "queued" | "cancelled"> {
   const message =
     error instanceof Error ? error.message : "Assessment job failed.";
   const { affected } = await (
     await queue()
   ).fail(ASSESSMENT_QUEUE, attemptOf(job), {
-    message: message.slice(0, 2_000),
+    message: storedJobError(message),
   });
   inFlightJobs.delete(job.id);
-  if (affected === 0) reportStaleLease(job.id);
+  if (affected === 0) {
+    reportStaleLease(job.id);
+    return "cancelled";
+  }
   return job.attempts >= job.maxAttempts ? "failed" : "queued";
 }
 

@@ -11,7 +11,7 @@ import {
 
 import { exceptionHasLapsed } from "@/core/requirements/requirement-human-determination";
 
-import { withProjectLock } from "../workspace/db";
+import { withProjectLockForWorker } from "../workspace/db";
 import {
   clearExpiredExceptions,
   refreshRequirementsForControls,
@@ -35,7 +35,7 @@ export async function expireLapsedExceptions(
 
   let cleared = 0;
   for (const projectId of projectIds) {
-    cleared += await withProjectLock(projectId, async (tx) => {
+    cleared += await withProjectLockForWorker(projectId, async (tx) => {
       const project = await getProjectById(tx, projectId);
       if (!project) return 0;
       const expired = clearExpiredExceptions(

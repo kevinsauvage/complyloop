@@ -408,6 +408,7 @@ export const assessmentJobEvents = pgTable(
   },
   (table) => [
     index("assessment_job_events_job_idx").on(table.jobId, table.id),
+    index("assessment_job_events_at_idx").on(table.at),
     index("assessment_job_events_project_kind_idx").on(
       table.projectId,
       table.kind,

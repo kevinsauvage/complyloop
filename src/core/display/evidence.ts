@@ -60,6 +60,7 @@ const ASSESSMENT_JOB_PHASE_DISPLAY: Record<string, EvidenceDisplay> = {
   completed: { label: "Assessment job completed", tone: "pass" },
   failed: { label: "Assessment job failed", tone: "fail" },
   cancelled: { label: "Assessment job cancelled", tone: "default" },
+  superseded: { label: "Assessment job superseded", tone: "default" },
 };
 
 /** Label + tone for an evidence record — one lookup, no parallel branches. */

@@ -93,18 +93,16 @@ export async function runAssessmentJobBatch(
 
   const results: AssessmentWorkerResult[] = [];
   let claimBudget = limit;
-  let queueIdle = false;
 
+  // Each worker stops on its own idle claim: a job of a project being scanned only becomes
+  // claimable when that scan ends, so the others must look again.
   async function worker(): Promise<void> {
-    while (!queueIdle && claimBudget > 0) {
+    while (claimBudget > 0) {
       if (deadlineAt !== undefined && Date.now() >= deadlineAt) return;
       claimBudget -= 1;
       const result = await processNextAssessmentJob();
       results.push(result);
-      if (result.kind === "idle") {
-        queueIdle = true;
-        return;
-      }
+      if (result.kind === "idle") return;
     }
   }
 

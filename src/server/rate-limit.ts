@@ -105,10 +105,6 @@ export function assertReposRateLimit(userId: string): Promise<void> {
   return assertRateLimit(`repos:${userId}`, 30, 60_000);
 }
 
-export function assertJobPollRateLimit(userId: string): Promise<void> {
-  return assertRateLimit(`job-poll:${userId}`, 60, 60_000);
-}
-
 export function assertAiReviewRateLimit(
   userId: string,
   db?: DrizzleDb,

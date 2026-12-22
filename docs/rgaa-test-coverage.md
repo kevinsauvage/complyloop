@@ -9,7 +9,7 @@ means a check addresses part of it, or only flags it. Five of these 59 criteria 
 (7.5, 8.10, 13.3 and 13.9 are flag only; 10.8 is manual); they stay listed so the totals
 compare.
 
-**Phase 2 (2026-12-18).** Flag-only checks were added for 5.6, 8.4.1, 8.8.1, 9.3, 10.4, 10.5, 10.14, 11.4, 11.10, 13.8.1 and 13.9.1 (content half), and a sitemap link check for 12.3.2. They count as partial; the rows for these criteria describe them. 10.5, 10.14, 11.4 and 12.3.2 are not in the 59 criteria below. The per-test source of truth is `catalog/rgaa/official-tests.ts`; the totals below match it. See [rgaa-coverage-plan.md](./rgaa-coverage-plan.md).
+**Phase 2 (2026-12-18).** Flag-only checks were added for 5.6, 8.4.1, 8.8.1, 9.3, 10.4, 10.5, 10.14, 11.4, 11.10, 13.8.1 and 13.9.1 (content half), and a sitemap link check for 12.3.2. They count as partial; the rows for these criteria describe them. 10.5, 10.14, 11.4 and 12.3.2 are not in the 59 criteria below. The per-test source of truth is `catalog/rgaa/official-tests.ts`; the totals below match it. See [rgaa-coverage.md](./rgaa-coverage.md#decisions-answered-2026-12-18).
 
 **State after Phase 0 (2026-12-18).** The rows below describe the code after the Phase 0 fixes. Experimental axe rules
 (`css-orientation-lock`, `td-has-header`, `table-fake-caption`) now run in a dedicated `runOnly` pass

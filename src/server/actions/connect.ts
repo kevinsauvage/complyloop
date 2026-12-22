@@ -27,12 +27,19 @@ import {
 import { resolveActiveOrgId } from "../workspace/org-queries";
 import { ensurePersonalOrgProvisioned } from "../workspace/personal-org";
 import { projectCapabilities } from "../workspace/project-capabilities";
-import { accessFromStore } from "../workspace/project-visibility";
+import {
+  type AccessContext,
+  accessFromStore,
+} from "../workspace/project-visibility";
+import { getWorkspace } from "../workspace/workspace";
 import { withConnectWrite } from "../workspace/workspace-write";
 import { refresh, requireSignedIn } from "./shared";
 
 const connectGitHubRepoInput = z.object({
-  fullName: requiredField("Select a GitHub repository.", 256),
+  fullName: requiredField("Select a GitHub repository.", 256).regex(
+    /^[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/,
+    { error: "Invalid GitHub repository name." },
+  ),
   installationId: z
     .string()
     .optional()
@@ -46,6 +53,19 @@ const connectGitHubRepoInput = z.object({
 const disconnectGitHubRepoInput = z.object({
   projectId: requiredField("Select a connected project to disconnect."),
 });
+
+function assertCanConnectIn(
+  access: AccessContext,
+  orgId: string | null | undefined,
+): string {
+  if (!orgId || !projectCapabilities(null, access, orgId).canConnect) {
+    throw new PublicError(
+      "You need admin or owner access in the active organization to connect a project.",
+      "connect",
+    );
+  }
+  return orgId;
+}
 
 export async function connectGitHubRepoAction(
   _previous: ActionState,
@@ -61,6 +81,15 @@ export async function connectGitHubRepoAction(
     );
 
     await assertConnectRateLimit(userId);
+    await ensurePersonalOrgProvisioned(userId, githubLogin ?? "");
+    const preferredOrgId = await readActiveOrgCookie();
+    // Before any GitHub call, so someone who cannot connect cannot make the server work for them.
+    const workspace = await getWorkspace();
+    assertCanConnectIn(
+      workspace.access,
+      workspace.activeOrgId ?? workspace.organizations[0]?.id,
+    );
+
     const tokenState = await getGitHubAccessTokenState();
     if (tokenState.state === "revoked") {
       throw new PublicError(
@@ -74,13 +103,8 @@ export async function connectGitHubRepoAction(
     }
     const userAccessToken = tokenState.token;
 
-    const installationId = await resolveUserInstallationForRepo({
-      userAccessToken,
-      fullName,
-      claimedInstallationId,
-    });
-
-    // The user's token, not the installation's: an installation token reports the App's permissions.
+    // The user's token, not the App's, and first: the App sees private repositories the user cannot,
+    // so looking up the installation earlier would reveal which ones exist.
     const repo = await fetchRepo(userAccessToken, fullName);
     if (!repo.canPush) {
       throw new PublicError(
@@ -88,26 +112,25 @@ export async function connectGitHubRepoAction(
         "connect",
       );
     }
+    const installationId = await resolveUserInstallationForRepo({
+      userAccessToken,
+      fullName: repo.fullName,
+      claimedInstallationId,
+    });
     const accessToken = await createInstallationAccessToken(installationId);
 
-    // The clone is slow: run it before the org lock so it does not pin a connection and a lock.
-    await assertGitHubRepoAssessable({ fullName, accessToken });
-
-    await ensurePersonalOrgProvisioned(userId, githubLogin ?? "");
-    const preferredOrgId = await readActiveOrgCookie();
+    await assertGitHubRepoAssessable({
+      fullName: repo.fullName,
+      accessToken,
+      defaultBranch: repo.defaultBranch,
+    });
 
     const connectedProjectId = await withConnectWrite(async ({ db }) => {
-      const orgId =
+      const orgId = assertCanConnectIn(
+        accessFromStore(db, userId, githubLogin),
         resolveActiveOrgId(db, userId, preferredOrgId) ??
-        db.organizations[0]?.id ??
-        null;
-      const access = accessFromStore(db, userId, githubLogin);
-      if (!orgId || !projectCapabilities(null, access, orgId).canConnect) {
-        throw new PublicError(
-          "You need admin or owner access in the active organization to connect a project.",
-          "connect",
-        );
-      }
+          db.organizations[0]?.id,
+      );
       const alreadyConnected = findConnectedGitHubProject(
         db.projects,
         fullName,

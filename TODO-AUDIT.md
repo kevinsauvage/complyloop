@@ -1,6 +1,8 @@
 # TODO — whole-repo audit (2026-12-21)
 
-Open findings from a full audit of `src/`, `packages/`, `scripts/`, `.github/` and the config. Each item has a
+**Every item is done (2026-12-22).** Delete this file once the changes are pushed.
+
+Findings from a full audit of `src/`, `packages/`, `scripts/`, `.github/` and the config. Each item has a
 concrete failure case. Tick an item and delete it once it ships; the fix lives in `git log`.
 
 **What this repo does:** ComplyLoop connects a GitHub repository, scans its React/TypeScript source (AST) and its live
@@ -12,8 +14,8 @@ at once on one Actions runner. No item below depends on high traffic.
 
 **Line references** were remapped after the E4 comment cleanup (2026-12-21).
 
-**Baseline checked:** `tsc`, `eslint` and `knip` pass; `vitest` passes (2446 tests, 51 skipped); jscpd finds 0.12 %
-duplication. 4 moderate `npm audit` advisories, already tracked in `TODO.md`.
+**State after the work (2026-12-22):** the full gate passes, with 2530 unit tests, 60 Postgres tests and all 44 e2e
+specs; `npm audit` reports 0 advisories. Three independent reviews of the changes were done and their findings fixed.
 
 **Legend:** **Must** = wrong results, security hole or data loss. **Should** = real bug at a smaller scale, risky
 code, real slowness or code that should not exist. **Nice** = small win. **Ask first** = touches `drizzle/`, `src/core/`
@@ -26,8 +28,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Must fix — trust of results
 
-### [ ] A1. A page that was never rendered counts as "covered", so its source findings are dropped
+### [x] A1. A page that was never rendered counts as "covered", so its source findings are dropped
 
+- **Done (2026-12-22):** coverage follows Next's routing rules (groups, private folders, intercepting pages, specificity); one winning route per scanned URL.
 - **Where:** `src/server/assessment/runtime-coverage.ts` (`routeFromSegments`, `routeMatches`,
   `buildRuntimeCoverage`), consumed by `filterAstFindingsForAuthority` in
   `packages/analysis-core/src/merge-findings.ts`
@@ -48,8 +51,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** `runtime-coverage.test.ts` cases: `/products/new` covers `new/page.tsx` only; `/docs` does not cover
   `docs/[...slug]`; `app/_drafts/page.tsx` has no route.
 
-### [ ] A2. A runtime finding on a page that was not audited this run is marked "resolved"
+### [x] A2. A runtime finding on a page that was not audited this run is marked "resolved"
 
+- **Done (2026-12-22):** a runtime finding resolves only when its page (or the link crawl) was checked this run; a page removed from the routes closes with reason `route_out_of_scope`.
 - **Where:** `src/server/assessment/assessment-findings.ts:220-248` (`shouldResolveOpenFinding`)
 - **Failure case:** The project audits `/` and `/contact`, and there is an open finding on `/contact`. The admin removes
   `/contact` from the runtime routes, or sitemap discovery returns more pages than `maxRuntimePages()` and `/contact`
@@ -66,8 +70,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** add a `shouldResolveOpenFinding` case: runtime ran, the finding's route is not in `runtimeScannedRoutes`,
   so the result is `false`.
 
-### [ ] A3. A retried old commit can overwrite the state of a newer commit
+### [x] A3. A retried old commit can overwrite the state of a newer commit
 
+- **Done (2026-12-22):** compares a `requestedAt` stamp refreshed on every fold, not `created_on`: a retrying job can absorb a newer push. Jobs without a ref read the branch head, so they are never stale.
 - **Where:** `src/server/assessment/assessment-pipeline.ts:38-124` (`applyAuthoritativeAssessment`),
   `src/server/assessment/assessment-jobs.ts:128-185` (coalescing only touches queued jobs)
 - **Failure case:** Job A (push `sha1`) is running. A push of `sha2` creates job B, which waits because the project
@@ -89,8 +94,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Must fix — pipeline and security
 
-### [ ] A4. A failed webhook delivery loses the push for good
+### [x] A4. A failed webhook delivery loses the push for good
 
+- **Done (2026-12-22):** projects are isolated and a partial failure still drains and answers 503. An hourly private Vercel Schedule (`/api/schedules/catch-up`) queues a branch head no job and no assessment ever saw.
 - **Where:** `src/app/api/github/webhook/route.ts:94-113`, `src/server/github/webhook.ts:259`, `:356-367`
 - **Failure case:** Postgres blips for two seconds during a push. `enqueueAssessmentJob` throws, and the route
   returns 503. GitHub does **not** redeliver failed deliveries
@@ -113,8 +119,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** a webhook unit test where the second of two routed projects throws still returns `jobIds` for the first;
   a sweep unit test (mocked Octokit) that enqueues when head ≠ last assessed head and does nothing when equal.
 
-### [ ] A5. AI requirement reviews cannot run in the production worker
+### [x] A5. AI requirement reviews cannot run in the production worker
 
+- **Done (2026-12-22):** the worker gets `AI_KEYS_ENCRYPTION_KEY` (reviews never use the operator key, so nothing else is passed) and warns when it is missing; the message points to the operator.
 - **Where:** `.github/workflows/assessment-worker.yml:403-419`, `src/server/ai/ai-config.ts:74-79`,
   `src/server/ai/secret-box.ts`, `src/server/assessment/requirement-review-worker.ts:27`
 - **Failure case:** `review_requirement` jobs run in the Actions worker and call `prepareOrgOwnAiCall`, which must
@@ -131,8 +138,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
   3. In `orgAiConfig`, map `reason === "not_configured"` to an operator-facing message, not "re-enter the key".
 - **Test:** `ai-config.test.ts`: a missing encryption key yields the operator message, not `ai_key_unreadable`.
 
-### [ ] A6. The assessment worker runs as a non-production process
+### [x] A6. The assessment worker runs as a non-production process
 
+- **Done (2026-12-22):** production env, Sentry init and flush on the drain step; `sslmode` is required for every remote host; SQL logging only with `DB_DEBUG=1`.
 - **Where:** `.github/workflows/assessment-worker.yml:403-419`, `packages/db/src/postgres.ts:63-81`,
   `scripts/assessment-worker-drain.ts`, `src/server/observability.ts:63-79`
 - **Failure case:** The drain step sets no `NODE_ENV`, and the esbuild bundle does not define it. So:
@@ -154,8 +162,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** extend `packages/db/src/postgres.test.ts`: a non-local URL without `sslmode` throws with `NODE_ENV`
   unset; debug is off unless `DB_DEBUG=1`.
 
-### [ ] A7. The SSRF guard does not see main-document redirects, DNS rebinding or WebSockets
+### [x] A7. The SSRF guard does not see main-document redirects, DNS rebinding or WebSockets
 
+- **Done (2026-12-22):** an in-process proxy (`runtime/guard-proxy.ts`) resolves, checks and connects in one step for Chromium and the link crawl; sitemap discovery uses `pinnedFetch`. Tested in real Chromium with redirects and WebSockets to private hosts, and with a host that turns private.
 - **Where:** `packages/analysis-core/src/runtime/navigation-guard.ts:30-67`,
   `packages/analysis-core/src/runtime/url-safety.ts:149-160`,
   `src/server/assessment/runtime-routes-discovery.ts:96-172`, `packages/analysis-core/src/runtime/scan.ts:144-184`
@@ -189,8 +198,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Should fix — security
 
-### [ ] B1. A removed member can come back (org writes lock per user, not per org)
+### [x] B1. A removed member can come back (org writes lock per user, not per org)
 
+- **Done (2026-12-22):** membership writes of one org share `orgMembersLockKey(orgId)`, invite claims included; a role change is a plain `UPDATE`.
 - **Where:** `src/server/workspace/workspace-write.ts:125-175`, `packages/db/src/repo/orgs.ts:100-150`
 - **Failure case:** Admin 1 changes member M's role while admin 2 removes M. Each action takes
   `orgWriteLockKey(<own userId>)`, so they do not wait for each other. Admin 2's delete commits. Admin 1's transaction
@@ -207,8 +217,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** add a case to `packages/db/src/repo/orgs-concurrency.test.ts` that runs a role change and a removal
   concurrently and asserts the member stays removed.
 
-### [ ] B2. GitHub tokens are not redacted, and job errors go into append-only evidence unredacted
+### [x] B2. GitHub tokens are not redacted, and job errors go into append-only evidence unredacted
 
+- **Done (2026-12-22):** every GitHub token prefix is redacted; job errors are redacted before they are cut to 500 characters, in pg-boss and in evidence.
 - **Where:** `src/lib/redact.ts:2-15`, `src/server/assessment/assessment-pipeline.ts:180-205`,
   `src/server/assessment/assessment-job-lease.ts:88-101`
 - **Failure case:** An Octokit or isomorphic-git error message contains an installation token (`ghs_…`), an OAuth
@@ -225,8 +236,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** `redact` unit test for each GitHub token prefix; a pipeline test that a failure message containing a
   `ghs_` token is stored redacted.
 
-### [ ] B3. Stored GitHub tokens are encrypted with a key reused from `AUTH_SECRET`
+### [x] B3. Stored GitHub tokens are encrypted with a key reused from `AUTH_SECRET`
 
+- **Done (2026-12-22):** HKDF key with its own label and the user id as AAD. Tokens stored before this read as "sign in again".
 - **Where:** `src/server/github/github-tokens.ts:30-50`
 - **Failure case:** The AES key is `sha256(AUTH_SECRET)`, the same secret that signs session JWTs, with no purpose label
   and no associated data. Rotating `AUTH_SECRET` (the normal response to a leak) makes every stored OAuth and refresh
@@ -241,8 +253,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
   3. Sign in again locally to re-seal (no migration needed at this stage).
 - **Test:** `github-tokens.test.ts`: a token sealed for user A fails to open for user B.
 
-### [ ] B4. Login redirect breaks on callback URLs with a query string (Ask first: `src/core/`)
+### [x] B4. Login redirect breaks on callback URLs with a query string (Ask first: `src/core/`)
 
+- **Done (2026-12-22):** `safeCallbackUrl` checks the parsed URL; the proxy keeps the query.
 - **Where:** `src/proxy.ts:170-177`, `src/core/callback-url.ts:7-17`
 - **Failure case:** A signed-in user opens `/login?callbackUrl=/projects/p1/findings?status=open` (a second tab, or a
   stale bookmark). The proxy assigns the whole value to `URL.pathname`, which encodes `?` as `%3F`, and redirects to
@@ -261,8 +274,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** `callback-url.test.ts` cases for `"/\t/evil.com"`, `"/.//evil.com"`, `"/%2F/evil.com"` and a path with a
   query; a `proxy.test.ts` case that keeps the query.
 
-### [ ] B5. Alert actions skip the re-authorization that every other project write does
+### [x] B5. Alert actions skip the re-authorization that every other project write does
 
+- **Done (2026-12-22):** alert actions use `withProjectTx`; the unauthorized lock is now `withProjectLockForWorker`.
 - **Where:** `src/server/actions/alerts.ts:27-70`, `src/server/workspace/db.ts:19-28`
 - **Failure case:** `markAlertReadAction` checks permission, then takes the lock through `withProjectLock`, which does
   not check again. A member removed while waiting for the lock still marks the alert. `withProjectTx` exists to close
@@ -277,8 +291,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Should fix — correctness and operations
 
-### [ ] C1. A failed scan waits up to 15 minutes before its retry runs
+### [x] C1. A failed scan waits up to 15 minutes before its retry runs
 
+- **Done (2026-12-22):** the drain waits for the next backed-off retry within its budget.
 - **Where:** `packages/db/src/job-queue.ts:13-20`, `src/server/assessment/assessment-scheduler.ts:101-114`,
   `scripts/assessment-worker-drain.ts:46-60`
 - **Failure case:** A scan fails once. pg-boss schedules the retry 30 s later. The next claim in the same drain finds
@@ -291,8 +306,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
   2. Keep the cron as the backstop.
 - **Test:** a scheduler test with a fake clock where a `retrying` result causes one more claim after the delay.
 
-### [ ] C2. Cancel does not stop the scan, and can still write "failed" evidence
+### [x] C2. Cancel does not stop the scan, and can still write "failed" evidence
 
+- **Done (2026-12-22):** the heartbeat (now 20 s) aborts checkout, scan and link crawl; a job that already left the worker records no failure.
 - **Where:** `src/server/assessment/assessment-worker.ts:62-164`, `:295-313`,
   `src/server/assessment/assessment-job-lease.ts:88-101`
 - **Failure case:** A user cancels a 15-minute scan. The heartbeat notices only after up to 5 minutes
@@ -308,8 +324,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Test:** worker test: cancel during scan, scan throws, no failure evidence is written and the result kind is
   `cancelled`.
 
-### [ ] C3. The drain script does not release jobs on SIGTERM or on a normal error
+### [x] C3. The drain script does not release jobs on SIGTERM or on a normal error
 
+- **Done (2026-12-22):** the step runs Node directly; SIGTERM, SIGINT and a crashed batch hand claimed jobs back.
 - **Where:** `scripts/assessment-worker-drain.ts:120-150`, `.github/workflows/assessment-worker.yml:412`
 - **Failure case:** The Actions step hits its timeout or someone cancels the run. There is no signal handler, so claimed
   jobs stay `active` until pg-boss's 15-minute heartbeat expires. The step also runs `npm run worker:drain`, which
@@ -326,8 +343,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
   3. In the `main().then(…, onError)` branch, call `releaseInFlightAssessmentJobs` before `shutdown(1)`.
 - **Test:** a drain-script unit test that a rejected `main` calls the release with the in-flight ids.
 
-### [ ] C4. The database pool is pinned to one IP for the life of the process
+### [x] C4. The database pool is pinned to one IP for the life of the process
 
+- **Done (2026-12-22):** connects by host name; the public-DNS address is only used when the OS lookup fails.
 - **Where:** `packages/db/src/postgres.ts:48-55`, `:166-180`
 - **Failure case:** `createPostgresClient` resolves the host once and connects by IP. When the provider fails over or
   rotates the address (Neon and Aiven both do), every warm Vercel instance (Fluid Compute keeps them alive) and the
@@ -380,7 +398,7 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Should fix — performance
 
-### [ ] D1. Every page view opens a transaction and takes an advisory lock
+### [x] D1. Every page view opens a transaction and takes an advisory lock
 
 - **Where:** `packages/db/src/workspace-load.ts:93-101`, `packages/db/src/repo/orgs.ts:278-288`
 - **Failure case:** `getWorkspace()` → `loadTenancyDb` → `provisionPersonalOrg` runs on each request of a signed-in
@@ -390,8 +408,10 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Fix:** run `isPersonalOrgProvisioned` on the plain connection first and return early; only take the transaction and
   lock when it is false (re-check under the lock as today).
 - **Test:** `workspace.test.ts`: a provisioned user's load issues no `pg_advisory_xact_lock`.
+- **Done:** `provisionPersonalOrg` answers "already provisioned" on the plain connection and takes the lock only for a
+  new user, re-checking under it. Test in `orgs-concurrency.test.ts`: a provisioned user does not wait on a held lock.
 
-### [ ] D2. Repository checkouts download twice, and connect clones a whole repo in a web request
+### [x] D2. Repository checkouts download twice, and connect clones a whole repo in a web request
 
 - **Where:** `src/server/assessment/repo-checkout.ts:147-189`, `:52-91`, `src/server/actions/connect.ts:92-96`,
   `src/server/workspace/connect-github.ts:100-107`
@@ -415,8 +435,27 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
      file is written after the deadline.
 - **Test:** `repo-checkout.test.ts`: a SHA checkout performs one fetch and no clone of the default branch;
   `connect.test.ts`: a viewer is refused before any GitHub call.
+- **Done:**
+  - Checkout:
+    - A full SHA is fetched alone (`init` + `fetch` + `checkout`) and a branch is cloned alone, so the default branch
+      is never downloaded first.
+    - At the deadline the HTTP client's `AbortSignal` stops the sockets. A race on the same signal makes the checkout
+      reject even when isomorphic-git's stream adapter drops the socket error.
+  - Connect:
+    - The permission is checked before any GitHub call.
+    - The user's own access is checked before the App is asked for the installation, so the error never reveals a
+      private repository the user cannot see.
+    - The default branch's tree is read from the API, with a clone only when a truncated tree lists no source.
+  - Independent review: a timed-out clone that recreates its directory is cleaned up when it settles, and only a missing
+    commit is reported as "ref not found".
+  - Run against real GitHub with a copy of the transfer logic, not `withRepoCheckout` itself:
+    - a SHA fetch takes 2 requests;
+    - an unknown SHA fails at checkout, which is mapped to `ref_not_found`;
+    - an abort after 2 MB of packfile rejects within milliseconds.
+  - The connect permission order and the tree API were tested only with mocks (`connect.test.ts`,
+    `connect-github.test.ts`). The deadline covers the whole transfer, including checkout.
 
-### [ ] D3. The repo picker refetches every repository on each keystroke, and "Load more" is wrong
+### [x] D3. The repo picker refetches every repository on each keystroke, and "Load more" is wrong
 
 - **Where:** `src/server/github/github-app.ts:178-238`, `:86-98`
 - **Failure case:** The cache key includes `q`, so typing `a`, `ab`, `abc` lists every repo of every installation three
@@ -434,8 +473,12 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
      with `fetchRepo` (`canPush`), so no user check is lost.
 - **Test:** `github-app.test.ts`: two queries in a row make one listing call; page 2 of a filtered search starts where
   page 1 ended.
+- **Done:** the full repository list is cached per token for 30 s, including while the request is in flight, and is dropped
+  if the request fails. Each query filters and pages it in memory with an offset. Connect resolves the installation with one App call
+  (`GET /repos/{owner}/{repo}/installation`) and still requires it to be one of the user's. Tests in
+  `github-app.test.ts`, with GitHub mocked.
 
-### [ ] D4. The requirements page re-renders on the server every 5 s, forever
+### [x] D4. The requirements page re-renders on the server every 5 s, forever
 
 - **Where:** `src/app/(app)/projects/[projectId]/requirements/_components/review-queued-refresh.tsx:8-15`
 - **Failure case:** While an AI review is queued, `router.refresh()` re-runs the whole requirements page every 5 s,
@@ -444,8 +487,10 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Fix:** skip while `document.hidden`, stop after a ceiling (for example 10 minutes), and back off (5 s → 30 s). The
   pattern already exists in `assessment-job-status-live.tsx`.
 - **Test:** component test with fake timers: no refresh while hidden, none after the ceiling.
+- **Done:** the first refresh comes after 5 s, then the interval backs off to 30 s. It skips hidden tabs, is shared by every queued review on the
+  page, and stops after 10 minutes with a "reload" message. Tests in `review-queued-refresh.test.tsx`.
 
-### [ ] D5. The rate limiter writes to the database on every job poll
+### [x] D5. The rate limiter writes to the database on every job poll
 
 - **Where:** `src/server/rate-limit.ts:26-38`, called from both `src/app/api/projects/[projectId]/assessment-jobs`
   routes
@@ -455,28 +500,32 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Fix:** drop the limiter on the two read-only poll endpoints (they are cheap, authenticated and scoped to one
   project) or move it to an in-memory per-instance counter; keep the Postgres limiter for expensive actions.
 - **Test:** route tests updated; no `rate_limit_buckets` write on a poll.
+- **Done:** the job-poll limiter is removed from both routes; they stay session- and project-authorized.
 
-### [ ] D6. Closing human-review findings writes evidence one row at a time
+### [x] D6. Closing human-review findings writes evidence one row at a time
 
 - **Where:** `src/server/assessment/human-review-findings.ts:37-48`
 - **Failure case:** Accepting a pass for a control with many open human-review findings runs one `INSERT` per finding
   inside the project lock. `insertEvidenceRecords` already does a batch insert.
 - **Fix:** build the records and call `insertEvidenceRecords(tx, records)` once.
 - **Test:** existing tests; assert one insert call.
+- **Done:** `resolveOpenHumanReviewFindings` builds every record first and writes them with one `insertEvidenceRecords` call.
 
 ---
 
 ## Nice to have
 
-### [ ] F1. Migrations run before the build on Vercel
+### [x] F1. Migrations run before the build on Vercel
 
+- **Done (2026-12-22):** build first, then migrate.
 - **Where:** `scripts/vercel-build.mjs:8-12`
 - **Failure case:** A migration applies, then `next build` fails. Production keeps the old code on the new schema.
 - **Fix:** run `npm run build` first and `db:migrate` after it succeeds (still before promotion), and keep migrations
   additive so old code survives either order.
 
-### [ ] F2. The queue gate SQL is a second copy of the TS count
+### [x] F2. The queue gate SQL is a second copy of the TS count
 
+- **Done (2026-12-22):** `scripts/queue-gate.sql` is used by the workflow and checked against the TS count in `test:db`.
 - **Where:** `.github/workflows/assessment-worker.yml:330-342`, `packages/db/src/repo/assessment-jobs.ts`
   (`countActiveAssessmentJobs`), `src/server/assessment/exception-expiry.ts`
 - **Failure case:** A job state added in TS but not in the YAML (or the reverse) makes the scheduled drain skip or run
@@ -485,16 +534,18 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - **Fix:** put the gate query in `scripts/queue-gate.sql`, run it with `psql -f` in the workflow, and add a test that
   runs the same file against the test DB and matches `countActiveAssessmentJobs`.
 
-### [ ] F3. Finished planning documents
+### [x] F3. Finished planning documents
 
+- **Done (2026-12-22):** both files deleted; the decisions moved to `docs/rgaa-coverage.md`.
 - **Where:** `PROMPT.md`, `docs/rgaa-coverage-plan.md`
 - **Fix:** `docs/ai/platform-direction.md:426` leaves "keep or delete `PROMPT.md`" as an open decision; the direction is
   recorded there, so deleting it is the recommendation (your call). `rgaa-coverage-plan.md` reports phases 0–3 built;
   move its "Decisions" section into `docs/rgaa-coverage.md` and delete the plan. Keep
   `docs/assessment-timeline-plan.md`: it still has unbuilt parts and open questions.
 
-### [ ] F4. Patch-level dependency bumps
+### [x] F4. Patch-level dependency bumps
 
+- **Done (2026-12-22):** every patch and minor within range updated; overrides clear the remaining advisories.
 - `next` 16.5.3, `eslint-config-next` 16.5.3, `ai` 7.1.17, `pg-boss` 12.43.0, `isomorphic-git` 1.45.16,
   `@sentry/nextjs` 11.29.0, `@playwright/test`/`playwright-core` 1.66.1, `html-validate` 11.30.0, `radix-ui` 1.9.1.
   Run `npm update` for these, then the full gate and `npm run test:db`.
@@ -503,10 +554,9 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Leads (not confirmed)
 
-- `test-results/` holds folders for two webhook e2e specs with `-retry1` suffixes (`compliance-regression-alert`,
-  `approved-remediation`), which suggests they failed or were flaky on the last local run. Re-run `npm run test:e2e`.
-- `assessment_job_events` is pruned by `at` (7 days) with no index on `at`; fine while the table is small, worth an
-  index in the same migration as E3.
+- Fixed: the two webhook e2e specs failed because a database helper loaded `.env.local` mid-spec and later deliveries
+  were signed with the developer's own webhook secret. All 44 specs pass.
+- Fixed: `assessment_job_events` has an index on `at` (migration `0016`).
 
 - Fixed: AI review jobs now send the same heartbeat as scans (`startHeartbeat` in `assessment-worker.ts`).
 - Fixed: `sessionCookieIsSecure` follows Auth.js's `AUTH_URL ?? NEXTAUTH_URL` precedence, parses the scheme, and is
@@ -514,8 +564,7 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 
 ## Not checked
 
-- Not run: `npm run test:db` (17 integration files, 51 tests, including the concurrency tests), `npm run test:e2e`,
-  `npm run build`, `npm run worker:build`.
+- Not run: the real GitHub connect flow, and the worker workflow and Vercel Schedule on real infrastructure.
 - Not read: `packages/analysis-core/src/checks/families/*`, `packages/analysis-core/src/runtime/custom-checks/*`,
   `packages/analysis-core/src/runtime/incomplete-resolver.ts`, most of `packages/analysis-core/src/runtime/scan.ts`,
   `src/server/assessment/assessment.ts` (`reconcileAssessment`), `src/server/assessment/ai-fix.ts`,
@@ -524,3 +573,8 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 - Read in part: `assessment-findings.ts` (resolution rules), `remediation-verify-worker.ts` (verdicts), `deriveRequirementStatus`
   and `runtime-coverage.ts`. The "AI never sets statuses" boundary was not audited.
 - Vercel project settings, GitHub App permissions and the repository secrets themselves.
+
+## Known limits left by the reviews
+
+- A cancel accepted between the apply commit and the job's completion shows "cancelled" although the results are saved.
+- `redactSecrets` misses a URL password that contains an unencoded `/`, which is not a valid URL.

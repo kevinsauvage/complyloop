@@ -2,8 +2,6 @@ import { z } from "zod";
 
 import { entityIdSchema, parseInput } from "@/core/actions/validate";
 import { loadAssessmentRun } from "@/server/assessment/assessment-run";
-import { getSession } from "@/server/auth-session";
-import { assertJobPollRateLimit, RateLimitError } from "@/server/rate-limit";
 import { viewerCanViewProject } from "@/server/workspace/workspace";
 
 const inputSchema = z.object({
@@ -28,19 +26,6 @@ export async function GET(
     return notFound();
   }
   if (!(await viewerCanViewProject(input.projectId))) return notFound();
-
-  const userId = (await getSession())?.user?.id;
-  if (userId) {
-    try {
-      await assertJobPollRateLimit(userId);
-    } catch (error) {
-      if (!(error instanceof RateLimitError)) throw error;
-      return Response.json(
-        { error: "Too many requests. Try again shortly." },
-        { status: 429 },
-      );
-    }
-  }
 
   const run = await loadAssessmentRun(
     input.projectId,

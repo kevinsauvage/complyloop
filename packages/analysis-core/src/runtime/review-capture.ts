@@ -8,7 +8,6 @@ import { installNavigationGuard } from "./navigation-guard.ts";
 import { extractReviewPackItems, screenshotReviewItem } from "./review-pack.ts";
 import { gotoForRuntimeAudit } from "./runtime-navigation.ts";
 import { capturePageSnapshot } from "./site-level/snapshot.ts";
-import { assertStableRuntimeDns } from "./url-safety.ts";
 import {
   allowRuntimeNavigation,
   assertSafeRuntimeUrl,
@@ -24,6 +23,7 @@ export interface ReviewCaptureInput {
   kind: ReviewPackKind;
   withImages?: boolean;
   lookup?: DnsLookup;
+  signal?: AbortSignal;
 }
 
 const MAX_IMAGES = 12;
@@ -78,6 +78,7 @@ export async function captureReviewPack(
     url: string,
     run: (page: import("playwright-core").Page) => Promise<void>,
   ): Promise<void> {
+    input.signal?.throwIfAborted();
     let page: import("playwright-core").Page | null = null;
     try {
       if (Date.now() > deadline) {
@@ -88,14 +89,13 @@ export async function captureReviewPack(
       if (!precheck.ok) throw new PublicError(precheck.message);
       page = await context.newPage();
       try {
-        await assertStableRuntimeDns(url, lookup);
         await gotoForRuntimeAudit(page, url);
       } catch (error) {
-        const blocked = guard.blockedReason();
+        const blocked = await guard.blockedReason();
         if (blocked) throw new PublicError(blocked);
         throw error;
       }
-      const blocked = guard.blockedReason();
+      const blocked = await guard.blockedReason();
       if (blocked) throw new PublicError(blocked);
       await guard.assertPageAllowed(page.url());
       await run(page);

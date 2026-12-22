@@ -14,6 +14,6 @@ rules — see `docs/ai/platform-direction.md`.
 - Implement `AccessibilityCheck` (`id` + `run`); emit `RawFinding` with developer-facing `reason` and optional structured `fix`.
 - Use `aria-query` / `axobject-query` for role and focusability — do not hardcode ARIA tables.
 - Runtime audits: Playwright + axe loaded from disk (`axe.min.js`). **Never** add `@axe-core/playwright` (Next/webpack rewrites axe `source`).
-- SSRF for runtime URLs: isomorphic `ssrf-guard` + Node DNS — **never** `ssrf-guard/node` (breaks Next SSR).
+- SSRF for runtime URLs: isomorphic `ssrf-guard` + Node DNS — **never** `ssrf-guard/node` (breaks Next SSR). A browser or crawler that loads a customer URL must use `guardProxyUrl()`; a plain GET must use `pinnedFetch`.
 - Analysis sets statuses; AI never does. Composition-sensitive rules defer to runtime when an audit ran.
 - Colocate tests next to checks; cover both violation and clean cases.

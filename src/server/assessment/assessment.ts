@@ -15,6 +15,10 @@ import {
 } from "@complyloop/analysis-core/contract/entities";
 import type { Control } from "@complyloop/analysis-core/contract/project-types";
 import { REQUIREMENT_STATUSES } from "@complyloop/analysis-core/contract/statuses";
+import {
+  joinRuntimeUrl,
+  runtimeRoutesFor,
+} from "@complyloop/analysis-core/runtime/findings";
 import type { ScanRuntimeOptions } from "@complyloop/analysis-core/runtime/scan";
 import { type RuntimePageScanner } from "@complyloop/analysis-core/runtime/scan";
 import type { DnsLookup } from "@complyloop/analysis-core/runtime/url-safety";
@@ -30,7 +34,10 @@ import {
   requirementsInScope,
 } from "../workspace/project-scope";
 import { verifyRemediationOnResolve } from "./assessment-auto-verify";
-import { reconcileControlFindings } from "./assessment-findings";
+import {
+  isRouteOutOfScope,
+  reconcileControlFindings,
+} from "./assessment-findings";
 import { type AssessmentScanResult, createStageTimer } from "./assessment-scan";
 import {
   type AssessmentPipelineInput,
@@ -38,6 +45,7 @@ import {
 } from "./assessment-scratch";
 import { applyRequirementStatusRefresh } from "./assessment-status";
 import { type CompareCommits, summarizeChanges } from "./monitor";
+import { pathnameOfUrl } from "./runtime-coverage";
 
 export interface RunAssessmentOptions {
   rootPath: string;
@@ -49,6 +57,7 @@ export interface RunAssessmentOptions {
   authoritative?: boolean;
   controls?: readonly Control[];
   onStage?: (stage: AssessmentJobStage) => void;
+  signal?: AbortSignal;
   onRuntimeProgress?: ScanRuntimeOptions["onProgress"];
 }
 
@@ -147,6 +156,8 @@ export async function reconcileAssessment(
         runtimeFailedRoutes: new Set(runtime.failedRoutes),
         probeFailed: runtime.failedCheckIds.has(checkId),
         untiedRuntimeOrigin: runtime.tied ? undefined : runtime.auditedOrigin,
+        siteLevelChecksRan: runtime.siteLevelChecksRan,
+        linkCrawl: runtime.linkCrawl,
         fileTextCache,
         onFindingResolved:
           options.authoritative === false
@@ -167,6 +178,14 @@ export async function reconcileAssessment(
     // A scope change or retired check leaves findings the per-control loop never resolves:
     // close them with provenance, no auto-verify.
     const scopedControlIds = new Set(scoped.map((control) => control.id));
+    const configuredRoutes = new Set(
+      runtimeRoutesFor(project).flatMap((route) => {
+        const pathname = pathnameOfUrl(
+          joinRuntimeUrl(project.runtimeBaseUrl ?? "", route),
+        );
+        return pathname === null ? [] : [pathname];
+      }),
+    );
     for (const finding of rows.findings) {
       if (finding.projectId !== project.id || finding.status !== "open") {
         continue;
@@ -175,24 +194,40 @@ export async function reconcileAssessment(
       const checkRegistered =
         finding.analyzerId === "human-review" ||
         isRegisteredCheck(finding.checkId);
-      if (controlScoped && checkRegistered) continue;
-      const retired = !checkRegistered;
+      const routeRemoved =
+        runtime.ran &&
+        finding.analyzerId !== "human-review" &&
+        isRouteOutOfScope(finding, configuredRoutes, runtime.linkCrawl);
+      if (controlScoped && checkRegistered && !routeRemoved) continue;
+      const closure = !checkRegistered
+        ? {
+            reason: "check_retired",
+            note: "Check retired from the assessment engine; no longer evaluated.",
+            summary: "check retired",
+          }
+        : !controlScoped
+          ? {
+              reason: "control_out_of_scope",
+              note: "Control removed from the assessment scope; no longer evaluated.",
+              summary: `control ${finding.controlId} out of scope`,
+            }
+          : {
+              reason: "route_out_of_scope",
+              note: "Page removed from the audited routes; no longer evaluated.",
+              summary: "page out of scope",
+            };
       finding.status = "resolved";
-      finding.resolvedNote = retired
-        ? "Check retired from the assessment engine; no longer evaluated."
-        : "Control removed from the assessment scope; no longer evaluated.";
+      finding.resolvedNote = closure.note;
       appendEvidence(rows, {
         kind: "finding",
-        summary: retired
-          ? `${finding.checkId}: check retired — finding closed`
-          : `${finding.checkId}: control ${finding.controlId} out of scope — finding closed`,
+        summary: `${finding.checkId}: ${closure.summary} — finding closed`,
         projectId,
         controlId: finding.controlId,
         findingId: finding.id,
         assessmentId,
         detail: {
           event: "resolved",
-          reason: retired ? "check_retired" : "control_out_of_scope",
+          reason: closure.reason,
         },
       });
     }

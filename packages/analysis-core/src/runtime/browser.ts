@@ -1,5 +1,7 @@
 import type { Browser } from "playwright-core";
 
+import { guardProxyUrl } from "./guard-proxy.ts";
+
 let sharedBrowser: Browser | null = null;
 
 /** A timed-out teardown may have leaked a context: launch fresh next time. */
@@ -85,6 +87,10 @@ export function browserEnv(
   return env;
 }
 
+/** WebRTC would otherwise send UDP around the proxy. */
+export const NO_DIRECT_UDP =
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+
 /**
  * Sandbox on explicitly (Playwright disables it on Linux); runners need
  * `apparmor_restrict_unprivileged_userns=0`.
@@ -102,6 +108,8 @@ export async function getBrowser(): Promise<Browser> {
       headless: true,
       chromiumSandbox: true,
       env: browserEnv(),
+      proxy: { server: await guardProxyUrl() },
+      args: [NO_DIRECT_UDP],
     });
     process.on("exit", () => {
       sharedBrowser?.close().catch(() => {});

@@ -4,18 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import git from "isomorphic-git";
+import git, { type HttpClient } from "isomorphic-git";
 import http from "isomorphic-git/http/node";
 
 import type { Project } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 
 import { isE2EHarnessEnabled } from "../e2e-harness";
-import {
-  gitBasicAuthHeader,
-  type GitHttpAuth,
-  noGitHttpAuth,
-} from "../github/git-http";
+import { gitBasicAuthHeader, type GitHttpAuth } from "../github/git-http";
 import {
   githubPublicCloneUrl,
   parseOwnerRepo,
@@ -24,12 +20,12 @@ import {
 import { requireProjectRepoAccess } from "../github/github-connector";
 import { refForProjectCheckout } from "../github/tracked-branch";
 import { withFixtureCheckout } from "./fixture-checkout";
-import { assertCheckoutQuota } from "./monitor";
 
 export interface RepoCheckoutOptions {
   fullName: string;
   accessToken: string;
   ref?: string;
+  signal?: AbortSignal;
 }
 
 /** Only hex SHAs and strict branch/tag names reach git. Short SHAs cannot be fetched by hash. */
@@ -58,78 +54,99 @@ export function parseCheckoutRef(ref: string): string {
   throw new PublicError("Invalid checkout ref.", "ref_not_found");
 }
 
-const CLONE_TIMEOUT_MS = 120_000;
+const TRANSFER_TIMEOUT_MS = 120_000;
+const FULL_SHA = /^[0-9a-f]{40}$/i;
 
-export async function cloneShallow(
-  cloneUrl: string,
+function refNotFound(ref: string): PublicError {
+  return new PublicError(
+    `Ref not found: ${ref}. The branch or commit may have been deleted.`,
+    "ref_not_found",
+  );
+}
+
+function isRefNotFoundError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? error.code
+      : undefined;
+  // A fetch of an unknown commit succeeds; only its checkout reports it missing.
+  if (code === "NotFoundError" || code === "CommitNotFetchedError") return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /Could not find|not our ref/i.test(message);
+}
+
+/** A commit is fetched alone and a branch is cloned alone: the default branch is never downloaded first. */
+async function shallowCheckout(
   rootPath: string,
-  auth: GitHttpAuth = noGitHttpAuth(),
+  url: string,
+  auth: GitHttpAuth,
+  ref: string | undefined,
+  cancel: AbortSignal | undefined,
 ): Promise<void> {
-  fs.mkdirSync(path.dirname(rootPath), { recursive: true });
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  cancel?.throwIfAborted();
+  // The abort stops the download; the race is still needed because isomorphic-git's node stream
+  // adapter drops a socket error that arrives while no read is pending, which would hang the transfer.
+  const controller = new AbortController();
+  const deadline = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () =>
+      reject(new Error("aborted")),
+    );
+  });
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, TRANSFER_TIMEOUT_MS);
+  cancel?.addEventListener("abort", abort, { once: true });
+  const client: HttpClient = {
+    request: (request) =>
+      http.request({ ...request, signal: controller.signal }),
+  };
+  const transfer = {
+    fs,
+    http: client,
+    dir: rootPath,
+    url,
+    depth: 1,
+    singleBranch: true,
+    headers: auth.headers,
+  };
+  const run = (async () => {
+    if (ref && FULL_SHA.test(ref)) {
+      const sha = ref.toLowerCase();
+      await git.init({ fs, dir: rootPath });
+      await git.fetch({ ...transfer, ref: sha, tags: false });
+      await git.checkout({ fs, dir: rootPath, ref: sha });
+    } else {
+      await git.clone({ ...transfer, ref, noTags: true });
+    }
+  })();
+  run.catch(() => {});
   try {
-    const clone = git.clone({
-      fs,
-      http,
-      dir: rootPath,
-      url: cloneUrl,
-      singleBranch: true,
-      depth: 1,
-      headers: auth.headers,
-    });
-    // A clone abandoned on timeout keeps running; its late failure must not surface as an unhandled rejection.
-    clone.catch(() => {});
-    await Promise.race([
-      clone,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new PublicError(
-                "git clone timed out — the repository may be unreachable or too large.",
-                "connect",
-              ),
-            ),
-          CLONE_TIMEOUT_MS,
-        );
-      }),
-    ]);
+    await Promise.race([run, deadline]);
   } catch (error) {
-    fs.rmSync(rootPath, { recursive: true, force: true });
-    if (error instanceof PublicError) throw error;
+    if (controller.signal.aborted) {
+      // An abandoned transfer can recreate the directory after the caller removed it.
+      run
+        .catch(() => {})
+        .then(() => fs.promises.rm(rootPath, { recursive: true, force: true }))
+        .catch(() => {});
+      cancel?.throwIfAborted();
+      throw new PublicError(
+        "git clone timed out — the repository may be unreachable or too large.",
+        "connect",
+      );
+    }
+    if (ref && isRefNotFoundError(error)) throw refNotFound(ref);
     const detail = error instanceof Error ? error.message : "unknown error";
     throw new PublicError(
       `git clone failed: ${redactCloneUrl(detail).trim().slice(0, 400)}`,
       "connect",
     );
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
+    cancel?.removeEventListener("abort", abort);
   }
 }
 
-/** The token travels in the `Authorization` header, never in the URL. */
-export async function cloneAuthedShallow(
-  publicUrl: string,
-  accessToken: string,
-  rootPath: string,
-): Promise<void> {
-  await cloneShallow(publicUrl, rootPath, gitBasicAuthHeader(accessToken));
-}
-
-function isRefNotFoundError(error: unknown): boolean {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "NotFoundError"
-  ) {
-    return true;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return /Could not find/i.test(message);
-}
-
-/** Worker-only: request handlers read single files through the contents API. */
+/** Worker-only: request handlers read single files through the contents API. The token travels in a header. */
 export async function withRepoCheckout<T>(
   options: RepoCheckoutOptions,
   fn: (rootPath: string) => Promise<T>,
@@ -146,47 +163,18 @@ export async function withRepoCheckout<T>(
   console.info(
     `[progress] checkout started repo=${fullName} ref=${ref ?? "default"}`,
   );
-  const auth = gitBasicAuthHeader(accessToken);
   const rootPath = fs.mkdtempSync(
     path.join(os.tmpdir(), "complyloop-checkout-"),
   );
   try {
-    await cloneAuthedShallow(
-      githubPublicCloneUrl(fullName),
-      accessToken,
+    await shallowCheckout(
       rootPath,
+      githubPublicCloneUrl(fullName),
+      gitBasicAuthHeader(accessToken),
+      ref,
+      options.signal,
     );
-    if (ref) {
-      // A ref fetch can pull more than the shallow clone: check quota before fetching.
-      await assertCheckoutQuota(rootPath);
-      try {
-        await git.fetch({
-          fs,
-          http,
-          dir: rootPath,
-          ref,
-          depth: 1,
-          singleBranch: true,
-          tags: false,
-          headers: auth.headers,
-        });
-      } catch (error) {
-        if (!isRefNotFoundError(error)) throw error;
-        throw new PublicError(
-          `Ref not found: ${ref}. The branch or commit may have been deleted.`,
-          "ref_not_found",
-        );
-      }
-      try {
-        await git.checkout({ fs, dir: rootPath, ref });
-      } catch {
-        throw new PublicError(
-          `Ref not found: ${ref}. The branch or commit may have been deleted.`,
-          "ref_not_found",
-        );
-      }
-    }
-    // The post-checkout quota check is the scan's own walk.
+    // The quota check is the scan's own walk.
     return await fn(rootPath);
   } finally {
     fs.rmSync(rootPath, { recursive: true, force: true });
@@ -197,6 +185,7 @@ export async function withProjectCheckout<T>(
   project: Project,
   fn: (rootPath: string) => Promise<T>,
   ref?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (isE2EHarnessEnabled()) {
     return withFixtureCheckout(fn);
@@ -204,7 +193,12 @@ export async function withProjectCheckout<T>(
 
   const { fullName, accessToken } = await requireProjectRepoAccess(project);
   return withRepoCheckout(
-    { fullName, accessToken, ref: refForProjectCheckout(project, ref) },
+    {
+      fullName,
+      accessToken,
+      ref: refForProjectCheckout(project, ref),
+      signal,
+    },
     fn,
   );
 }

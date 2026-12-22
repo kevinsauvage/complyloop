@@ -108,7 +108,7 @@ export async function createOrgAction(
     await assertOrgCreateRateLimit(userId);
     const { name } = parseForm(createOrgInput, formData);
 
-    const org = await withOrgWrite(() => {
+    const org = await withOrgWrite(null, () => {
       const { org: created, membership } = createOrganization({
         name,
         creatorUserId: userId,
@@ -158,7 +158,7 @@ export async function inviteOrgMemberAction(
       );
     }
 
-    const { membership, isNew } = await withOrgWrite(({ db }) => {
+    const { membership, isNew } = await withOrgWrite(orgId, ({ db }) => {
       const invited = inviteOrgMember(
         db,
         orgId,
@@ -196,7 +196,7 @@ export async function removeOrgMemberAction(
     const { orgId, membershipId } = parseForm(orgMembershipInput, formData);
 
     let revokedInvite = false;
-    await withOrgWrite(({ db }) => {
+    await withOrgWrite(orgId, ({ db }) => {
       const target = db.memberships.find(
         (membership) =>
           membership.id === membershipId && membership.orgId === orgId,
@@ -224,7 +224,7 @@ export async function leaveOrgMemberAction(
       formData,
     );
 
-    await withOrgWrite(({ db }) => {
+    await withOrgWrite(orgId, ({ db }) => {
       const left = leaveOrgMember(db, orgId, userId);
       return {
         result: undefined,
@@ -250,7 +250,7 @@ export async function changeOrgMemberRoleAction(
       formData,
     );
 
-    await withOrgWrite(({ db }) => {
+    await withOrgWrite(orgId, ({ db }) => {
       const membership = changeOrgMemberRole(
         db,
         orgId,
@@ -258,7 +258,7 @@ export async function changeOrgMemberRoleAction(
         membershipId,
         role,
       );
-      return { result: undefined, upsertMemberships: [membership] };
+      return { result: undefined, updateMembershipRoles: [membership] };
     });
     refresh();
     return `Role updated to ${role}.`;
@@ -335,7 +335,7 @@ export async function deleteOrgAction(
     const { orgId } = parseForm(deleteOrgInput, formData);
 
     let nextOrgId: string | undefined;
-    await withOrgWrite(({ db }) => {
+    await withOrgWrite(orgId, ({ db }) => {
       const { deleteMembershipIds } = deleteOrganization(db, orgId, userId);
       nextOrgId = resolveActiveOrgId(
         {

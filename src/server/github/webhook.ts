@@ -3,7 +3,12 @@ import "server-only";
 import type { EmitterWebhookEvent } from "@octokit/webhooks";
 import { verify as verifyWebhookSignature } from "@octokit/webhooks-methods";
 
-import { type DrizzleDb, getDrizzle } from "@complyloop/db/postgres";
+import {
+  assessmentEnqueueLockKey,
+  type DrizzleDb,
+  getDrizzle,
+  withNamedPostgresAdvisoryLock,
+} from "@complyloop/db/postgres";
 import {
   type DeliveryProject,
   findProjectsByGithubFullName,
@@ -14,7 +19,9 @@ import {
 } from "@complyloop/db/repo/projects";
 
 import {
+  type AssessmentJob,
   enqueueAssessmentJob,
+  type EnqueueAssessmentJobInput,
   latestWebhookJobRef,
 } from "../assessment/assessment-jobs";
 import { isE2EHarnessEnabled } from "../e2e-harness";
@@ -217,6 +224,8 @@ export interface WebhookHandleResult {
   handled: boolean;
   message: string;
   jobIds?: string[];
+  /** Projects that got no job although the delivery reached them. */
+  errors?: { projectId: string; error: unknown }[];
 }
 
 type WebhookProject = DeliveryProject;
@@ -317,17 +326,10 @@ async function handleProjectDelivery(
         message: `Ignored deployment status for ${fullName}: not a successful live deployment of the tracked branch.`,
       };
     }
-    // The push webhook precedes its deployment, so a deployment of any other commit was replaced.
-    if ((await latestWebhookJobRef(project.id)) !== ref) {
-      return {
-        message: `Ignored deployment of ${ref.slice(0, 7)} for ${fullName}: it is not the latest pushed commit.`,
-      };
-    }
     deployedSha = ref;
-    await recordProjectLastDeployment(drizzle, project.id, ref);
   }
 
-  const job = await enqueueAssessmentJob({
+  const input: EnqueueAssessmentJobInput = {
     projectId: project.id,
     trigger: "webhook",
     // Per project: one delivery may fan out, and the key is globally unique.
@@ -337,8 +339,38 @@ async function handleProjectDelivery(
       eventName: event.kind,
       ...(deployedSha ? { deployedSha } : {}),
     },
-  });
+  };
+  const job = deployedSha
+    ? await enqueueLatestDeployment(drizzle, input, deployedSha)
+    : await enqueueAssessmentJob(input);
+  if (!job) {
+    return {
+      message: `Ignored deployment of ${ref.slice(0, 7)} for ${fullName}: it is not the latest pushed commit.`,
+    };
+  }
+  if (deployedSha) {
+    await recordProjectLastDeployment(drizzle, project.id, deployedSha);
+  }
   return { message: `Queued re-assessment of ${fullName}.`, jobId: job.id };
+}
+
+/**
+ * The push webhook precedes its deployment, so a deployment of any other commit was replaced.
+ * Compared under the enqueue lock: a push landing in between would be overtaken by this older commit.
+ */
+function enqueueLatestDeployment(
+  drizzle: DrizzleDb,
+  input: EnqueueAssessmentJobInput,
+  ref: string,
+): Promise<AssessmentJob | null> {
+  return withNamedPostgresAdvisoryLock(
+    drizzle,
+    assessmentEnqueueLockKey(input.projectId),
+    async (tx) =>
+      (await latestWebhookJobRef(input.projectId, tx)) === ref
+        ? enqueueAssessmentJob(input, tx)
+        : null,
+  );
 }
 
 /** Never clones or scans in the request: it resolves projects and creates idempotent jobs. */
@@ -412,18 +444,23 @@ export async function handleGitHubWebhookEvent(
     }
   }
 
-  const outcomes = [];
+  const outcomes: { message: string; jobId?: string }[] = [];
+  const errors: { projectId: string; error: unknown }[] = [];
   for (const project of routed.projects) {
-    outcomes.push(
-      await handleProjectDelivery(
-        drizzle,
-        parsed.event,
-        project,
-        fullName,
-        current?.defaultBranch,
-        deliveryId,
-      ),
-    );
+    try {
+      outcomes.push(
+        await handleProjectDelivery(
+          drizzle,
+          parsed.event,
+          project,
+          fullName,
+          current?.defaultBranch,
+          deliveryId,
+        ),
+      );
+    } catch (error) {
+      errors.push({ projectId: project.id, error });
+    }
   }
   const jobIds = outcomes.flatMap((outcome) =>
     outcome.jobId ? [outcome.jobId] : [],
@@ -432,5 +469,6 @@ export async function handleGitHubWebhookEvent(
     handled: jobIds.length > 0,
     message: [...new Set(outcomes.map((outcome) => outcome.message))].join(" "),
     ...(jobIds.length > 0 ? { jobIds } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
   };
 }

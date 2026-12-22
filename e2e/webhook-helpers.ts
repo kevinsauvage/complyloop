@@ -7,10 +7,14 @@ import { E2E_PROJECT_FULL_NAME } from "./constants";
 import { resolveSecret } from "./env";
 import { resolveE2EDbUrl } from "./helpers";
 
-/** Must match `GITHUB_WEBHOOK_SECRET` injected into the e2e webServer env. */
-export function resolveWebhookSecret(): string {
-  return resolveSecret("GITHUB_WEBHOOK_SECRET", "e2e-webhook-secret");
-}
+/**
+ * Must match `GITHUB_WEBHOOK_SECRET` injected into the e2e webServer env. Read once at import:
+ * database helpers load `.env.local` later, which would swap in the developer's real secret.
+ */
+const WEBHOOK_SECRET = resolveSecret(
+  "GITHUB_WEBHOOK_SECRET",
+  "e2e-webhook-secret",
+);
 
 export async function withDb<T>(
   fn: (sql: postgres.Sql) => Promise<T>,
@@ -24,7 +28,7 @@ export async function withDb<T>(
 }
 
 export function signWebhookPayload(rawBody: string): string {
-  return `sha256=${createHmac("sha256", resolveWebhookSecret())
+  return `sha256=${createHmac("sha256", WEBHOOK_SECRET)
     .update(rawBody)
     .digest("hex")}`;
 }

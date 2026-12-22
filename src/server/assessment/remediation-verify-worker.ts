@@ -32,7 +32,7 @@ import { upsertRequirements } from "@complyloop/db/repo/requirements";
 import { advanceRemediation } from "@/core/requirements/remediation-lifecycle";
 
 import { reportWarning } from "../observability";
-import { withProjectLock } from "../workspace/db";
+import { withProjectLockForWorker } from "../workspace/db";
 import { sameInstance } from "./assessment-findings";
 import { refreshRequirementsForControls } from "./assessment-status";
 import {
@@ -69,18 +69,21 @@ async function scanSiteFindingForVerify(input: {
       ? input.findingPages
       : (input.runtimeRoutes ?? []);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const abort = new AbortController();
   try {
     return await Promise.race([
       scanRuntime({
+        signal: abort.signal,
         runtimeBaseUrl: input.runtimeBaseUrl,
         runtimeRoutes: routes,
         browserConditions: DEFAULT_THEME_CONDITIONS,
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new SiteVerifyTimeoutError()),
-          SITE_VERIFY_TIMEOUT_MS,
-        );
+        timer = setTimeout(() => {
+          const timeout = new SiteVerifyTimeoutError();
+          reject(timeout);
+          abort.abort(timeout);
+        }, SITE_VERIFY_TIMEOUT_MS);
       }),
     ]);
   } catch (error) {
@@ -143,7 +146,10 @@ async function computeVerifyVerdict(
         findingPages: location.pages,
       });
       const verifyTimedOut = result.error === SITE_VERIFY_TIMEOUT_MESSAGE;
-      const previewUnreachable = !verifyTimedOut && Boolean(result.error);
+      // One unobserved page is enough: the finding may still be there.
+      const previewUnreachable =
+        !verifyTimedOut &&
+        (Boolean(result.error) || Boolean(result.pageFailures?.length));
       const present =
         verifyTimedOut ||
         previewUnreachable ||
@@ -201,7 +207,7 @@ export async function runRemediationVerifyJob(
   }
   const verdict = await computeVerifyVerdict(finding, project);
 
-  await withProjectLock(finding.projectId, async (tx) => {
+  await withProjectLockForWorker(finding.projectId, async (tx) => {
     const live = await getFindingById(tx, findingId);
     if (!live) return;
     const remediation = await getRemediationByFindingId(tx, findingId);

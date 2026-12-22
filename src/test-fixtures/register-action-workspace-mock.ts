@@ -100,22 +100,11 @@ vi.mock("@/server/workspace/workspace-write", async () => {
       permission: Permission,
       fn: (ctx: unknown) => Promise<unknown>,
     ) => actionWorkspaceMocks.withProjectTx(projectId, permission, fn),
-    withOrgWrite: (fn: Parameters<typeof actual.withOrgWrite>[0]) =>
-      actionWorkspaceMocks.withOrgWrite(fn),
+    withOrgWrite: (
+      orgId: string | null,
+      fn: Parameters<typeof actual.withOrgWrite>[1],
+    ) => actionWorkspaceMocks.withOrgWrite(fn, orgId),
     withConnectWrite: (fn: Parameters<typeof actual.withConnectWrite>[0]) =>
       actionWorkspaceMocks.withConnectWrite(fn),
-  };
-});
-
-vi.mock("@/server/workspace/db", async () => {
-  const actual = await vi.importActual<typeof import("@/server/workspace/db")>(
-    "@/server/workspace/db",
-  );
-  return {
-    ...actual,
-    withProjectLock: (
-      projectId: Parameters<typeof actual.withProjectLock>[0],
-      fn: Parameters<typeof actual.withProjectLock>[1],
-    ) => actionWorkspaceMocks.withProjectLock(projectId, fn),
   };
 });

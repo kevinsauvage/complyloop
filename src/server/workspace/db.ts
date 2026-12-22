@@ -16,7 +16,7 @@ export async function loadProjectDb(
 }
 
 /** Does not re-authorize after taking the lock: callers must check access first. */
-export async function withProjectLock<T>(
+export async function withProjectLockForWorker<T>(
   projectId: string,
   fn: (tx: DrizzleDb) => Promise<T>,
 ): Promise<T> {

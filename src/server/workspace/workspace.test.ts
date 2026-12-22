@@ -55,7 +55,7 @@ vi.mock("@complyloop/db/repo/evidence", () => ({
   deleteEvidenceForOrg: (...args: unknown[]) => deleteEvidenceForOrg(...args),
 }));
 
-import { withProjectLock } from "./db";
+import { withProjectLockForWorker } from "./db";
 import {
   withConnectWrite,
   withOrgWrite,
@@ -152,7 +152,7 @@ describe("withProjectTx", () => {
   });
 });
 
-describe("withProjectLock", () => {
+describe("withProjectLockForWorker", () => {
   it("locks the project and returns the callback value", async () => {
     getDrizzle.mockResolvedValue({
       transaction: async (fn: (innerTx: typeof tx) => Promise<unknown>) =>
@@ -161,7 +161,7 @@ describe("withProjectLock", () => {
     acquireNamedPostgresAdvisoryLock.mockResolvedValue(undefined);
 
     await expect(
-      withProjectLock("p1", async (innerTx) => ({ innerTx })),
+      withProjectLockForWorker("p1", async (innerTx) => ({ innerTx })),
     ).resolves.toEqual({ innerTx: tx });
     expect(acquireNamedPostgresAdvisoryLock).toHaveBeenCalledWith(
       tx,
@@ -192,12 +192,12 @@ describe("withOrgWrite and withConnectWrite", () => {
   it("requires sign-in", async () => {
     auth.mockResolvedValue(null);
     await expect(
-      withOrgWrite(async () => ({ result: "unreached" })),
+      withOrgWrite(null, async () => ({ result: "unreached" })),
     ).rejects.toThrow(/Sign in to continue/);
   });
 
   it("persists org inserts, upserts, and deletes, then returns the result", async () => {
-    const result = await withOrgWrite(async () => ({
+    const result = await withOrgWrite(null, async () => ({
       result: "created",
       insertOrgs: [
         { id: "org-2", name: "Beta", slug: "beta", createdAt: "2026-01-01" },

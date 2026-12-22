@@ -14,7 +14,3 @@ export function gitBasicAuthHeader(accessToken: string): GitHttpAuth {
   );
   return { headers: { Authorization: `Basic ${basic}` } };
 }
-
-export function noGitHttpAuth(): GitHttpAuth {
-  return { headers: {} };
-}
