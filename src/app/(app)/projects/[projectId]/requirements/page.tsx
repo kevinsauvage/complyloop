@@ -53,7 +53,6 @@ export default async function RequirementsPage({
     statusFilter,
     query,
     defaultPresetId,
-    selectedPresetId,
     frameworkId,
     assessed,
     statusCounts,
@@ -103,7 +102,6 @@ export default async function RequirementsPage({
                 projectId={projectId}
                 counts={statusCounts}
                 selected={statusFilter}
-                presetId={selectedPresetId}
                 defaultPresetId={defaultPresetId}
                 q={query}
               />
@@ -164,7 +162,6 @@ export default async function RequirementsPage({
                           key="q"
                           href={requirementsPageHref({
                             projectId,
-                            presetId: selectedPresetId,
                             status: statusFilter,
                             defaultPresetId,
                           })}
@@ -177,7 +174,6 @@ export default async function RequirementsPage({
                 }
                 resetHref={requirementsPageHref({
                   projectId,
-                  presetId: selectedPresetId,
                   status: statusFilter,
                   defaultPresetId,
                 })}

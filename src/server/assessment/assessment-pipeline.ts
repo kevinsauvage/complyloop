@@ -102,7 +102,6 @@ export async function applyAuthoritativeAssessment(input: {
       scan,
       {
         rootPath,
-        authoritative: true,
         controls: input.controls,
         onStage: input.onStage,
       },

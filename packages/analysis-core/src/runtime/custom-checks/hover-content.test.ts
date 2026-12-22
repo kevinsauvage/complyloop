@@ -23,7 +23,7 @@ describe("hoverContentViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await hoverContentViolation(page);
+          const { violation } = await hoverContentViolation(page);
           expect(violation).toBeNull();
         },
       );
@@ -54,7 +54,7 @@ describe("hoverContentViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await hoverContentViolation(page);
+          const { violation } = await hoverContentViolation(page);
           expect(violation?.id).toBe("hover-content");
         },
       );
@@ -72,7 +72,7 @@ describe("hoverContentViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await hoverContentViolation(page);
+          const { violation } = await hoverContentViolation(page);
           expect(violation).toBeNull();
         },
       );
@@ -90,7 +90,7 @@ describe("hoverContentViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await hoverContentViolation(page);
+          const { violation } = await hoverContentViolation(page);
           expect(violation).toBeNull();
         },
       );
@@ -110,10 +110,27 @@ describe("hoverContentViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await hoverContentViolation(page);
+          const { violation } = await hoverContentViolation(page);
           expect(violation).toBeNull();
         },
       );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("hoverContentViolation on a covered trigger", () => {
+  it.skipIf(!chromiumExecutableAvailable())(
+    "says untested instead of stalling or passing",
+    async () => {
+      const result = await withProbePage(
+        `<!doctype html><html lang="en"><body>
+          <button title="More">More</button>
+          <div style="position:fixed;inset:0;background:#fff">Cookies</div>
+        </body></html>`,
+        hoverContentViolation,
+      );
+      expect(result).toEqual({ violation: null, untested: true });
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

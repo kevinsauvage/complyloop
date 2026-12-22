@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   contrastRatio,
   nonTextContrastViolation,
-  parseRgb,
   relativeLuminance,
 } from "./non-text-contrast";
 import {
@@ -14,17 +13,6 @@ import {
 import { registerPlaywrightBrowserTeardown } from "./playwright-test-teardown";
 
 registerPlaywrightBrowserTeardown();
-
-describe("parseRgb", () => {
-  it("parses rgb and rgba strings", () => {
-    expect(parseRgb("rgb(0, 0, 0)")).toEqual([0, 0, 0]);
-    expect(parseRgb("rgba(255, 255, 255, 0.5)")).toEqual([255, 255, 255]);
-  });
-
-  it("returns null for non-rgb values", () => {
-    expect(parseRgb("transparent")).toBeNull();
-  });
-});
 
 describe("contrastRatio", () => {
   it("returns 21:1 for black on white", () => {
@@ -188,6 +176,30 @@ describe("nonTextContrastViolation interactive states", () => {
         (page) => nonTextContrastViolation(page),
       );
       expect(violation).toBeNull();
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("nonTextContrastViolation boundaries", () => {
+  it.skipIf(!chromiumExecutableAvailable())(
+    "accepts an edge that shows against the fill or the page, and only that",
+    async () => {
+      const button = (id: string, style: string) =>
+        `<button id="${id}" aria-label="${id}" style="width:40px;height:40px;${style}"></button>`;
+      const violation = await withProbePage(
+        `<!doctype html><html lang="en"><body style="background:#fff">
+          ${button("dark-on-dark", "background:#111;border:2px solid #222")}
+          ${button("white-fill", "background:#fff;border:2px solid #000")}
+          ${button("page-coloured-border", "background:#111;border:2px solid #fff")}
+          ${button("pale", "background:#fff;border:2px solid #ddd")}
+        </body></html>`,
+        (page) => nonTextContrastViolation(page),
+      );
+      expect(violation?.nodes.map((node) => node.target[0])).toEqual([
+        "#pale",
+        "#pale",
+      ]);
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

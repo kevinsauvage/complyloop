@@ -7,7 +7,9 @@ import {
 } from "../../check-authority.ts";
 import type { RawFinding } from "../../types.ts";
 import { htmlSnippet, selectorFromTarget } from "../dom-location.ts";
+import { blockWriteRequests } from "../navigation-guard.ts";
 import { rawFindingFromDom } from "../raw-finding-from-dom.ts";
+import { gotoForRuntimeAudit } from "../runtime-navigation.ts";
 import { accessibleAuthEnhancedViolation } from "./accessible-auth-enhanced.ts";
 import { captchaAlternativeViolation } from "./captcha-alternative.ts";
 import { cssOffUnderstandableViolation } from "./css-off-understandable.ts";
@@ -32,7 +34,7 @@ import { supplementaryContentKeyboardViolation } from "./supplementary-content-k
 import { tableHeaderOrientationViolation } from "./table-header-orientation.ts";
 import { targetSizeEnhancedViolation } from "./target-size-enhanced.ts";
 import { textSpacingRuntimeViolation } from "./text-spacing-runtime.ts";
-import type { CustomViolation } from "./types.ts";
+import type { CustomViolation, PartialResult } from "./types.ts";
 import { verticalReflowViolation } from "./vertical-reflow.ts";
 import { widgetKeyboardViolations } from "./widget-keyboard.ts";
 
@@ -82,7 +84,7 @@ export interface CustomChecksResult {
   probeFailures: string[];
 }
 
-type ProbeResult = CustomViolation | CustomViolation[] | null;
+type ProbeResult = CustomViolation | CustomViolation[] | PartialResult | null;
 
 interface GuardedProbe {
   id: string;
@@ -109,6 +111,10 @@ async function runProbe(
       }),
     ]);
     if (result == null) return [];
+    if ("untested" in result) {
+      if (result.untested) failures.push(probeId);
+      return result.violation ? [result.violation] : [];
+    }
     return Array.isArray(result) ? result : [result];
   } catch {
     failures.push(probeId);
@@ -196,13 +202,15 @@ const VIEWPORT_PROBES: readonly GuardedProbe[] = [
   ...REVIEW_VIEWPORT_PROBES,
 ];
 
-async function restorePageAfterMutatingProbes(page: Page): Promise<void> {
-  const url = page.url();
-  await page.goto(url, {
-    waitUntil: "domcontentloaded",
-    timeout: 30_000,
-  });
-  await page.waitForTimeout(250);
+/** Writes stay blocked until the page the probes clicked in is gone. */
+async function restorePageAfterMutatingProbes(
+  page: Page,
+  url: string,
+  allowWrites: () => void,
+): Promise<void> {
+  await page.goto("about:blank");
+  allowWrites();
+  await gotoForRuntimeAudit(page, url);
 }
 
 export const RUNTIME_PROBE_IDS: readonly string[] = [
@@ -236,10 +244,16 @@ async function collectCustomViolations(
   }
 
   const violations: CustomViolation[] = [];
-  for (const probe of INTERACTION_PROBES) {
-    violations.push(...(await run(probe)));
+  const url = page.url();
+  const allowWrites = blockWriteRequests(page.context());
+  try {
+    for (const probe of INTERACTION_PROBES) {
+      violations.push(...(await run(probe)));
+    }
+    await restorePageAfterMutatingProbes(page, url, allowWrites);
+  } finally {
+    allowWrites();
   }
-  await restorePageAfterMutatingProbes(page);
   for (const probe of VIEWPORT_PROBES) {
     violations.push(...(await run(probe)));
   }

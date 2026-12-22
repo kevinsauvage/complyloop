@@ -102,24 +102,24 @@ draft PR**. AI never sets requirement status.
 
 ## Commands
 
-| Command                                                      | Purpose                                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `npm run dev`                                                | Dev server; assessments in-process                                             |
-| `npm run build` / `npm run start`                            | Production build / serve                                                       |
-| `npm run lint`                                               | ESLint                                                                         |
-| `npm run typecheck`                                          | TypeScript strict                                                              |
-| `npm run test`                                               | Vitest                                                                         |
-| `npm run test:db`                                            | Postgres persistence integration (needs `DATABASE_URL`)                        |
-| `npm run test:coverage`                                      | Coverage gate (`vitest.config.mts`)                                            |
-| `npm run verify:gate`                                        | Full gate, same steps as the CI quality job (see below)                        |
-| `npm run db:migrate` / `db:reset -- --confirm` / `db:studio` | Apply migrations / wipe + remigrate / Drizzle Studio                           |
-| `npm run db:ensure-owner`                                    | Backfill org owner                                                             |
-| `npm run worker:drain`                                       | Run queued assessment jobs locally (builds + runs the executor)                |
-| `npm run ops:check`                                          | Prod config sanity (DB + pending migrations + required env + queue depth)      |
-| `npm run playwright:install`                                 | Chromium for runtime audits + e2e                                              |
-| `npm run test:e2e`                                           | Playwright e2e                                                                 |
-| `npm run build:core` / `build:db`                            | Compile workspace packages → `dist` (publish only; dev transpiles from source) |
-| `npm run analyze`                                            | Turbopack bundle report                                                        |
+| Command                                                                | Purpose                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `npm run dev`                                                          | Dev server; assessments in-process                                             |
+| `npm run build` / `npm run start`                                      | Production build / serve                                                       |
+| `npm run lint`                                                         | ESLint                                                                         |
+| `npm run typecheck`                                                    | TypeScript strict                                                              |
+| `npm run test`                                                         | Vitest                                                                         |
+| `npm run test:db`                                                      | Postgres persistence integration (needs `DATABASE_URL`)                        |
+| `npm run test:coverage`                                                | Coverage gate (`vitest.config.mts`)                                            |
+| `npm run verify:gate`                                                  | Full gate, same steps as the CI quality job (see below)                        |
+| `npm run db:migrate` / `db:reset -- --confirm <db name>` / `db:studio` | Apply migrations / wipe + remigrate / Drizzle Studio                           |
+| `npm run db:ensure-owner`                                              | Backfill org owner                                                             |
+| `npm run worker:drain`                                                 | Run queued assessment jobs locally (builds + runs the executor)                |
+| `npm run ops:check`                                                    | Prod config sanity (DB + pending migrations + required env + queue depth)      |
+| `npm run playwright:install`                                           | Chromium for runtime audits + e2e                                              |
+| `npm run test:e2e`                                                     | Playwright e2e                                                                 |
+| `npm run build:core` / `build:db`                                      | Compile workspace packages → `dist` (publish only; dev transpiles from source) |
+| `npm run analyze`                                                      | Turbopack bundle report                                                        |
 
 Definition of done: `npm run verify:gate`. It mirrors the CI quality job: `format:check`, `lint`, `typecheck`, `knip`,
 `test:coverage`, `worker:build`, `build`. CI (`.github/workflows/ci.yml`) also runs a bundle analysis, the Postgres

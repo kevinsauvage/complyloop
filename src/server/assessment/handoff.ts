@@ -23,6 +23,8 @@ import type {
 import { applyFix } from "@complyloop/analysis-core/fixes";
 import { resolveInside } from "@complyloop/analysis-core/workspace-path";
 
+import { fencedBlock } from "@/lib/fenced-block";
+
 export interface DeveloperHandoff {
   title: string;
   body: string;
@@ -91,12 +93,10 @@ export function buildDeveloperHandoff(
     ``,
     finding.reason,
     ``,
-    `**Location:** \`${locationRef}\``,
+    `**Location:** \`${locationRef}\`  `,
     `**Engine:** \`${engineFor(finding)}\``,
     ``,
-    "```",
-    locationSnippet(finding.location),
-    "```",
+    fencedBlock(locationSnippet(finding.location)),
     ``,
     `## Proposed change`,
     ``,
@@ -105,7 +105,7 @@ export function buildDeveloperHandoff(
         ? "Locate the call site that renders this control and associate a visible `<label>` or accessible name. Do not add a generic aria-label on a shared primitive."
         : "See finding detail for remediation guidance."),
     ``,
-    suggestion ? ["```", suggestion.proposedSnippet, "```", ""].join("\n") : "",
+    ...(suggestion ? [fencedBlock(suggestion.proposedSnippet), ``] : []),
     `## Why this solves it`,
     ``,
     explanation?.howToFix ??
@@ -117,9 +117,7 @@ export function buildDeveloperHandoff(
     ``,
     `---`,
     `Generated for project \`${project.name}\` · remediation status: \`${remediation.status}\``,
-  ]
-    .filter((line) => line !== undefined && line !== "")
-    .join("\n");
+  ].join("\n");
 
   let diff: string | null = null;
   if (finding.fix && isSourceLocation(finding.location) && rootPath) {

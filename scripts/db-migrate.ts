@@ -1,14 +1,5 @@
 #!/usr/bin/env tsx
-/**
- * Applies SQL migrations in drizzle/ against DATABASE_URL (in filename order).
- * Loads local `.env` files when the var is unset (`./db`).
- * Usage: npm run db:migrate
- *
- * Runs inside a Postgres advisory lock so concurrent invocations (e.g. a
- * migration step overlapping the next deploy) serialize instead of racing on
- * the check-then-apply loop. As a rule, run migrations as a dedicated deploy
- * step — not from the app container's start command.
- */
+/** Applies `drizzle/*.sql` in order, under a database lock so two deploys cannot race. */
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -18,8 +9,6 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { installJobQueue } from "../packages/db/src/job-queue";
 import { openScriptClient, requireDatabaseUrl } from "./db";
 
-// Deterministic per-database lock key for serializing migrations across
-// processes. hashtext makes it stable without hand-picking a magic number.
 const MIGRATION_LOCK = "hashtext('_complyloop_migrations')::bigint";
 
 async function applyMigrations(
@@ -29,9 +18,7 @@ async function applyMigrations(
 ): Promise<void> {
   const sql = await openScriptClient(url, 1);
   try {
-    // Serialize against any other migration process (replica starts, the
-    // deploy step, an overlapping deploy). Session-scoped, so a crashed
-    // migrator releases the lock automatically when its connection drops.
+    // Session-scoped: a crashed run frees it when its connection drops.
     await sql.unsafe(`SELECT pg_advisory_lock(${MIGRATION_LOCK});`);
     await sql.unsafe(`
       CREATE TABLE IF NOT EXISTS "_complyloop_migrations" (
@@ -48,11 +35,7 @@ async function applyMigrations(
         continue;
       }
       const body = fs.readFileSync(path.join(dir, file), "utf8");
-      // One transaction per file: a multi-statement body that fails midway
-      // rolls back completely and stays unrecorded, so the retry re-applies
-      // from a clean state instead of hitting half-created DDL. The
-      // session-scoped advisory lock above still serializes whole runs (so
-      // ordered files never interleave across processes).
+      // One transaction per file, so a failed file can be applied again from the start.
       await sql.begin(async (tx) => {
         await tx.unsafe(body);
         await tx`
@@ -96,8 +79,7 @@ async function main(): Promise<void> {
   await applyPendingMigrations(url);
 }
 
-// Only auto-run when invoked directly (`tsx scripts/db-migrate.ts`), not when
-// imported (e.g. `db-reset.ts` reuses `applyPendingMigrations` in-process).
+// `db-reset.ts` imports this file.
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href

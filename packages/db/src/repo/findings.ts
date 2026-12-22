@@ -6,8 +6,8 @@ import {
   eq,
   gt,
   inArray,
-  isNotNull,
   notInArray,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -58,6 +58,7 @@ export async function listFindingsByIds(
 
 export interface ListFindingsOptions {
   statuses?: readonly FindingStatus[];
+  controlIds?: readonly string[];
   /** Page-read cap, severity-first; callers surface truncation. Omit for history. */
   limit?: number;
 }
@@ -70,19 +71,12 @@ export async function listFindingsForProject(
   projectId: string,
   options: ListFindingsOptions = {},
 ): Promise<Finding[]> {
-  const { statuses, limit } = options;
-  if (statuses && statuses.length === 0) return [];
-  const where =
-    statuses && statuses.length > 0
-      ? and(
-          eq(findings.projectId, projectId),
-          inArray(findings.status, [...statuses]),
-        )
-      : eq(findings.projectId, projectId);
+  const { statuses, controlIds, limit } = options;
+  if (statuses?.length === 0 || controlIds?.length === 0) return [];
   const query = drizzle
     .select({ payload: findings.payload })
     .from(findings)
-    .where(where)
+    .where(findingsPageWhere(projectId, { statuses, controlIds }))
     .orderBy(asc(findings.severityRank), asc(findings.id));
   const rows = limit === undefined ? await query : await query.limit(limit);
   return rows.map((row) => row.payload);
@@ -96,7 +90,21 @@ export interface FindingsPageFilters {
   excludeControlIds?: readonly string[];
   engine?: AssessmentEngine;
   remediation?: RemediationStatus;
+  search?: FindingSearch;
 }
+
+/** Catalog text lives outside the database, so the caller resolves the controls whose text matches. */
+export interface FindingSearch {
+  text: string;
+  matchingControlIds: readonly string[];
+}
+
+const SEARCHED_TEXT = sql`concat_ws(' ',
+  ${findings.payload}->>'reason',
+  concat_ws(':', ${findings.payload}#>>'{location,filePath}', ${findings.payload}#>>'{location,line}'),
+  concat_ws(' › ', ${findings.payload}#>>'{location,url}', coalesce(nullif(${findings.payload}#>>'{location,elementLabel}', ''), ${findings.payload}#>>'{location,selector}')),
+  ${findings.payload}#>>'{location,pages}',
+  ${findings.payload}#>>'{location,detail}')`;
 
 function findingsPageWhere(
   projectId: string,
@@ -126,6 +134,12 @@ function findingsPageWhere(
   if (filters.remediation) {
     conditions.push(
       sql`EXISTS (SELECT 1 FROM ${remediations} WHERE ${remediations.findingId} = ${findings.id} AND ${remediations.status} = ${filters.remediation})`,
+    );
+  }
+  if (filters.search) {
+    const { text, matchingControlIds } = filters.search;
+    conditions.push(
+      sql`(${inArray(findings.controlId, [...matchingControlIds])} OR strpos(lower(${SEARCHED_TEXT}), lower(${text})) > 0)`,
     );
   }
   return and(...conditions);
@@ -190,6 +204,7 @@ export async function countFindingsByStatusForList(
     | "excludeControlIds"
     | "engine"
     | "remediation"
+    | "search"
   > = {},
 ): Promise<Record<FindingStatus, number>> {
   const rows = await drizzle
@@ -281,13 +296,12 @@ export async function countOpenFindingsByControlForProject(
 }
 
 /** Findings a sticky human decision is masking, so a regression still surfaces. */
-export async function countsOfOpenFindingsDetectedAfterForControls(
+export async function countOpenFindingsDetectedAfter(
   drizzle: DrizzleDb,
   projectId: string,
-  controlIds: readonly string[],
-  since: Date,
+  sinceByControl: ReadonlyMap<string, Date>,
 ): Promise<Map<string, number>> {
-  if (controlIds.length === 0) return new Map();
+  if (sinceByControl.size === 0) return new Map();
   const rows = await drizzle
     .select({ controlId: findings.controlId, value: count() })
     .from(findings)
@@ -295,17 +309,18 @@ export async function countsOfOpenFindingsDetectedAfterForControls(
       and(
         eq(findings.projectId, projectId),
         eq(findings.status, "open"),
-        inArray(findings.controlId, [...controlIds]),
-        isNotNull(findings.detectedAt),
-        gt(findings.detectedAt, since.toISOString()),
+        or(
+          ...[...sinceByControl].map(([controlId, since]) =>
+            and(
+              eq(findings.controlId, controlId),
+              gt(findings.detectedAt, since.toISOString()),
+            ),
+          ),
+        ),
       ),
     )
     .groupBy(findings.controlId);
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    counts.set(row.controlId, Number(row.value ?? 0));
-  }
-  return counts;
+  return new Map(rows.map((row) => [row.controlId, Number(row.value)]));
 }
 
 export async function listOpenFindingsForControls(

@@ -10,7 +10,7 @@ import {
 import type { Control } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 
-import { redactSecrets } from "@/lib/redact";
+import { redactSecrets, redactSourceSecrets } from "@/lib/redact";
 
 import type { AiConfig } from "./ai-config";
 import { GATEWAY_PROVIDER_OPTIONS } from "./gateway";
@@ -48,8 +48,11 @@ export const UNTRUSTED_FINDING_OPEN = "<untrusted-finding>";
 export const UNTRUSTED_FINDING_CLOSE = "</untrusted-finding>";
 
 /** Redacts credentials and neutralizes a literal close tag so text cannot break out of its block. */
-export function neutralizeUntrusted(text: string): string {
-  return redactSecrets(text).replace(
+export function neutralizeUntrusted(
+  text: string,
+  redact: (text: string) => string = redactSecrets,
+): string {
+  return redact(text).replace(
     /<\s*(\/?)\s*untrusted-finding\s*>/gi,
     "<\\$1untrusted-finding>",
   );
@@ -67,7 +70,7 @@ export function findingPromptContext(
     UNTRUSTED_FINDING_OPEN,
     `Finding: ${neutralizeUntrusted(finding.reason)}`,
     `Location: ${neutralizeUntrusted(formatLocationRef(finding.location))}`,
-    `Code: ${neutralizeUntrusted(locationSnippet(finding.location))}`,
+    `Code: ${neutralizeUntrusted(locationSnippet(finding.location), redactSourceSecrets)}`,
     UNTRUSTED_FINDING_CLOSE,
     engineFor(finding) === "runtime" ? runtimeNote : "",
   ];

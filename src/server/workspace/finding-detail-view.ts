@@ -1,6 +1,5 @@
 import "server-only";
 
-import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
 import type {
   EvidenceRecord,
   Finding,
@@ -10,13 +9,12 @@ import { formatLocationRef } from "@complyloop/analysis-core/contract/location";
 import type { Project } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import { getDrizzle } from "@complyloop/db/postgres";
+import { getAssessmentById } from "@complyloop/db/repo/assessments";
 import { listFindingIdsForQueue } from "@complyloop/db/repo/findings";
 
 import {
-  type FilterFindingsContext,
   type FindingListParams,
   findingQueuePosition,
-  orderedFindingIdsForQueue,
   parseFindingListParams,
 } from "@/core/filter-params/findings";
 import type { FindingActView } from "@/core/findings/finding-act";
@@ -28,13 +26,12 @@ import {
   pullRequestUrlFromEvidence,
 } from "@/server/assessment/ai-fix";
 import { buildDeveloperHandoff } from "@/server/assessment/handoff";
+import { effectiveBranch } from "@/server/github/tracked-branch";
 import { listEvidenceForFindingScoped } from "@/server/reporting/evidence-queries";
 import { displayControl } from "@/server/reporting/report";
 import { findingSqlFilters } from "@/server/workspace/findings-view";
 import type { ProjectCapabilities } from "@/server/workspace/project-capabilities";
 import { loadProjectPage } from "@/server/workspace/project-page";
-import { getProjectRuntime } from "@/server/workspace/project-runtime";
-import { findingsInScope } from "@/server/workspace/project-scope";
 import {
   requireFinding,
   requireRemediationForFinding,
@@ -60,7 +57,15 @@ export type FindingDetailView =
       listParams: FindingListParams;
       /** Approving against outdated code is the failure mode. Unstamped legacy rows read as fresh. */
       suggestionStale: boolean;
+      /** The commit the location was read from, so the line still matches. */
+      codeRef: string;
     };
+
+/** Only "no such row" reads as not found: an outage must not look like deleted data. */
+function nullIfUnknown(error: unknown): null {
+  if (error instanceof PublicError) return null;
+  throw error;
+}
 
 export async function loadFindingDetailView(
   projectId: string,
@@ -71,11 +76,8 @@ export async function loadFindingDetailView(
 
   const [page, finding, remediation] = await Promise.all([
     loadProjectPage(projectId),
-    requireFinding(findingId).catch(() => null),
-    requireRemediationForFinding(findingId).catch((error: unknown) => {
-      if (error instanceof PublicError) return null;
-      throw error;
-    }),
+    requireFinding(findingId).catch(nullIfUnknown),
+    requireRemediationForFinding(findingId).catch(nullIfUnknown),
   ]);
   // Finding ids are global: a mismatched project 404s instead of leaking another project's finding.
   if (!finding || finding.projectId !== projectId || !remediation) {
@@ -85,10 +87,11 @@ export async function loadFindingDetailView(
   const { project, caps } = page;
 
   const control = displayControl(finding.controlId, project);
-  const [evidence, queueIds, aiStatus] = await Promise.all([
+  const [evidence, queueIds, aiStatus, assessment] = await Promise.all([
     listEvidenceForFindingScoped(finding.id),
     loadFindingQueueIds(project, listParams),
     aiStatusForOrg(project.orgId),
+    getAssessmentById(await getDrizzle(), finding.assessmentId),
   ]);
   const chronologicalEvidence = [...evidence].reverse();
   const aiAvailable = aiStatus.available;
@@ -147,6 +150,8 @@ export async function loadFindingDetailView(
     queuePosition,
     listParams,
     suggestionStale,
+    codeRef:
+      assessment?.sources?.gitHead ?? effectiveBranch(project.github) ?? "main",
   };
 }
 
@@ -154,21 +159,6 @@ async function loadFindingQueueIds(
   project: Project,
   listParams: FindingListParams,
 ): Promise<string[]> {
-  if (listParams.q) {
-    const runtime = await getProjectRuntime(project.id, {
-      findingStatuses: [listParams.tab],
-    });
-    const context: FilterFindingsContext = {
-      controls: shippedCatalog().controls,
-      remediationStatusFor: (findingId) =>
-        runtime.remediations.find((row) => row.findingId === findingId)?.status,
-    };
-    return orderedFindingIdsForQueue(
-      findingsInScope(runtime.findings, project),
-      listParams,
-      context,
-    );
-  }
   return listFindingIdsForQueue(await getDrizzle(), project.id, {
     statuses: [listParams.tab],
     ...findingSqlFilters(project, listParams),

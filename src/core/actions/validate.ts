@@ -2,18 +2,7 @@ import { z } from "zod";
 
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 
-/*
- * Zod request/form validation kernel. Pure validation primitives only:
- * field schemas, form/record parsing, and typed parse helpers. Domain- or
- * integration-specific schemas (GitHub API shapes, action inputs, route
- * params) live next to their owners — never here — so this module stays
- * framework-agnostic and safe to import from client components that already
- * pay for zod via forms.
- *
- * URL/filter parsing lives in `./filter-params` (zod-free) so client
- * components can import href/filter helpers without pulling `zod` into
- * their bundles.
- */
+/* Client components that only need links import `../filter-params`, which does not pull in zod. */
 
 export const entityIdSchema = z.string().trim().min(1).max(128);
 

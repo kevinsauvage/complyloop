@@ -7,7 +7,7 @@ import {
 } from "./playwright-page";
 import { registerPlaywrightBrowserTeardown } from "./playwright-test-teardown";
 import { widgetKeyboardViolations } from "./widget-keyboard";
-import { isKeyboardFocusable, selectorOf } from "./widget-keyboard-utils";
+import { isKeyboardFocusable } from "./widget-keyboard-utils";
 
 registerPlaywrightBrowserTeardown();
 
@@ -38,21 +38,6 @@ describe("isKeyboardFocusable", () => {
     const hidden = document.createElement("input");
     hidden.type = "hidden";
     expect(isKeyboardFocusable(hidden)).toBe(false);
-  });
-});
-
-describe("selectorOf", () => {
-  it("prefers id, then role, then tag", () => {
-    const el = document.createElement("div");
-    el.id = "menu";
-    el.setAttribute("role", "menu");
-    expect(selectorOf(el)).toBe("#menu");
-
-    el.removeAttribute("id");
-    expect(selectorOf(el)).toBe('[role="menu"]');
-
-    el.removeAttribute("role");
-    expect(selectorOf(el)).toBe("div");
   });
 });
 
@@ -156,6 +141,43 @@ describe("widgetKeyboardViolations", () => {
         async (page) => {
           const violations = await widgetKeyboardViolations(page);
           expect(violations.some((v) => v.id === "menu-keyboard")).toBe(true);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "accepts menus whose items are moved to with arrow keys",
+    async () => {
+      const menus = [
+        '<button role="menuitem" tabindex="0">A</button><button role="menuitem" tabindex="-1">B</button>',
+        '<div role="menuitem" tabindex="-1">A</div><div role="menuitem" tabindex="-1">B</div>',
+      ].map((items) => `<div role="menu">${items}</div>`);
+      menus.push(
+        '<div role="menu" tabindex="0" aria-activedescendant="a"><div role="menuitem" id="a">A</div></div>',
+      );
+      for (const menu of menus) {
+        await withProbePage(
+          `<!doctype html><body>${menu}</body>`,
+          async (page) => {
+            expect(await widgetKeyboardViolations(page)).toEqual([]);
+          },
+        );
+      }
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "reports each unreachable menu under its own selector",
+    async () => {
+      const menu = '<div role="menu"><div role="menuitem">A</div></div>';
+      await withProbePage(
+        `<!doctype html><body>${menu}${menu}</body>`,
+        async (page) => {
+          const nodes = (await widgetKeyboardViolations(page))[0]?.nodes ?? [];
+          expect(new Set(nodes.map((node) => node.target[0])).size).toBe(2);
         },
       );
     },

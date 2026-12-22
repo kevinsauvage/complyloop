@@ -36,13 +36,13 @@ import {
   parseForm,
   requiredField,
 } from "@/core/actions/validate";
-import { setRequirementHumanDetermination } from "@/core/requirements/requirement-human-determination";
 
 import { runAction } from "../action-state";
 import { aiStatusForOrg } from "../ai/ai-config";
 import { enqueueAssessmentJob } from "../assessment/assessment-jobs";
 import { scheduleAssessmentDrain } from "../assessment/assessment-scheduler";
 import { refreshRequirementsForControls } from "../assessment/assessment-status";
+import { recordHumanPass } from "../assessment/human-pass";
 import {
   createHumanReviewFinding,
   resolveOpenHumanReviewFindings,
@@ -125,7 +125,7 @@ async function assertCanDraft(ctx: Tx): Promise<void> {
   if (!ctx.project.runtimeBaseUrl?.trim()) {
     throw new PublicError(NEEDS_SITE_MESSAGE);
   }
-  const ai = await aiStatusForOrg(ctx.project.orgId);
+  const ai = await aiStatusForOrg(ctx.project.orgId, ctx.tx);
   if (!ai.available || ai.source !== "org") {
     throw new PublicError(NEEDS_OWN_KEY_MESSAGE);
   }
@@ -243,33 +243,32 @@ export async function decideRequirementReviewAction(
         throw new PublicError("This review was already decided or replaced.");
       }
       const control = controlById(review.controlId);
-      const decidedAt = new Date().toISOString();
-      const decided = (status: "accepted" | "rejected") =>
-        updateAiReview(ctx.tx, {
+      const decided = async (status: "accepted" | "rejected") => {
+        await updateAiReview(ctx.tx, {
           ...review,
           status,
           decidedBy: ctx.actor,
-          decidedAt,
+          decidedAt: new Date().toISOString(),
           decisionNote: note,
         });
-      const evidenceDetail = (outcome: string) => ({
-        event: outcome,
-        reviewId,
-        model: review.model,
-        verdict: review.verdict,
-        note,
-      });
+        await insertEvidence(ctx.tx, {
+          kind: "requirement_ai_review",
+          summary: `AI review of ${control.code} ${status}: ${note}`,
+          projectId: ctx.project.id,
+          controlId: review.controlId,
+          detail: {
+            event: status,
+            reviewId,
+            model: review.model,
+            verdict: review.verdict,
+            note,
+          },
+          actor: ctx.actor,
+        });
+      };
 
       if (decision === "reject") {
         await decided("rejected");
-        await insertEvidence(ctx.tx, {
-          kind: "requirement_ai_review",
-          summary: `AI review of ${control.code} rejected: ${note}`,
-          projectId: ctx.project.id,
-          controlId: review.controlId,
-          detail: evidenceDetail("rejected"),
-          actor: ctx.actor,
-        });
         return;
       }
 
@@ -296,54 +295,14 @@ export async function decideRequirementReviewAction(
       }
 
       if (review.verdict === "looks_ok") {
-        await resolveOpenHumanReviewFindings(
-          ctx.tx,
-          ctx.project.id,
-          review.controlId,
-          `Superseded by an accepted review (${reviewId}).`,
-          ctx.actor,
-        );
-        const passNote = `AI-assisted review ${reviewId} (${review.model}): ${note}`;
-        const { updated, previous } = setRequirementHumanDetermination(
+        await recordHumanPass(ctx.tx, {
           requirement,
-          {
-            kind: "humanPass",
-            humanPass: { note: passNote, at: decidedAt },
-          },
-        );
-        await insertEvidence(ctx.tx, {
-          kind: "requirement_human_passed",
-          summary: `${control.code} marked passed (human review of an AI draft): ${note}`,
-          projectId: ctx.project.id,
-          controlId: review.controlId,
-          detail: { note: passNote, from: previous, to: "passed", reviewId },
+          control,
+          note,
           actor: ctx.actor,
+          aiReview: { id: reviewId, model: review.model },
         });
-        if (previous !== "passed") {
-          await insertEvidence(ctx.tx, {
-            kind: "requirement_status_changed",
-            summary: `${control.code} (${control.title}): ${previous} → passed — human review`,
-            projectId: ctx.project.id,
-            controlId: review.controlId,
-            detail: {
-              from: previous,
-              to: "passed",
-              regression: false,
-              humanPass: true,
-            },
-            actor: ctx.actor,
-          });
-        }
-        await upsertRequirements(ctx.tx, [updated]);
         await decided("accepted");
-        await insertEvidence(ctx.tx, {
-          kind: "requirement_ai_review",
-          summary: `AI review of ${control.code} accepted: ${note}`,
-          projectId: ctx.project.id,
-          controlId: review.controlId,
-          detail: evidenceDetail("accepted"),
-          actor: ctx.actor,
-        });
         return;
       }
 
@@ -380,14 +339,6 @@ export async function decideRequirementReviewAction(
       await upsertRequirements(ctx.tx, refreshed.requirements);
       await insertEvidenceRecords(ctx.tx, refreshed.evidence);
       await decided("accepted");
-      await insertEvidence(ctx.tx, {
-        kind: "requirement_ai_review",
-        summary: `AI review of ${control.code} accepted: ${note}`,
-        projectId: ctx.project.id,
-        controlId: review.controlId,
-        detail: evidenceDetail("accepted"),
-        actor: ctx.actor,
-      });
     });
     refresh(...COMPLIANCE_LOOP_ROUTES);
     return decision === "accept" ? "Review accepted." : "Review rejected.";

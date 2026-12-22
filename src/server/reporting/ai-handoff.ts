@@ -11,6 +11,7 @@ import type {
   Project,
 } from "@complyloop/analysis-core/contract/project-types";
 
+import { fencedBlock } from "@/lib/fenced-block";
 import { effectiveBranch } from "@/server/github/tracked-branch";
 
 type HandoffControl = Pick<
@@ -49,16 +50,6 @@ function repoLine(project: HandoffProject): string {
 function controlRef(control: HandoffControl): string {
   const codes = [control.code, control.secondaryCode].filter(Boolean);
   return `${codes.join(" · ")} — ${control.title}`;
-}
-
-/** Fence longer than any backtick run, so snippets cannot break out. */
-function fenced(text: string, lang = ""): string {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g) ?? []).map((run) => run.length),
-  );
-  const fence = "`".repeat(Math.max(3, longestRun + 1));
-  return `${fence}${lang}\n${text}\n${fence}`;
 }
 
 function snippetLang(finding: FindingHandoff["finding"]): string {
@@ -112,7 +103,7 @@ function findingBody(item: FindingHandoff): string[] {
     "",
     `What failed: ${explanation?.whyItFailed ?? finding.reason}`,
     ...(explanation ? [`How to fix: ${explanation.howToFix}`] : []),
-    ...(snippet ? ["", fenced(snippet, snippetLang(finding))] : []),
+    ...(snippet ? ["", fencedBlock(snippet, snippetLang(finding))] : []),
   ];
 }
 

@@ -31,8 +31,43 @@ describe("mediaKeyboardViolation", () => {
           const violation = await mediaKeyboardViolation(page);
           expect(violation?.id).toBe("media-keyboard");
           const node = violation!.nodes[0]!;
-          expect(node.target).toEqual(["audio"]);
+          expect(node.target).toEqual(["html > body > audio"]);
           expect(node.html).toMatch(/^<audio /);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "accepts native audio controls and leaves them as they were",
+    async () => {
+      const wav = Buffer.alloc(44 + 8000, 128);
+      wav.write("RIFF", 0);
+      wav.writeUInt32LE(36 + 8000, 4);
+      wav.write("WAVEfmt ", 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24);
+      wav.writeUInt32LE(8000, 28);
+      wav.writeUInt16LE(1, 32);
+      wav.writeUInt16LE(8, 34);
+      wav.write("data", 36);
+      wav.writeUInt32LE(8000, 40);
+      await withProbePage(
+        `<!doctype html><body><audio controls preload="auto" src="data:audio/wav;base64,${wav.toString("base64")}"></audio></body>`,
+        async (page) => {
+          await page.waitForFunction(
+            () => (document.querySelector("audio")?.readyState ?? 0) >= 1,
+          );
+          expect(await mediaKeyboardViolation(page)).toBeNull();
+          expect(
+            await page.evaluate(() => {
+              const audio = document.querySelector("audio");
+              return [audio?.paused, audio?.muted];
+            }),
+          ).toEqual([true, false]);
         },
       );
     },

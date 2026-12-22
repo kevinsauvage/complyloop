@@ -2,17 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { CheckId } from "../check-registry.ts";
 import { checkIdForAxeRule } from "./axe-map.ts";
-import {
-  axeForcedRuleResults,
-  FORCED_AXE_RULES,
-  runAxeOnPage,
-} from "./axe-page";
+import { FORCED_AXE_RULES, runAxeOnPage, runFullAxeOnPage } from "./axe-page";
 import {
   chromiumExecutableAvailable,
   PLAYWRIGHT_TEST_TIMEOUT_MS,
   withProbePage,
 } from "./custom-checks/playwright-page";
 import { registerPlaywrightBrowserTeardown } from "./custom-checks/playwright-test-teardown";
+import { selectorFromTarget } from "./dom-location";
 import { htmlValidateFindingsForPage } from "./html-validate-runtime";
 import { runSiteLevelChecks } from "./site-level/checks";
 import { brokenLinkFindingsForUrls } from "./site-level/link-check";
@@ -94,10 +91,8 @@ const REACHABLE_AXE_TARGETS: ReadonlyArray<CheckId> = [
 ];
 
 /**
- * Experimental axe 4.14 rules a default run skips. Production runs them in a
- * dedicated `runOnly` pass (`FORCED_AXE_RULES`). The test below asserts they
- * stay absent from the default run (canary for axe upgrades) and fire when
- * forced.
+ * Experimental axe 4.14 rules a default run skips and the audit enables. The
+ * default run is the canary for axe upgrades.
  */
 const FORCED_AXE_CHECKS: ReadonlyArray<{
   checkId: CheckId;
@@ -144,7 +139,7 @@ describe("kitchen-sink axe engine", () => {
   );
 
   it.skipIf(!chromiumExecutableAvailable())(
-    "runs the experimental axe rules in their own pass",
+    "runs the experimental axe rules in the audit run",
     async () => {
       await withProbePage(AXE_SINK, async (page) => {
         const baseline = await runAxeOnPage(page);
@@ -154,12 +149,42 @@ describe("kitchen-sink axe engine", () => {
           baseline.violations.some((violation) => violation.id === axeRuleId),
         ).map(({ checkId }) => checkId);
         expect(leaked).toEqual([]);
-        const forced = (await axeForcedRuleResults(page)).violations;
+        const forced = (await runFullAxeOnPage(page)).violations;
         const dead = FORCED_AXE_CHECKS.filter(
           ({ axeRuleId }) =>
             !forced.some((violation) => violation.id === axeRuleId),
         ).map(({ checkId }) => checkId);
         expect(dead).toEqual([]);
+      });
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "audits the inside of a frame of the same site, and only that",
+    async () => {
+      await withProbePage("", async (page) => {
+        await page.route("https://site.test/", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="en"><head><title>t</title></head><body><main><h1>t</h1>
+          <iframe id="own" title="Own" srcdoc="<html lang=en><title>f</title><img id=pic src=x>"></iframe>
+          <iframe id="other" title="Other" sandbox srcdoc="<html lang=en><title>f</title><img src=x>"></iframe>
+        </main></body></html>`,
+          }),
+        );
+        await page.goto("https://site.test/");
+        const { violations, incomplete } = await runFullAxeOnPage(page);
+        const targets = (id: string, from: typeof violations) =>
+          from
+            .filter((rule) => rule.id === id)
+            .flatMap((rule) =>
+              rule.nodes.map((node) => selectorFromTarget(node.target)),
+            );
+        expect(targets("image-alt", violations)).toEqual(["#own >>> #pic"]);
+        expect(targets("frame-tested", [...violations, ...incomplete])).toEqual(
+          ["#other"],
+        );
       });
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,

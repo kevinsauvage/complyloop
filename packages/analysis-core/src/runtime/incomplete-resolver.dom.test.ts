@@ -932,3 +932,25 @@ describe("resolveIncompleteResults: rule routing", () => {
     ).toBe(true);
   });
 });
+
+describe("resolveIncompleteResults: heading order", () => {
+  it.each([
+    [
+      "confirms a real skip behind hidden headings",
+      `<h1>a</h1><div style="display:none"><h2>menu</h2><h3>sub</h3></div><h4 id="x">skip</h4>`,
+      1,
+    ],
+    [
+      "clears a correct order that only a hidden heading breaks",
+      `<h1>a</h1><h2>b</h2><div style="display:none"><h1>menu</h1></div><h3 id="x">fine</h3>`,
+      0,
+    ],
+  ])("%s", async (_name, html, confirmed) => {
+    document.body.innerHTML = html;
+    const result = await resolveIncompleteResults(pageDouble(), [
+      headingRule("#x"),
+    ]);
+    expect(result.confirmed).toHaveLength(confirmed);
+    expect(result.incomplete).toEqual([]);
+  });
+});

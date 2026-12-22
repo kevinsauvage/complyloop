@@ -150,11 +150,13 @@ export function FindingsBulkList({
   listParams: FindingListParams;
 }) {
   const selectAllId = useId();
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const [showDismiss, setShowDismiss] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
   const allIds = items.map((item) => item.finding.id);
+  // Picks survive a page or filter change, but only rows on screen may be acted on.
+  const selected = new Set(allIds.filter((id) => picked.has(id)));
   const allSelected =
     allIds.length > 0 && allIds.every((id) => selected.has(id));
   const someSelected = selected.size > 0 && !allSelected;
@@ -175,7 +177,7 @@ export function FindingsBulkList({
     .map((item) => item.finding.id);
 
   function toggle(id: string) {
-    setSelected((prev) => {
+    setPicked((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -184,9 +186,7 @@ export function FindingsBulkList({
   }
 
   function toggleAll() {
-    setSelected((prev) =>
-      allIds.every((id) => prev.has(id)) ? new Set() : new Set(allIds),
-    );
+    setPicked(allSelected ? new Set() : new Set(allIds));
   }
 
   return (
@@ -230,7 +230,7 @@ export function FindingsBulkList({
                   size="sm"
                   variant="default"
                   confirmMessage={`Approve ${approvableIds.length} suggestion${approvableIds.length === 1 ? "" : "s"}?`}
-                  onSuccess={() => setSelected(new Set())}
+                  onSuccess={() => setPicked(new Set())}
                 >
                   {approvableIds.map((id) => (
                     <input
@@ -285,7 +285,7 @@ export function FindingsBulkList({
                     confirmTitle="Dismiss findings"
                     onSuccess={() => {
                       setShowDismiss(false);
-                      setSelected(new Set());
+                      setPicked(new Set());
                       requestAnimationFrame(() =>
                         selectAllRef.current?.focus(),
                       );

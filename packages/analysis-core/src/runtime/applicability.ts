@@ -126,8 +126,18 @@ export async function applicabilityObservationsForPage(
         return false;
       }
 
+      // A frame or plugin can hold a player this page cannot see.
+      function mayHoldMedia(root: Document | ShadowRoot): boolean {
+        if (root.querySelector("video, audio, track, iframe, object, embed")) {
+          return true;
+        }
+        return Array.from(root.querySelectorAll("*")).some(
+          (el) => el.shadowRoot !== null && mayHoldMedia(el.shadowRoot),
+        );
+      }
+
       return {
-        temporalMedia: document.querySelector("video, audio, track") === null,
+        temporalMedia: !mayHoldMedia(document),
         nontemporalMedia: !hasNontemporalMedia(),
         captcha: !hasCaptcha(),
         layoutTable: !hasLayoutTable(),
@@ -148,7 +158,7 @@ export async function applicabilityObservationsForPage(
   const observations: ApplicabilityObservation[] = [];
 
   if (absent.temporalMedia) {
-    const fact = "No video, audio, or track elements in audited DOM.";
+    const fact = "No video, audio, track, or embedded frame in audited DOM.";
     for (const checkId of TEMPORAL_MEDIA_CHECK_IDS) {
       observations.push({ checkId, fact, url });
     }

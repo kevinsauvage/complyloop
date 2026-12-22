@@ -135,9 +135,21 @@ export async function focusCustomViolations(
       id: "focus-visible",
       impact: "serious",
       description:
-        "Focused element has no visible change from its unfocused appearance (outline, ring, border, or background).",
+        "Focused element looks exactly the same as when it is not focused.",
       help: "Keyboard users must see which control has focus (WCAG 2.4.7).",
       nodes: collected.visible,
+    });
+  }
+
+  if (collected.undecided.length > 0) {
+    violations.push({
+      id: "focus-visible",
+      advisory: true,
+      impact: "minor",
+      description:
+        "These controls have no focus style of their own, and there was no time left to compare how they look.",
+      help: "Check by hand that each of them visibly changes when it has focus (WCAG 2.4.7).",
+      nodes: collected.undecided,
     });
   }
 
@@ -251,11 +263,72 @@ function takeFocusHit(
   return true;
 }
 
+type FocusWindow = Window & { __focusSuspects?: Record<string, Element> };
+
+const FOCUS_PIXEL_BUDGET_MS = 20_000;
+
+/**
+ * Settles what styles cannot: a ring on a parent, sibling or pseudo-element, an underline. The
+ * focused look must also come back a second time, or the change was the page's own movement.
+ */
+async function changesPixelsOnFocus(page: Page, key: string): Promise<boolean> {
+  const clip = await page.evaluate((selector) => {
+    const el = (window as FocusWindow).__focusSuspects?.[selector];
+    if (!(el instanceof HTMLElement) || !el.isConnected) return null;
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    const near = [
+      el,
+      el.previousElementSibling,
+      el.nextElementSibling,
+      el.parentElement,
+      ...Array.from((el as HTMLInputElement).labels ?? []),
+    ];
+    const boxes = near
+      .filter((node) => node !== null)
+      .map((node) => node.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.height > 0);
+    if (boxes.length === 0) return null;
+    const pad = 8;
+    const left = Math.max(0, Math.min(...boxes.map((b) => b.left)) - pad);
+    const top = Math.max(0, Math.min(...boxes.map((b) => b.top)) - pad);
+    const right = Math.min(
+      window.innerWidth,
+      Math.max(...boxes.map((b) => b.right)) + pad,
+    );
+    const bottom = Math.min(
+      window.innerHeight,
+      Math.max(...boxes.map((b) => b.bottom)) + pad,
+    );
+    return right - left < 1 || bottom - top < 1
+      ? null
+      : { x: left, y: top, width: right - left, height: bottom - top };
+  }, key);
+  if (!clip) return false;
+
+  const look = async (focused: boolean): Promise<Buffer> => {
+    await page.evaluate(
+      ({ selector, focused }) => {
+        const el = (window as FocusWindow).__focusSuspects?.[selector];
+        if (!(el instanceof HTMLElement)) return;
+        if (focused) el.focus({ preventScroll: true });
+        else el.blur();
+      },
+      { selector: key, focused },
+    );
+    return page.screenshot({ clip, animations: "disabled" });
+  };
+  const withFocus = await look(true);
+  const without = await look(false);
+  if (withFocus.equals(without)) return false;
+  return withFocus.equals(await look(true));
+}
+
 async function collectFocusWalkViolations(
   page: Page,
   maxTabStops: number,
 ): Promise<{
   visible: CustomViolationNode[];
+  undecided: CustomViolationNode[];
   trap: CustomViolationNode | null;
   obscured: CustomViolationNode[];
   removed: CustomViolationNode[];
@@ -267,9 +340,16 @@ async function collectFocusWalkViolations(
   const seenObscured = new Set<string>();
   const sequence: string[] = [];
 
-  const focusableCount = await page.evaluate((selector) => {
-    return document.querySelectorAll(selector).length;
-  }, FOCUSABLE_SELECTOR);
+  const focusableCount = await page.evaluate(
+    (selector) =>
+      Array.from(document.querySelectorAll(selector)).filter(
+        (el) =>
+          el.getClientRects().length > 0 &&
+          getComputedStyle(el).visibility !== "hidden" &&
+          !el.closest("[inert]"),
+      ).length,
+    FOCUSABLE_SELECTOR,
+  );
 
   await page.evaluate(() => {
     const el = document.activeElement;
@@ -297,6 +377,8 @@ async function collectFocusWalkViolations(
     document.addEventListener(
       "blur",
       (event) => {
+        // Native media controls move focus around inside the element.
+        if (event.target instanceof HTMLMediaElement) return;
         if (focused?.el === event.target && focused.inputs === inputs) {
           if (event.target instanceof Element && event.target.isConnected) {
             lost.push(event.target);
@@ -437,6 +519,9 @@ async function collectFocusWalkViolations(
             if (!indicatorVisible(focused, rest)) {
               const capture = captureHit(el);
               visibleHit = { key: capture.selector, capture };
+              ((window as FocusWindow).__focusSuspects ??= {})[
+                capture.selector
+              ] = el;
             }
           }
 
@@ -500,8 +585,20 @@ async function collectFocusWalkViolations(
     trap = trapHit ? toViolationNode(trapHit) : null;
   }
 
+  // Last: it moves focus itself, which the trap and focus-removed checks must not see.
+  const confirmed: CustomViolationNode[] = [];
+  const undecided: CustomViolationNode[] = [];
+  const deadline = Date.now() + FOCUS_PIXEL_BUDGET_MS;
+  for (const node of visible) {
+    if (Date.now() > deadline) undecided.push(node);
+    else if (!(await changesPixelsOnFocus(page, node.target[0] ?? ""))) {
+      confirmed.push(node);
+    }
+  }
+
   return {
-    visible,
+    visible: confirmed,
+    undecided,
     trap,
     obscured,
     removed,

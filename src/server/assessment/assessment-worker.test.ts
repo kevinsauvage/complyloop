@@ -133,7 +133,6 @@ import { ASSESSMENT_JOB_HEARTBEAT_MS } from "./assessment-job-lease";
 import {
   closeAssessmentWorker,
   processNextAssessmentJob,
-  resolveJobAuthoritative,
   settleRunningAssessmentJob,
   shouldCollectAlerts,
 } from "./assessment-worker";
@@ -769,7 +768,6 @@ describe("processNextAssessmentJob", () => {
       }),
       {
         rootPath: "/tmp/checkout",
-        authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
         signal: expect.any(AbortSignal),
@@ -898,7 +896,6 @@ describe("processNextAssessmentJob", () => {
       }),
       {
         rootPath: "/tmp/checkout",
-        authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
         signal: expect.any(AbortSignal),
@@ -1116,53 +1113,7 @@ describe("processNextAssessmentJob", () => {
     );
   });
 
-  it("treats a legacy non-push webhook job as non-authoritative", async () => {
-    const db = projectDb();
-    claimNextAssessmentJob.mockResolvedValue(
-      job({
-        trigger: "webhook",
-        payload: {
-          eventName: "pull_request",
-        },
-      }),
-    );
-    loadProjectDb.mockResolvedValue(db);
-    withProjectCheckout.mockImplementation(
-      async (_project: unknown, fn: (rootPath: string) => Promise<unknown>) =>
-        fn("/tmp/checkout"),
-    );
-    scanAssessment.mockResolvedValue(
-      assessmentRun({
-        id: "a1",
-        projectId: "p1",
-        sources: { gitHead: "abc" },
-      }),
-    );
-    completeAssessmentJob.mockResolvedValue(undefined);
-
-    await expect(processNextAssessmentJob()).resolves.toEqual({
-      kind: "succeeded",
-      jobId: "job-1",
-    });
-    // A legacy non-push webhook row runs the same analysis but must not
-    // persist any project compliance state.
-    expect(scanAssessment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        project: expect.objectContaining({ id: "p1" }),
-      }),
-      {
-        rootPath: "/tmp/checkout",
-        authoritative: false,
-        onStage: expect.any(Function),
-        onRuntimeProgress: expect.any(Function),
-        signal: expect.any(AbortSignal),
-      },
-    );
-    expect(applyAssessmentPayload).not.toHaveBeenCalled();
-    expect(insertEvidence).not.toHaveBeenCalled();
-  });
-
-  it("runs a deployment_status job authoritatively tied to its deployed SHA", async () => {
+  it("runs a deployment_status job tied to its deployed SHA", async () => {
     const db = projectDb();
     const deployedSha = "a".repeat(40);
     claimNextAssessmentJob.mockResolvedValue(
@@ -1193,12 +1144,12 @@ describe("processNextAssessmentJob", () => {
 
     expect(scanAssessment).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ authoritative: true, deployedSha }),
+      expect.objectContaining({ deployedSha }),
     );
     expect(applyAssessmentPayload).toHaveBeenCalled();
   });
 
-  it("treats a default-branch webhook push as authoritative and persists", async () => {
+  it("persists a default-branch webhook push", async () => {
     const db = projectDb();
     claimNextAssessmentJob.mockResolvedValue(
       job({
@@ -1230,7 +1181,6 @@ describe("processNextAssessmentJob", () => {
       }),
       {
         rootPath: "/tmp/checkout",
-        authoritative: true,
         onStage: expect.any(Function),
         onRuntimeProgress: expect.any(Function),
         signal: expect.any(AbortSignal),
@@ -1312,30 +1262,6 @@ describe("shouldCollectAlerts", () => {
         },
       ),
     ).toBe(false);
-  });
-});
-
-describe("resolveJobAuthoritative", () => {
-  function jobWith(trigger: AssessmentJob["trigger"], eventName?: string) {
-    return {
-      ...job({ trigger }),
-      payload: { eventName },
-    } as AssessmentJob;
-  }
-
-  it("trusts manual runs and live-branch webhook events", () => {
-    expect(resolveJobAuthoritative(jobWith("manual"))).toBe(true);
-    expect(resolveJobAuthoritative(jobWith("webhook", "push"))).toBe(true);
-    expect(
-      resolveJobAuthoritative(jobWith("webhook", "deployment_status")),
-    ).toBe(true);
-  });
-
-  it("fails closed for other triggers and unknown events", () => {
-    expect(resolveJobAuthoritative(jobWith("verify_remediation"))).toBe(false);
-    expect(resolveJobAuthoritative(jobWith("webhook", "pull_request"))).toBe(
-      false,
-    );
   });
 });
 

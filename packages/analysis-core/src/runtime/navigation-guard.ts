@@ -21,6 +21,17 @@ export const INCOMPLETE_PAGE_MESSAGE =
 const CONNECTION_FAILURE =
   /ERR_(TUNNEL_CONNECTION_FAILED|EMPTY_RESPONSE|CONNECTION_\w+|TIMED_OUT)/;
 
+const readOnlyContexts = new WeakSet<BrowserContext>();
+
+/**
+ * Refuses every request that could change the audited site until the returned function is called.
+ * Enforced by the guard's own route: a second route raced with it ("Route is already handled!").
+ */
+export function blockWriteRequests(context: BrowserContext): () => void {
+  readOnlyContexts.add(context);
+  return () => void readOnlyContexts.delete(context);
+}
+
 /** Early refusals with a readable reason. The proxy enforces the same rules on every connection. */
 export async function installNavigationGuard(
   context: BrowserContext,
@@ -46,6 +57,13 @@ export async function installNavigationGuard(
 
   await context.route("**/*", async (route) => {
     const request = route.request();
+    if (
+      readOnlyContexts.has(context) &&
+      !/^(GET|HEAD|OPTIONS)$/i.test(request.method())
+    ) {
+      await route.abort("blockedbyclient");
+      return;
+    }
     const decision = await allowRuntimeNavigation(
       request.url(),
       navigationLookupOptions,

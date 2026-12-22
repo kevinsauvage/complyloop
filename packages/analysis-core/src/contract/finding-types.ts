@@ -121,10 +121,6 @@ export interface AssessmentEngines {
    * findings, or pass runtime-only checks.
    */
   runtimeTied?: boolean;
-  /** Optional runtime passes that ran (empty when runtime did not run). */
-  scanFeatures?: readonly (
-    "site_level" | "html_validate" | "link_check" | "theme_conditions"
-  )[];
   themeConditions?: readonly string[];
   runtimeError?: string;
 }

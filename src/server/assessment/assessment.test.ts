@@ -250,34 +250,16 @@ describe("runAssessment", () => {
     expect(remediation.status).toBe("approved");
   });
 
-  it("does not auto-verify a draft-PR remediation on a preview (non-authoritative) scan", async () => {
+  it("keeps the findings of a file that no longer parses", async () => {
     await assess();
-    const finding = db.findings[0]!;
-    const remediation = db.remediations[0]!;
-    remediation.status = "approved";
-    remediation.approvalAction = "create_draft_pull_request";
-    remediation.history.push({
-      status: "approved",
-      at: new Date().toISOString(),
-      note: "Approved by creating a draft pull request",
-    });
-
-    // The fix is present on the scanned ref, so the finding resolves — but
-    // because this is a preview scan (non-authoritative), the approved
-    // remediation must NOT be auto-verified.
-    fs.writeFileSync(path.join(rootPath, "Hero.tsx"), FIXED);
-    await assess({ rootPath, authoritative: false });
-
-    expect(db.findings.find((row) => row.id === finding.id)?.status).toBe(
-      "resolved",
+    fs.writeFileSync(
+      path.join(rootPath, "Hero.tsx"),
+      "export const Hero = () => { const x = ; return <div>",
     );
-    expect(db.remediations[0]?.status).toBe("approved");
+    await assess();
+    expect(db.findings.map((finding) => finding.status)).toEqual(["open"]);
     expect(
-      db.evidence.some(
-        (record) =>
-          record.kind === "remediation_verified" &&
-          record.findingId === finding.id,
-      ),
+      db.requirements.some((requirement) => requirement.status === "passed"),
     ).toBe(false);
   });
 

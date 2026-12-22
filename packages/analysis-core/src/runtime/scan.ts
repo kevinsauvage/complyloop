@@ -1,4 +1,4 @@
-import type { Page } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
 
 import { maxRuntimePages } from "../contract/assessment-limits.ts";
 import { PublicError, publicMessage } from "../contract/public-error.ts";
@@ -8,9 +8,9 @@ import {
   applicabilityObservationsForPage,
 } from "./applicability.ts";
 import {
-  axeForcedRuleResults,
   axeTargetSizeViolations,
   runAxeOnPage,
+  runFullAxeOnPage,
 } from "./axe-page.ts";
 import { closeTeardown, getBrowser } from "./browser.ts";
 import { cssAnimationViolation } from "./custom-checks/css-animation.ts";
@@ -22,7 +22,6 @@ import {
 } from "./custom-checks/index.ts";
 import {
   checkIdsForFailedProbes,
-  FORCED_AXE_PROBE_ID,
   HTML_VALIDATE_PROBE_ID,
   LINK_CHECK_PROBE_ID,
 } from "./custom-checks/probe-checks.ts";
@@ -54,11 +53,11 @@ import {
 } from "./site-level/link-check.ts";
 import { capturePageSnapshot } from "./site-level/snapshot.ts";
 import {
+  applyCondition,
   type BrowserCondition,
   conditionLabel,
   conditionSpecificFindings,
   conditionSpecificViolations,
-  emulationForCondition,
   RESET_EMULATION,
   THEME_SENSITIVE_AXE_RULES,
 } from "./theme-conditions.ts";
@@ -109,6 +108,9 @@ export type RuntimePageScanner = (urls: ReadonlyArray<string>) => Promise<{
   pageFailures: RuntimePageFailure[];
 }>;
 
+/** Two fit the memory and cores of the worker's machine. */
+const PAGES_AT_ONCE = 2;
+
 function createPlaywrightAxeScanner(options?: {
   lookup?: DnsLookup;
   browserConditions?: ReadonlyArray<BrowserCondition>;
@@ -123,7 +125,7 @@ function createPlaywrightAxeScanner(options?: {
 
   return async (urls) => {
     const browser = await getBrowser();
-    const context = await browser.newContext({ serviceWorkers: "block" });
+    const contexts = new Set<BrowserContext>();
     const stageMs: Record<string, number> = {};
     async function timed<T>(label: string, fn: () => Promise<T>): Promise<T> {
       const start = Date.now();
@@ -133,229 +135,223 @@ function createPlaywrightAxeScanner(options?: {
         stageMs[label] = (stageMs[label] ?? 0) + Date.now() - start;
       }
     }
-    const pages: RuntimeScanPageResult[] = [];
-    const pageFailures: RuntimePageFailure[] = [];
-    // Closing the context ends whatever the current page is waiting on.
-    const onAbort = () => void context.close().catch(() => {});
+    const outcomes: Array<RuntimeScanPageResult | RuntimePageFailure> = [];
+    // Closing a context ends whatever its page is waiting on.
+    const onAbort = () => {
+      for (const context of contexts) void context.close().catch(() => {});
+    };
     signal?.addEventListener("abort", onAbort, { once: true });
 
-    try {
-      const guard = await installNavigationGuard(context, options?.lookup);
-      for (const [index, url] of urls.entries()) {
+    // A context per page: each is seen as by a new visitor, whatever order they finish in.
+    const auditPage = async (url: string, index: number): Promise<void> => {
+      console.info(
+        `[progress] runtime page ${index + 1}/${urls.length} started ${url.replace(/\?[^\s"'<>]*/g, "")}`,
+      );
+      const progress = {
+        kind: "page" as const,
+        route: scannedRouteOf(url) ?? "/",
+        index: index + 1,
+        total: urls.length,
+      };
+      notify(options?.onProgress, { ...progress, state: "started" });
+      // A page never sinks its siblings.
+      let context: BrowserContext | null = null;
+      try {
+        context = await browser.newContext({ serviceWorkers: "block" });
+        contexts.add(context);
         signal?.throwIfAborted();
-        console.info(
-          `[progress] runtime page ${index + 1}/${urls.length} started ${url.replace(/\?[^\s"'<>]*/g, "")}`,
-        );
-        const progress = {
-          kind: "page" as const,
-          route: scannedRouteOf(url) ?? "/",
-          index: index + 1,
-          total: urls.length,
-        };
-        notify(options?.onProgress, { ...progress, state: "started" });
-        // A page never sinks its siblings; `page` stays null until one exists.
-        let page: Page | null = null;
+        const guard = await installNavigationGuard(context, options?.lookup);
+        const precheck = await allowRuntimeNavigation(url, lookupOptions);
+        if (!precheck.ok) {
+          throw new PublicError(precheck.message);
+        }
+        // Read on load, before the audit freezes motion (RGAA 13.8.1).
+        const animationProbeFailures: string[] = [];
+        let animationFindings: RawFinding[] = [];
+        const currentPage: Page = await context.newPage();
         try {
-          guard.reset();
-          const precheck = await allowRuntimeNavigation(url, lookupOptions);
-          if (!precheck.ok) {
-            throw new PublicError(precheck.message);
-          }
-          // Read on load, before the audit freezes motion (RGAA 13.8.1).
-          const animationProbeFailures: string[] = [];
-          let animationFindings: RawFinding[] = [];
-          page = await context.newPage();
-          const currentPage: Page = page;
-          try {
-            await gotoForRuntimeAudit(page, url, async (loaded) => {
-              try {
-                const animation = await cssAnimationViolation(loaded);
-                animationFindings = findingsFromCustomViolations(
-                  url,
-                  animation ? [animation] : [],
-                );
-              } catch {
-                animationProbeFailures.push(CSS_ANIMATION_PROBE_ID);
-              }
-            });
-          } catch (error) {
-            const blocked = await guard.blockedReason();
-            if (blocked) throw new PublicError(blocked);
-            throw error;
-          }
-          const blocked = await guard.blockedReason();
-          if (blocked) {
-            throw new PublicError(blocked);
-          }
-          await guard.assertPageAllowed(currentPage.url());
-          const axeResults = await timed("axe", () =>
-            runAxeOnPage(currentPage),
-          );
-          const resolved = await timed("resolve", () =>
-            resolveIncompleteResults(currentPage, axeResults.incomplete),
-          );
-          const results = {
-            violations: [...axeResults.violations, ...resolved.confirmed],
-            incomplete: resolved.incomplete,
-          };
-          // Measuring scrolled the page: reload so probes see it as a visitor does.
-          if (resolved.touchedPage) {
-            await timed("restore", () => gotoForRuntimeAudit(currentPage, url));
-          }
-          const customChecks = await timed("custom", () =>
-            runCustomRuntimeChecks(currentPage, url),
-          );
-          const customFindings = [
-            ...customChecks.findings,
-            ...animationFindings,
-          ];
-          const otherStart = Date.now();
-          const snapshot = await capturePageSnapshot(currentPage, url);
-          const applicabilityObservations =
-            await applicabilityObservationsForPage(currentPage, url);
-          const doctypeFacts = await currentPage.evaluate(() => ({
-            present: document.doctype !== null,
-            name: document.doctype?.name ?? "",
-            publicId: document.doctype?.publicId ?? "",
-            systemId: document.doctype?.systemId ?? "",
-            compatMode: document.compatMode,
-          }));
-          const hasDoctype = doctypeFacts.present;
-          if (!snapshot.sitemapHref) {
-            applicabilityObservations.push({
-              checkId: "sitemap-links",
-              fact: "No link to a sitemap page on the audited route.",
-              url,
-            });
-          }
-          const invalidDoctype = doctypeProblem(doctypeFacts);
-          let htmlValidateFindings: RawFinding[] = [];
-          let pageHtmlValidateRan = false;
-          try {
-            htmlValidateFindings = await htmlValidateFindingsForPage(
-              currentPage,
-              url,
-            );
-            pageHtmlValidateRan = true;
-          } catch (error) {
-            // Loud: a silent skip turns RGAA 8.2/10.1 into `unable_to_verify` with no trace.
-            console.warn(
-              `[warning] html-validate skipped for ${url.replace(/\?[^\s"'<>]*/g, "")}: ${
-                error instanceof Error ? error.message : String(error)
-              }`.slice(0, 400),
-            );
-          }
-
-          let violations =
-            hasDoctype && invalidDoctype === null
-              ? [...results.violations]
-              : [
-                  ...results.violations,
-                  {
-                    id: "html-has-doctype",
-                    impact: "moderate",
-                    description:
-                      invalidDoctype ??
-                      "The document does not declare a document type.",
-                    help: "Each page must start with a valid doctype, before <html>, so browsers parse it in standards mode.",
-                    nodes: [
-                      {
-                        html: "<html>",
-                        target: ["html"],
-                      },
-                    ],
-                  },
-                ];
-
-          const defaultTargetSize = await axeTargetSizeViolations(currentPage);
-          const axeProbeFailures: string[] = [];
-          let forcedAxe: Awaited<ReturnType<typeof axeForcedRuleResults>> = {
-            violations: [],
-            incomplete: [],
-          };
-          try {
-            forcedAxe = await axeForcedRuleResults(currentPage);
-          } catch {
-            axeProbeFailures.push(FORCED_AXE_PROBE_ID);
-          }
-          violations = [
-            ...violations,
-            ...defaultTargetSize,
-            ...forcedAxe.violations,
-          ];
-          violations = await collectViewportAndPointerViolations(
-            currentPage,
-            violations,
-          );
-
-          const conditionsBefore = stageMs.conditions ?? 0;
-          const {
-            conditionViolations,
-            conditionCustomFindings,
-            conditionProbeFailures,
-          } = await timed("conditions", () =>
-            collectBrowserConditionFindings(
-              currentPage,
-              url,
-              conditions,
-              violations,
-              customFindings,
-            ),
-          );
-          stageMs.other =
-            (stageMs.other ?? 0) +
-            (Date.now() - otherStart) -
-            ((stageMs.conditions ?? 0) - conditionsBefore);
-
-          const result: RuntimeScanPageResult = {
-            url,
-            loadedCleanly: true,
-            finalUrl: currentPage.url(),
-            violations: [...violations, ...conditionViolations],
-            incomplete: [...results.incomplete, ...forcedAxe.incomplete],
-            customFindings: [...customFindings, ...conditionCustomFindings],
-            htmlValidateFindings,
-            htmlValidateRan: pageHtmlValidateRan,
-            passes: axeResults.passes,
-            snapshot,
-            applicabilityObservations,
-            probeFailures: [
-              ...customChecks.probeFailures,
-              ...conditionProbeFailures,
-              ...axeProbeFailures,
-              ...(pageHtmlValidateRan ? [] : [HTML_VALIDATE_PROBE_ID]),
-              ...animationProbeFailures,
-            ],
-          };
-          pages.push(result);
-          notify(options?.onProgress, {
-            ...progress,
-            state: "done",
-            checks: pageCheckOutcomes(result),
-            skippedProbes: result.probeFailures?.length ?? 0,
+          await gotoForRuntimeAudit(currentPage, url, async (loaded) => {
+            try {
+              const animation = await cssAnimationViolation(loaded);
+              animationFindings = findingsFromCustomViolations(
+                url,
+                animation ? [animation] : [],
+              );
+            } catch {
+              animationProbeFailures.push(CSS_ANIMATION_PROBE_ID);
+            }
           });
         } catch (error) {
-          signal?.throwIfAborted();
-          // Contained per page; a total outage still fails through `pageFailures`, never a silent pass.
-          const message =
-            error instanceof Error ? error.message : String(error);
-          pageFailures.push({ url, error: message });
-          notify(options?.onProgress, { ...progress, state: "failed" });
-          console.warn(
-            `[warning] runtime page failed, continuing with other pages: ${url.replace(/\?[^\s"'<>]*/g, "")}: ${message.slice(0, 300)}`,
-          );
-        } finally {
-          console.info("[progress] runtime page close started");
-          if (page) await closeTeardown("page", page.close());
-          console.info("[progress] runtime page close finished");
+          const blocked = await guard.blockedReason();
+          if (blocked) throw new PublicError(blocked);
+          throw error;
         }
+        const blocked = await guard.blockedReason();
+        if (blocked) {
+          throw new PublicError(blocked);
+        }
+        await guard.assertPageAllowed(currentPage.url());
+        const axeResults = await timed("axe", () =>
+          runFullAxeOnPage(currentPage),
+        );
+        const resolved = await timed("resolve", () =>
+          resolveIncompleteResults(currentPage, axeResults.incomplete),
+        );
+        const results = {
+          violations: [...axeResults.violations, ...resolved.confirmed],
+          incomplete: resolved.incomplete,
+        };
+        // Measuring scrolled the page: reload so probes see it as a visitor does.
+        if (resolved.touchedPage) {
+          await timed("restore", () => gotoForRuntimeAudit(currentPage, url));
+        }
+        const customChecks = await timed("custom", () =>
+          runCustomRuntimeChecks(currentPage, url),
+        );
+        const customFindings = [...customChecks.findings, ...animationFindings];
+        const otherStart = Date.now();
+        const snapshot = await capturePageSnapshot(currentPage, url);
+        const applicabilityObservations =
+          await applicabilityObservationsForPage(currentPage, url);
+        const doctypeFacts = await currentPage.evaluate(() => ({
+          present: document.doctype !== null,
+          name: document.doctype?.name ?? "",
+          publicId: document.doctype?.publicId ?? "",
+          systemId: document.doctype?.systemId ?? "",
+          compatMode: document.compatMode,
+        }));
+        const hasDoctype = doctypeFacts.present;
+        if (!snapshot.sitemapHref) {
+          applicabilityObservations.push({
+            checkId: "sitemap-links",
+            fact: "No link to a sitemap page on the audited route.",
+            url,
+          });
+        }
+        const invalidDoctype = doctypeProblem(doctypeFacts);
+        let htmlValidateFindings: RawFinding[] = [];
+        let pageHtmlValidateRan = false;
+        try {
+          htmlValidateFindings = await htmlValidateFindingsForPage(
+            currentPage,
+            url,
+          );
+          pageHtmlValidateRan = true;
+        } catch (error) {
+          // Loud: a silent skip turns RGAA 8.2/10.1 into `unable_to_verify` with no trace.
+          console.warn(
+            `[warning] html-validate skipped for ${url.replace(/\?[^\s"'<>]*/g, "")}: ${
+              error instanceof Error ? error.message : String(error)
+            }`.slice(0, 400),
+          );
+        }
+
+        let violations =
+          hasDoctype && invalidDoctype === null
+            ? [...results.violations]
+            : [
+                ...results.violations,
+                {
+                  id: "html-has-doctype",
+                  impact: "moderate",
+                  description:
+                    invalidDoctype ??
+                    "The document does not declare a document type.",
+                  help: "Each page must start with a valid doctype, before <html>, so browsers parse it in standards mode.",
+                  nodes: [
+                    {
+                      html: "<html>",
+                      target: ["html"],
+                    },
+                  ],
+                },
+              ];
+
+        violations = await collectViewportAndPointerViolations(
+          currentPage,
+          violations,
+        );
+
+        const conditionsBefore = stageMs.conditions ?? 0;
+        const {
+          conditionViolations,
+          conditionIncomplete,
+          conditionCustomFindings,
+          conditionProbeFailures,
+        } = await timed("conditions", () =>
+          collectBrowserConditionFindings(
+            currentPage,
+            url,
+            conditions,
+            { violations, incomplete: results.incomplete },
+            customFindings,
+          ),
+        );
+        stageMs.other =
+          (stageMs.other ?? 0) +
+          (Date.now() - otherStart) -
+          ((stageMs.conditions ?? 0) - conditionsBefore);
+
+        const result: RuntimeScanPageResult = {
+          url,
+          loadedCleanly: true,
+          finalUrl: currentPage.url(),
+          violations: [...violations, ...conditionViolations],
+          incomplete: [...results.incomplete, ...conditionIncomplete],
+          customFindings: [...customFindings, ...conditionCustomFindings],
+          htmlValidateFindings,
+          htmlValidateRan: pageHtmlValidateRan,
+          passes: axeResults.passes,
+          snapshot,
+          applicabilityObservations,
+          probeFailures: [
+            ...customChecks.probeFailures,
+            ...conditionProbeFailures,
+            ...(pageHtmlValidateRan ? [] : [HTML_VALIDATE_PROBE_ID]),
+            ...animationProbeFailures,
+          ],
+        };
+        outcomes[index] = result;
+        notify(options?.onProgress, {
+          ...progress,
+          state: "done",
+          checks: pageCheckOutcomes(result),
+          skippedProbes: result.probeFailures?.length ?? 0,
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        // Contained per page; a total outage still fails through `pageFailures`, never a silent pass.
+        const message = error instanceof Error ? error.message : String(error);
+        outcomes[index] = { url, error: message };
+        notify(options?.onProgress, { ...progress, state: "failed" });
+        console.warn(
+          `[warning] runtime page failed, continuing with other pages: ${url.replace(/\?[^\s"'<>]*/g, "")}: ${message.slice(0, 300)}`,
+        );
+      } finally {
+        console.info("[progress] runtime page close started");
+        if (context) {
+          contexts.delete(context);
+          await closeTeardown("context", context.close());
+        }
+        console.info("[progress] runtime page close finished");
       }
+    };
+
+    try {
+      const queue = urls.entries();
+      await Promise.all(
+        Array.from({ length: PAGES_AT_ONCE }, async () => {
+          for (const [index, url] of queue) {
+            signal?.throwIfAborted();
+            await auditPage(url, index);
+          }
+        }),
+      );
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      console.info("[progress] runtime context close started");
-      await closeTeardown("context", context.close());
-      console.info("[progress] runtime context close finished");
     }
+    const pages = outcomes.filter((entry) => "violations" in entry);
+    const pageFailures = outcomes.filter((entry) => "error" in entry);
     console.info(
       `[timing] runtime pages scanned=${pages.length} failed=${pageFailures.length} axe=${stageMs.axe ?? 0}ms custom=${stageMs.custom ?? 0}ms conditions=${stageMs.conditions ?? 0}ms other=${stageMs.other ?? 0}ms`,
     );
@@ -565,44 +561,56 @@ async function collectBrowserConditionFindings(
   page: Page,
   url: string,
   conditions: ReadonlyArray<BrowserCondition>,
-  baseViolations: AxeViolationLike[],
+  base: { violations: AxeViolationLike[]; incomplete: AxeViolationLike[] },
   baseCustomFindings: RawFinding[],
 ): Promise<{
   conditionViolations: AxeViolationLike[];
+  conditionIncomplete: AxeViolationLike[];
   conditionCustomFindings: RawFinding[];
   conditionProbeFailures: string[];
 }> {
   const conditionViolations: AxeViolationLike[] = [];
+  const conditionIncomplete: AxeViolationLike[] = [];
   const conditionCustomFindings: RawFinding[] = [];
   const conditionProbeFailures: string[] = [];
   for (const condition of conditions) {
-    await page.emulateMedia(emulationForCondition(condition));
     try {
-      const axeResult = await runAxeOnPage(page, {
+      if (!(await applyCondition(page, condition))) continue;
+      const axe = await runAxeOnPage(page, {
         runOnly: [...THEME_SENSITIVE_AXE_RULES],
       });
-      const themeAxe = axeResult.violations.filter((v) =>
-        THEME_SENSITIVE_AXE_RULES.has(v.id),
-      );
-      const themeCustom = await runThemeSensitiveCustomChecks(page, url);
+      const resolved = await resolveIncompleteResults(page, axe.incomplete);
+      const custom = await runThemeSensitiveCustomChecks(page, url);
       const label = conditionLabel(condition);
       conditionViolations.push(
-        ...conditionSpecificViolations(baseViolations, themeAxe, label),
+        ...conditionSpecificViolations(
+          base.violations,
+          [...axe.violations, ...resolved.confirmed],
+          label,
+        ),
+      );
+      conditionIncomplete.push(
+        ...conditionSpecificViolations(
+          [...base.violations, ...base.incomplete],
+          resolved.incomplete,
+          label,
+        ),
       );
       conditionCustomFindings.push(
         ...conditionSpecificFindings(
           baseCustomFindings,
-          themeCustom.findings,
+          custom.findings,
           label,
         ),
       );
-      conditionProbeFailures.push(...themeCustom.probeFailures);
+      conditionProbeFailures.push(...custom.probeFailures);
     } finally {
       await page.emulateMedia(RESET_EMULATION);
     }
   }
   return {
     conditionViolations,
+    conditionIncomplete,
     conditionCustomFindings,
     conditionProbeFailures,
   };

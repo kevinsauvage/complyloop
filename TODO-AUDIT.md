@@ -1,7 +1,7 @@
 # TODO: whole-repo review (2026-12-22)
 
-Second full review, after every item of the first audit shipped (that list is in `git log`). Review only: nothing
-below is fixed yet. Tick an item when it is done and delete it once it ships.
+Second full review, after every item of the first audit shipped (that list is in `git log`). Ticked items are
+fixed in the code; delete them once they ship.
 
 **Load assumed:** one operator, a few orgs and repos, two scans at once on one Actions runner.
 
@@ -19,7 +19,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
 
 ## A. Must fix: wrong results
 
-### [ ] A1. A comment in the audited repo can hide findings (Ran)
+### [x] A1. A comment in the audited repo can hide findings (Ran)
 
 - **Where:** `jsx-a11y-scan.ts:145` (`linter.verify`)
 - **Why:** ESLint obeys comments in the scanned code. `/* eslint-disable */` or
@@ -28,7 +28,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   1. Set `linterOptions: { noInlineConfig: true }` in `FLAT_CONFIG`.
   2. Test a disable block, a disable-next-line and a rule-off comment: each must still report the finding.
 
-### [ ] A2. A file that does not parse counts as scanned (Ran)
+### [x] A2. A file that does not parse counts as scanned (Ran)
 
 - **Where:** `jsx-a11y-scan.ts:149` (`if (!message.ruleId) continue`), and our own checks in `scan.ts`
 - **Why:** A syntax error arrives as a message without a rule id and is skipped. In the test, a broken file lost its
@@ -39,7 +39,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   2. Mark source checks as "not run" for the assessment (same path as `failedCheckIds`).
   3. Show the file path in the run, and test with one broken file.
 
-### [ ] A3. A page with an embedded video is "not applicable" for captions (Ran)
+### [x] A3. A page with an embedded video is "not applicable" for captions (Ran)
 
 - **Where:** `runtime/applicability.ts` (looks only at `video, audio, track`), `merge-findings.ts`
 - **Why:** With only an iframe on the page, `video-caption` and `audio-caption` are observed as not applicable. The
@@ -50,7 +50,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   2. Look inside open shadow roots too.
   3. Test: page with a video iframe → no "not applicable" observation.
 
-### [ ] A4. Checks that tested nothing, or only part, count as run
+### [x] A4. Checks that tested nothing, or only part, count as run
 
 - **Forms with `noValidate`** (Ran; `runtime/custom-checks/form-submit-probe.ts`): they are skipped, yet
   `form-error-association` (RGAA 11.10) reports no failure and counts as run. React Hook Form projects often use
@@ -64,7 +64,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   3. Let `broken-link` pass only when every link found on the audited pages got an answer. Do not use `truncated` alone:
      any site above the 25-page quota would then never pass. Do this together with C6.
 
-### [ ] A5. Correct focus styles are reported as violations (Ran)
+### [x] A5. Correct focus styles are reported as violations (Ran)
 
 - **Where:** `runtime/custom-checks/focus.ts:44` (`hasVisibleFocusIndicator`)
 - **Why:** Only the focused element's own outline, shadow, border and background are compared. Three common, correct
@@ -75,7 +75,7 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   2. If none differs, compare a small screenshot of the area focused and unfocused before reporting a violation.
   3. Test the three patterns above plus a real missing indicator.
 
-### [ ] A6. The standard keyboard menu is reported as a violation (Ran)
+### [x] A6. The standard keyboard menu is reported as a violation (Ran)
 
 - **Where:** `runtime/custom-checks/widget-keyboard.ts` (`menuIsViolation`)
 - **Why:** The ARIA pattern puts one item in the Tab order (`tabindex="0"`) and the rest at `-1`, moved with arrow keys.
@@ -87,14 +87,14 @@ Paths starting with `checks/`, `runtime/` or `jsx-a11y-scan.ts` are under `packa
   2. Accept `aria-activedescendant` on a focusable menu, and test both patterns.
   3. Use a unique selector per item: today two bad items share `[role="menuitem"]` and merge into one finding.
 
-### [ ] A7. The heading resolver counts hidden headings (Ran)
+### [x] A7. The heading resolver counts hidden headings (Ran)
 
 - **Where:** `runtime/incomplete-resolver.ts:460` (`resolveHeadingOrder`)
 - **Why:** Headings inside a `display:none` parent are included. A real jump from h1 to h4 was cleared, and a correct
   h2 to h3 was confirmed as a failure.
 - **Fix:** keep only headings where `checkVisibility()` is true and no ancestor is `aria-hidden`; test both cases.
 
-### [ ] A8. Source checks fail correct React code (Ran)
+### [x] A8. Source checks fail correct React code (Ran)
 
 Each case below produced a `violation`. Checks marked **stays** are not dropped when the page is rendered, so the
 requirement stays "failed" until a person dismisses the finding.
@@ -120,7 +120,7 @@ requirement stays "failed" until a person dismisses the finding.
   3. For `new-window-onload`, flag only calls that run on mount, not functions merely defined or registered there.
   4. Add every row of this table as a "must not fail" test, next to a real failure for the same check.
 
-### [ ] A9. Site-level checks fail normal pages (Ran)
+### [x] A9. Site-level checks fail normal pages (Ran)
 
 - **Where:** `runtime/site-level/checks.ts:71` and the help pattern used there
 - **Why:** Radio buttons share a `name`, so "Small" and "Medium" are reported as one field with two labels
@@ -134,7 +134,7 @@ requirement stays "failed" until a person dismisses the finding.
 
 ## B. Must fix: safety and server
 
-### [ ] B1. The audit can write to the audited site (Ran)
+### [x] B1. The audit can write to the audited site (Ran)
 
 - **Where:** `runtime/custom-checks/block-writes.ts` (`withBlockedWrites`)
 - **Why:** The form probe submits a real form and replaces `window.fetch` to block writes, but only after the page has
@@ -148,7 +148,7 @@ requirement stays "failed" until a person dismisses the finding.
   2. Keep the in-page guard as a second layer.
   3. Test a page that saves `fetch` at load, and assert that the server receives nothing.
 
-### [ ] B2. Three AI review requests at once can block the app (blocking Ran, code path Read)
+### [x] B2. Three AI review requests at once can block the app (blocking Ran, code path Read)
 
 - **Where:** `src/server/actions/requirement-reviews.ts:128` (`assertCanDraft` → `aiStatusForOrg`)
 - **Why:** It asks for a second database connection while holding one in a transaction. The pool has 3. With three
@@ -158,7 +158,7 @@ requirement stays "failed" until a person dismisses the finding.
   2. Search for other `getDrizzle()` calls reachable from `withProjectTx`, `withOrgWrite` and `withOrgAiWrite`.
   3. Add a database test with three concurrent calls and a short timeout.
 
-### [ ] B3. A first scan with more than about 6,500 findings always fails (Ran)
+### [x] B3. A first scan with more than about 6,500 findings always fails (Ran)
 
 - **Where:** `packages/db/src/repo/upsert-guard.ts:12` (`upsertPayloadRows`), `packages/db/src/repo/evidence.ts:55`
 - **Why:** All rows go in one statement, and the driver stops at 65,534 parameters: 6,000 rows got past that limit, 7,000 gave
@@ -168,7 +168,7 @@ requirement stays "failed" until a person dismisses the finding.
   2. Keep the guard that checks every row was written, summed over the chunks.
   3. Add a database test with 7,000 rows, rolled back.
 
-### [ ] B4. "Create pull request" ignores status and can erase someone's commits (Read)
+### [x] B4. "Create pull request" ignores status and can erase someone's commits (Read)
 
 - **Where:** `src/server/actions/pr.ts` (`createPullRequestAction`), `src/server/github/fix-branch.ts:291` (`force: true`)
 - **Why:** The action never checks that the finding is still open, so a dismissed or fixed finding can get a PR. If the
@@ -178,7 +178,7 @@ requirement stays "failed" until a person dismisses the finding.
   2. Before updating the branch, compare its head with the last commit ComplyLoop made. If it differs, stop and say so.
   3. Test: dismissed finding, resolved finding, branch with an extra commit.
 
-### [ ] B5. `npm run db:reset` can wipe production (Read)
+### [x] B5. `npm run db:reset` can wipe production (Read)
 
 - **Where:** `scripts/db-reset.ts`
 - **Why:** It drops the whole schema of whatever `DATABASE_URL` points to, and `--confirm` is the only guard. A
@@ -190,14 +190,14 @@ requirement stays "failed" until a person dismisses the finding.
 
 ## C. Should fix: correctness
 
-### [ ] C1. Bulk dismiss includes findings that are no longer on screen (Read)
+### [x] C1. Bulk dismiss includes findings that are no longer on screen (Read)
 
 - **Where:** `src/app/(app)/projects/[projectId]/findings/_components/findings-bulk-list.tsx`
 - **Why:** `selected` is kept when the page or filter changes, because the list has no `key`. Select 3 on page 1, go to
   page 2, dismiss: the 3 hidden ones go too, while the text says "Bulk actions apply to this page only".
 - **Fix:** use only selected ids that are in `items` for the counter and both forms; test by re-rendering with other items.
 
-### [ ] C2. AI patches cannot work on lines like `password={password}`
+### [x] C2. AI patches cannot work on lines like `password={password}`
 
 - **Where:** `src/lib/redact.ts` (Ran), `src/server/assessment/ai-fix.ts:108` and `:204` (Read)
 - **Why:** The redactor turns `password={password}` into `password=***}`. The model then edits code that does not exist
@@ -207,21 +207,21 @@ requirement stays "failed" until a person dismisses the finding.
   1. Keep the broad rule for logs. For source code, redact only quoted literal values and known token shapes.
   2. Test `password={password}`, `password: string` and `token={token}` (unchanged) and `password="hunter2"` (redacted).
 
-### [ ] C3. Some real secrets are not redacted (Ran)
+### [x] C3. Some real secrets are not redacted (Ran)
 
 - **Where:** `src/lib/redact.ts`
 - **Why:** Stripe live keys (`sk_live_…`), AWS key ids (`AKIA…`), private key blocks and JWTs pass through unchanged, to
   the AI provider, logs and Sentry.
 - **Fix:** add the four patterns, and a test per pattern. Do it together with C2.
 
-### [ ] C4. The "hidden by a decision" count is too high (Read)
+### [x] C4. The "hidden by a decision" count is too high (Read)
 
 - **Where:** `src/server/workspace/requirements-view.ts`, `packages/db/src/repo/findings.ts:284`
 - **Why:** With several human decisions, findings are counted since the **earliest** decision for all controls. A
   finding from May shows as "new since the decision" on a control decided in June.
 - **Fix:** give the query one date per control (join on a `VALUES` list), and test two controls with different dates.
 
-### [ ] C5. The live audit is ignored when no push came first (Read)
+### [x] C5. The live audit is ignored when no push came first (Read)
 
 - **Where:** `src/server/github/webhook.ts` (deployment accepted only if its ref equals the last webhook job's ref)
 - **Why:** On a project just connected, or redeployed after old jobs were deleted (30 days), there is no such job. The
@@ -229,28 +229,28 @@ requirement stays "failed" until a person dismisses the finding.
 - **Fix:** with no earlier job, accept the deployment if its commit is the tracked branch's current head on GitHub.
   Test: first deployment, and an old deployment (still refused).
 
-### [ ] C6. The link crawl spends its quota on repeated links (Ran)
+### [x] C6. The link crawl spends its quota on repeated links (Ran)
 
 - **Where:** `runtime/site-level/link-check.ts:292-333`
 - **Why:** Every occurrence of a link counts. Five pages sharing a five-link menu used 30 of the quota for 5 addresses,
   so on a real site most pages are never crawled.
 - **Fix:** count a URL only when it is not in `visited` yet; test that shared navigation costs its distinct URLs.
 
-### [ ] C7. A late AI patch says "ready" when it was not kept (Read)
+### [x] C7. A late AI patch says "ready" when it was not kept (Read)
 
 - **Where:** `src/server/assessment/ai-fix.ts` (`persistPatchCandidate`), `src/server/actions/ai-fix.ts`
 - **Why:** If the remediation moved on meanwhile, the "patch ready" evidence is written, the suggestion is skipped, and
   the user is still told it is ready for review. Evidence can never be removed.
 - **Fix:** re-check finding and remediation status first, write nothing if they moved on, and tell the user.
 
-### [ ] C8. A database error on a finding page looks like "not found" (Read)
+### [x] C8. A database error on a finding page looks like "not found" (Read)
 
 - **Where:** `src/server/workspace/finding-detail-view.ts` (`requireFinding(findingId).catch(() => null)`), same in
   `evidence/export/route.ts`
 - **Why:** Any failure becomes a 404 and is not reported, so an outage looks like deleted data.
 - **Fix:** return null only for `PublicError`, as the next call in the same file does; rethrow the rest.
 
-### [ ] C9. The dashboard can hide open findings and regressions (Read)
+### [x] C9. The dashboard can hide open findings and regressions (Read)
 
 - **Where:** `src/server/workspace/dashboard-view.ts`
 - **Why:** It loads the 6 worst findings, then removes those outside the preset: after a preset change the list can be
@@ -258,14 +258,14 @@ requirement stays "failed" until a person dismisses the finding.
   pushes them out.
 - **Fix:** pass the scoped control ids to the findings query, and query regressions by evidence kind.
 
-### [ ] C10. Large exports can exceed the hosting limit (Read)
+### [x] C10. Large exports can exceed the hosting limit (Read)
 
 - **Where:** `evidence/export/route.ts`, `exportOrgDataAction` in `src/server/actions/org.ts`
 - **Why:** Vercel limits a function response to 4.5 MB. An export holds up to 5,000 evidence rows per project, the
   organisation one also 5,000 findings per project, built in memory as one string.
 - **Fix:** stream the JSON from a route, make the organisation export a route too, and test with 5,000 rows.
 
-### [ ] C11. Code snippets can break out of the pull request text (Ran)
+### [x] C11. Code snippets can break out of the pull request text (Ran)
 
 - **Where:** `src/server/assessment/handoff.ts` (`buildDeveloperHandoff`)
 - **Why:** The code fence is always three backticks. A snippet containing three backticks closes it, and the rest is
@@ -273,37 +273,37 @@ requirement stays "failed" until a person dismisses the finding.
   line, so some lines run together.
 - **Fix:** move `fencedBlock` to one shared helper used by all three exports, and join sections with real blank lines.
 
-### [ ] C12. Delete-organisation text contradicts itself (Read)
+### [x] C12. Delete-organisation text contradicts itself (Read)
 
 - **Where:** `src/app/(app)/org/_components/org-data-lifecycle.tsx`
 - **Why:** The card says evidence is kept after deletion. The dialog, the server and the privacy page say it is erased.
 - **Fix:** correct the card. In the same file, wrap `runExport` in `try/finally`: after a network error the button stays
   on "Exporting…".
 
-### [ ] C13. Small screen fixes (Read)
+### [x] C13. Small screen fixes (Read)
 
-- [ ] `finding-understand-card.tsx`: "Open exact line on GitHub" opens the branch, not the scanned commit, so the line is
+- [x] `finding-understand-card.tsx`: "Open exact line on GitHub" opens the branch, not the scanned commit, so the line is
       wrong once the file changes. Link to the commit that was assessed.
-- [ ] `runtime/review-capture.ts`: when the first page fills the item limit exactly, the other pages are never opened and
+- [x] `runtime/review-capture.ts`: when the first page fills the item limit exactly, the other pages are never opened and
       the review does not say so. Set `truncated` when a page is left out.
 
-### [ ] C14. Smaller false reports from the live probes (Ran)
+### [x] C14. Smaller false reports from the live probes (Ran)
 
-- [ ] `keyboard-trap` warns on a page with two visible links, because links in a `display:none` menu are counted.
-- [ ] `media-keyboard` warns on a plain `<audio controls>`: the browser ignores synthetic key events. Use
+- [x] `keyboard-trap` warns on a page with two visible links, because links in a `display:none` menu are counted.
+- [x] `media-keyboard` warns on a plain `<audio controls>`: the browser ignores synthetic key events. Use
       `page.keyboard.press`. The same audio element also raises `focus-removed`.
-- [ ] `dialog-keyboard` warns on a correct `showModal()` dialog, and on a non-modal cookie banner, which must not take
+- [x] `dialog-keyboard` warns on a correct `showModal()` dialog, and on a non-modal cookie banner, which must not take
       focus. Its snippet also shows invented markup (`<ialog[role="dialog"] …>`).
-- [ ] `no-auto-refresh` matches "location" inside other words (`setAllocations`).
-- [ ] `cryptic-content-alt` reports the same `<p>:)</p>` twice.
-- [ ] Content inside iframes is not tested by axe: the page is flagged only as `frame-tested`. Inject axe in each frame
+- [x] `no-auto-refresh` matches "location" inside other words (`setAllocations`).
+- [x] `cryptic-content-alt` reports the same `<p>:)</p>` twice.
+- [x] Content inside iframes is not tested by axe: the page is flagged only as `frame-tested`. Inject axe in each frame
       the guard allows, or say so in the run.
 
 ---
 
 ## D. Performance
 
-### [ ] D1. A live audit takes about 300 s for 22 pages
+### [x] D1. A live audit takes about 300 s for 22 pages
 
 - **Where:** `runtime/scan.ts`, `runtime/theme-conditions.ts`, `runtime/custom-checks/index.ts` (measured earlier:
   probes 110 s, theme and viewport conditions 113 s)
@@ -316,7 +316,7 @@ requirement stays "failed" until a person dismisses the finding.
   4. Read `axe.min.js` once per process, not once per page.
   5. Audit 2 pages at a time in separate contexts, and watch the runner's memory.
 
-### [ ] D2. Text search on findings loads far more than it shows (Read)
+### [x] D2. Text search on findings loads far more than it shows (Read)
 
 - **Where:** `src/server/workspace/findings-view.ts`, `loadFindingQueueIds` in `finding-detail-view.ts`
 - **Why:** `?q=` loads up to 5,000 findings, their remediations, alerts and 100 evidence rows to show 25. The queue then
@@ -324,74 +324,81 @@ requirement stays "failed" until a person dismisses the finding.
 - **Fix:** pass `includeEvidence: false` and `includeAlerts: false`, use a `Map`, then move the search to SQL by
   resolving the matching control ids from the catalog first.
 
-### [ ] D3. Smaller savings (Read)
+### [x] D3. Smaller savings (Read)
 
-- [ ] `src/server/github/github-app.ts:71`: `createAppAuth` is rebuilt on each call, so its token cache is never used.
+- [x] `src/server/github/github-app.ts:71`: `createAppAuth` is rebuilt on each call, so its token cache is never used.
       Keep one per process.
-- [ ] Redundant indexes `assessments_project_id_idx` and `findings_project_status_idx`: other indexes start with the
-      same columns. Drop them (**Ask first**).
-- [ ] `runtime/html-validate-runtime.ts`: position lookup restarts from the top for each message. Index line starts once.
+- [x] Redundant indexes `assessments_project_id_idx` and `findings_project_status_idx`: other indexes start with the
+      same columns. Drop them.
+- [x] `runtime/html-validate-runtime.ts`: position lookup restarts from the top for each message. Index line starts once.
 
 ---
 
 ## E. Cleanup: less code, same behaviour
 
-### [ ] E1. Share the repeated server code (Read)
+### [x] E1. Share the repeated server code (Read)
 
-- [ ] Accepting an AI "looks ok" review repeats `markRequirementPassedAction` (same pass, same two evidence rows). One
+- [x] Accepting an AI "looks ok" review repeats `markRequirementPassedAction` (same pass, same two evidence rows). One
       helper, so the two can never differ.
-- [ ] The accept and reject evidence blocks in `requirement-reviews.ts` are near-copies.
-- [ ] `run-timeline.tsx` and `assessment-job-status-live.tsx` each have the same 3-second polling effect. One
+- [x] The accept and reject evidence blocks in `requirement-reviews.ts` are near-copies.
+- [x] `run-timeline.tsx` and `assessment-job-status-live.tsx` each have the same 3-second polling effect. One
       `usePolling` hook, which also stops on 401 and 404: today both retry forever.
 
-### [ ] E2. Share the repeated check code (Read)
+### [x] E2. Share the repeated check code (Read)
 
-- [ ] `media.ts:219` and `:250`: two identical sets. `forms.ts:50` and `:143`: two identical sets.
-- [ ] Three walkers that find the enclosing group, and about 60 hand-written attribute reads next to a `stringAttribute`
+- [x] `media.ts:219` and `:250`: two identical sets. `forms.ts:50` and `:143`: two identical sets.
+- [x] Three walkers that find the enclosing group, and about 60 hand-written attribute reads next to a `stringAttribute`
       helper used once.
-- [ ] `namedElementFinding` (`names.ts:27`) could also serve `button-name`.
-- [ ] `list-structure` has branches with the same body.
-- [ ] `BROWSER_HELPERS` is copied in `widget-keyboard.ts` and `supplementary-content-keyboard.ts`; `backgroundRgb` is
+- [x] `namedElementFinding` (`names.ts:27`) could also serve `button-name`.
+- [x] `list-structure` has branches with the same body.
+- [x] `BROWSER_HELPERS` is copied in `widget-keyboard.ts` and `supplementary-content-keyboard.ts`; `backgroundRgb` is
       written twice in `non-text-contrast.ts` (`:200`, `:333`).
 
-### [ ] E3. Remove code nothing uses
+### [x] E3. Remove code nothing uses
 
-- [ ] `engines.scanFeatures`: written by `assessment-scan.ts`, read nowhere (**Ask first**: contract).
-- [ ] `parseRgb` in `non-text-contrast.ts`: only a test uses it.
-- [ ] `selectedPresetId` in `requirements-view.ts` always equals `defaultPresetId`; remove it and the props comparing
+- [x] `engines.scanFeatures`: written by `assessment-scan.ts`, read nowhere.
+- [x] `parseRgb` in `non-text-contrast.ts`: only a test uses it.
+- [x] `selectedPresetId` in `requirements-view.ts` always equals `defaultPresetId`; remove it and the props comparing
       the two.
-- [ ] `bodyContainsWindowOpen`: one branch compares an identifier to `"window.open"`, which can never be true.
-- [ ] `changeContextLink` in `dashboard-alerts-card.tsx`: its last `if` returns null, like the line after it.
-- [ ] `resolveJobAuthoritative`: no path found that queues a non-authoritative scan. Confirm, then remove that path.
+- [x] `bodyContainsWindowOpen`: one branch compares an identifier to `"window.open"`, which can never be true.
+- [x] `changeContextLink` in `dashboard-alerts-card.tsx`: its last `if` returns null, like the line after it.
+- [x] `resolveJobAuthoritative`: no path found that queues a non-authoritative scan. Confirm, then remove that path.
+- [x] `filterFindings`, `orderFindingsForList`, `orderedFindingIdsForQueue` and `FilterFindingsContext` in
+      `src/core/filter-params/findings.ts`: unused since D2 moved the search to SQL; only tests call them, and `knip`
+      fails on one.
 
-### [ ] E4. Trim comments in scripts
+- [x] `"pull_request"` in the `eventName` list of `src/core/assessment/assessment-jobs.ts`: nothing queues it, and such a
+      job would now save its results.
 
-- `scripts/*.ts`, `src/core/routes.ts`, `src/core/actions/validate.ts` and `src/core/assessment/assessment-helpers.ts`
-  still carry long header comments that retell the code (AGENTS.md: last resort, 1 to 3 lines). **Ask first** for `src/core/`.
+### [x] E4. Trim comments in scripts
+
+- [x] `scripts/*`.
+- [x] `src/core/routes.ts`, `src/core/actions/validate.ts`, `src/core/assessment/assessment-helpers.ts`, and the stale
+      comment at `src/core/assessment/assessment-jobs.ts:32`.
 
 ### [ ] E5. Update packages
 
-- `@vitejs/plugin-react` 6.3.1 → 6.4.0 is in range. `ssrf-guard` 1 → 2 is a major on a security path: read its notes and
-  re-run the guard tests. `typescript` 7 and `eslint` 10 wait for the linked tools (see `TODO.md`).
+- [x] `ssrf-guard` 1 → 2.3: it blocks more spellings of private addresses; the guard tests pass.
+- [ ] `@vitejs/plugin-react` 6.4.0: npm refuses it, because an optional package it names needs Babel 8. Test tooling only;
+      retry at the next release. `typescript` 7 and `eslint` 10 wait for the linked tools (see `TODO.md`).
 
 ---
 
-## Leads: check before fixing
+## F. Found while fixing
 
-- `selectorOf` can give two elements the same selector, and `sameInstance` then merges them (seen for menus, A6).
-- The form probe recognises error messages in English only (`FORM_STATUS_PATTERN`); French sites may be misjudged.
-- `inconsistentLabels` misses labels that wrap their field, and breaks on ids containing quotes.
-- `non-text-contrast` compares a border only with the element's own background, not with what surrounds it.
-- `restorePageAfterMutatingProbes` skips the motion freeze, the font wait and the URL guard used on first load.
-- The source scan recounts lines from the top for each match, which may be slow on very large files.
-- `reconcileControlFindings` copies fields by hand, and `sameInstance` overlaps `locateFindingInProject`.
-- `hover-content` calls `trigger.hover()` without a timeout; `css-off-understandable` ignores `adoptedStyleSheets`.
-- `runAxeOnPage` removes its stylesheet outside a `finally`, so a failed run leaves it on the page.
-- `landmarkRole` treats `header` and `footer` inside an `article` as page landmarks.
-- "Could not decide" results from the dark and light passes are dropped without a trace.
-- `browser.ts` adds a process exit listener on every launch.
-- A failed DNS answer is cached for the whole browser context (`createCachedDnsLookup`), so one hiccup can fail a run.
-- `errorPrevention` reports each ancestor; `audio-description-track` and `audio-description-or-alt` report the same video.
+- [x] "Create pull request" could never work: branch calls used `refs/heads/…` where GitHub expects `heads/…`.
+- [x] A finding seen again kept its first explanation, even when the check now said something else.
+- [x] Stricter-level contrast (AAA) and target size were only checked in some passes, never in the main one.
+
+---
+
+## Leads: closed
+
+Each was reproduced or read again. Fixed: unique selectors, labels that wrap their field, contrast against the
+surroundings, page restore after a probe, line counting, `reconcileControlFindings`, hover timeout, adopted stylesheets,
+axe stylesheet cleanup, `header` and `footer` in an article, undecided dark results, the exit listener, failed DNS
+answers, one report per payment block. Not bugs: French form errors are recognised, and the two audio-description checks
+answer different criteria.
 
 ## Checked and fine
 
@@ -414,6 +421,7 @@ redirects, content security policy, role permissions.
 - [ ] Set `SENTRY_DSN` in GitHub Actions, or worker errors are not reported.
 - [ ] Two changes still need a review by someone other than their author: the last fixes made after the first audit's
       review (already live), and the job-queue fix.
+- [ ] This batch needs the same: human pass and evidence, pull requests, the webhook, write blocking.
 
 ## Known limits, accepted
 

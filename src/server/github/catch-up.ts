@@ -18,32 +18,8 @@ import {
 } from "../assessment/assessment-jobs";
 import { scheduleAssessmentDrain } from "../assessment/assessment-scheduler";
 import { reportWarning } from "../observability";
-import { createOctokit, octokitErrorStatus, parseOwnerRepo } from "./github";
-import {
-  createInstallationAccessToken,
-  isGitHubAppConfigured,
-} from "./github-app";
-
-async function trackedBranchHead(
-  project: DeliveryProject,
-): Promise<string | null> {
-  const branch = project.trackedBranch ?? project.defaultBranch;
-  if (!project.installationId || !project.fullName || !branch) return null;
-  const octokit = createOctokit(
-    await createInstallationAccessToken(project.installationId),
-  );
-  try {
-    const { data } = await octokit.rest.repos.getBranch({
-      ...parseOwnerRepo(project.fullName),
-      branch,
-    });
-    return data.commit.sha;
-  } catch (error) {
-    // Deleted branch, or a repository the App no longer reaches.
-    if (octokitErrorStatus(error) === 404) return null;
-    throw error;
-  }
-}
+import { trackedBranchHead } from "./branch-head";
+import { isGitHubAppConfigured } from "./github-app";
 
 /** Queues the branch head when no job and no assessment ever saw it. */
 async function catchUpProject(project: DeliveryProject): Promise<boolean> {

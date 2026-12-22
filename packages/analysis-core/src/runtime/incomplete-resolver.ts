@@ -325,16 +325,31 @@ async function judgePixels(
   );
 }
 
-function requiredRatio(fontSizePx: number, fontWeight: number): number {
+type ContrastRule = "color-contrast" | "color-contrast-enhanced";
+
+const isContrastRule = (id: string): id is ContrastRule =>
+  id === "color-contrast" || id === "color-contrast-enhanced";
+
+function requiredRatio(
+  fontSizePx: number,
+  fontWeight: number,
+  rule: ContrastRule,
+): number {
   const large = fontSizePx >= 24 || (fontSizePx >= 18.66 && fontWeight >= 700);
+  if (rule === "color-contrast-enhanced") return large ? 4.5 : 7;
   return large ? 3 : 4.5;
 }
+
+const UNMEASURED: Record<ContrastRule, Verdict> = {
+  "color-contrast": "unsure",
+  "color-contrast-enhanced": "unsure",
+};
 
 async function verdictForContrastNode(
   page: Page,
   aux: Page,
   selector: string,
-): Promise<Verdict> {
+): Promise<Record<ContrastRule, Verdict>> {
   const debug = Boolean(process.env.COMPLYLOOP_DEBUG_RESOLVER);
   let result = await prepareElement(page, selector);
   // Lazily mounted sections may not be in the DOM yet: one short retry.
@@ -348,7 +363,7 @@ async function verdictForContrastNode(
         `[resolver] ${selector.slice(0, 60)}: not measurable (${result.why})`,
       );
     }
-    return "unsure";
+    return UNMEASURED;
   }
   const prepared = result;
   try {
@@ -358,7 +373,7 @@ async function verdictForContrastNode(
           `[resolver] ${selector.slice(0, 60)}: not measurable (unparsed color)`,
         );
       }
-      return "unsure";
+      return UNMEASURED;
     }
     // Other transparent text (translucent pills, animated gradients) stays
     // for manual review rather than a guessed verdict.
@@ -368,7 +383,7 @@ async function verdictForContrastNode(
           `[resolver] ${selector.slice(0, 60)}: manual review (transparent text color)`,
         );
       }
-      return "unsure";
+      return UNMEASURED;
     }
     const shoot = () =>
       page.screenshot({
@@ -393,23 +408,38 @@ async function verdictForContrastNode(
         glyphs: [await shootAs("black"), await shootAs("white")],
       };
     }
-    const required = requiredRatio(prepared.fontSize, prepared.fontWeight);
-    const text = await judgePixels(aux, png, foreground, required);
-    let { verdict, worst } = text;
-    const { median } = text;
-    // Gradients and placeholders only ever clear a node.
-    if (prepared.gradient && verdict !== "pass") verdict = "unsure";
-    if (prepared.placeholder) {
-      const hint = await judgePixels(aux, png, prepared.placeholder, required);
-      if (verdict !== "pass" || hint.verdict !== "pass") verdict = "unsure";
-      worst = Math.min(worst, hint.worst);
-    }
-    if (debug) {
-      console.info(
-        `[resolver] ${selector.slice(0, 60)}: ${verdict} worst=${worst.toFixed(2)} median=${median.toFixed(2)} need=${required} fg=${prepared.color.rgb.join(",")}/${prepared.color.alpha} rect=${Math.round(prepared.rect.width)}x${Math.round(prepared.rect.height)}`,
+    const judge = async (rule: ContrastRule): Promise<Verdict> => {
+      const required = requiredRatio(
+        prepared.fontSize,
+        prepared.fontWeight,
+        rule,
       );
-    }
-    return verdict;
+      const text = await judgePixels(aux, png, foreground, required);
+      let { verdict, worst } = text;
+      const { median } = text;
+      // Gradients and placeholders only ever clear a node.
+      if (prepared.gradient && verdict !== "pass") verdict = "unsure";
+      if (prepared.placeholder) {
+        const hint = await judgePixels(
+          aux,
+          png,
+          prepared.placeholder,
+          required,
+        );
+        if (verdict !== "pass" || hint.verdict !== "pass") verdict = "unsure";
+        worst = Math.min(worst, hint.worst);
+      }
+      if (debug) {
+        console.info(
+          `[resolver] ${selector.slice(0, 60)}: ${verdict} worst=${worst.toFixed(2)} median=${median.toFixed(2)} need=${required} fg=${prepared.color?.rgb.join(",")}/${prepared.color?.alpha} rect=${Math.round(prepared.rect.width)}x${Math.round(prepared.rect.height)}`,
+        );
+      }
+      return verdict;
+    };
+    return {
+      "color-contrast": await judge("color-contrast"),
+      "color-contrast-enhanced": await judge("color-contrast-enhanced"),
+    };
   } finally {
     await releaseElement(page, selector);
   }
@@ -417,8 +447,9 @@ async function verdictForContrastNode(
 
 async function resolveContrast(
   page: Page,
-  rule: AxeViolationLike,
+  rule: AxeViolationLike & { id: ContrastRule },
   deadline: number,
+  measured: Map<string, Record<ContrastRule, Verdict>>,
 ): Promise<{
   keep: AxeViolationLike["nodes"];
   fail: AxeViolationLike["nodes"];
@@ -426,13 +457,16 @@ async function resolveContrast(
 }> {
   const keep: AxeViolationLike["nodes"] = [];
   const fail: AxeViolationLike["nodes"] = [];
-  let checked = 0;
   const aux = await page.context().newPage();
   try {
     await aux.setContent('<!doctype html><meta charset="utf-8">');
     for (const node of rule.nodes) {
       const selector = selectorOf(node.target);
-      if (!selector || checked >= MAX_CONTRAST_NODES || Date.now() > deadline) {
+      if (
+        !selector ||
+        (!measured.has(selector) &&
+          (measured.size >= MAX_CONTRAST_NODES || Date.now() > deadline))
+      ) {
         if (process.env.COMPLYLOOP_DEBUG_RESOLVER) {
           console.info(
             `[resolver] kept unmeasured: ${JSON.stringify(node.target).slice(0, 120)} (${selector ? "budget" : "non-document target"})`,
@@ -441,20 +475,21 @@ async function resolveContrast(
         keep.push(node);
         continue;
       }
-      checked += 1;
-      let verdict: Verdict = "unsure";
-      try {
-        verdict = await verdictForContrastNode(page, aux, selector);
-      } catch {
-        verdict = "unsure";
+      let verdicts = measured.get(selector);
+      if (!verdicts) {
+        verdicts = await verdictForContrastNode(page, aux, selector).catch(
+          () => UNMEASURED,
+        );
+        measured.set(selector, verdicts);
       }
+      const verdict = verdicts[rule.id];
       if (verdict === "fail") fail.push(node);
       else if (verdict === "unsure") keep.push(node);
     }
   } finally {
     await aux.close().catch(() => {});
   }
-  return { keep, fail, touched: checked > 0 };
+  return { keep, fail, touched: measured.size > 0 };
 }
 
 async function resolveHeadingOrder(
@@ -469,11 +504,12 @@ async function resolveHeadingOrder(
   const offenders = await page.evaluate((selectors) => {
     const visible = (el: Element): boolean => {
       if (!(el instanceof HTMLElement)) return false;
-      const style = getComputedStyle(el);
-      if (style.display === "none" || style.visibility === "hidden") {
-        return false;
+      if (el.closest("[hidden], [aria-hidden='true']")) return false;
+      if (getComputedStyle(el).visibility === "hidden") return false;
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        if (getComputedStyle(node).display === "none") return false;
       }
-      return !el.closest("[hidden], [aria-hidden='true']");
+      return true;
     };
     const headings = Array.from(
       document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role='heading']"),
@@ -518,37 +554,42 @@ export async function resolveIncompleteResults(
   const remaining: AxeViolationLike[] = [];
   const confirmed: AxeViolationLike[] = [];
   const deadline = Date.now() + BUDGET_MS;
+  const measuredContrast = new Map<string, Record<ContrastRule, Verdict>>();
   let touchedPage = false;
 
   for (const rule of incomplete) {
-    if (rule.id !== "color-contrast" && rule.id !== "heading-order") {
+    const { id } = rule;
+    if (!isContrastRule(id) && id !== "heading-order") {
       remaining.push(rule);
       continue;
     }
     try {
-      const { keep, fail, touched } =
-        rule.id === "color-contrast"
-          ? await resolveContrast(page, rule, deadline)
-          : await resolveHeadingOrder(page, rule);
+      const { keep, fail, touched } = isContrastRule(id)
+        ? await resolveContrast(
+            page,
+            { ...rule, id },
+            deadline,
+            measuredContrast,
+          )
+        : await resolveHeadingOrder(page, rule);
       touchedPage ||= touched;
       console.info(
         `[diag] incomplete ${rule.id}: total=${rule.nodes.length} kept=${keep.length} confirmed=${fail.length} resolved=${rule.nodes.length - keep.length - fail.length}`,
       );
       if (keep.length > 0) remaining.push({ ...rule, nodes: keep });
       if (fail.length > 0) {
-        const measured =
-          rule.id === "color-contrast"
-            ? "Measured against the rendered background pixels: contrast is below the required ratio."
-            : "Heading level skipped in the document outline.";
+        const measured = isContrastRule(id)
+          ? "Measured against the rendered background pixels: contrast is below the required ratio."
+          : "Heading level skipped in the document outline.";
         confirmed.push({
           ...rule,
-          impact: rule.id === "color-contrast" ? "serious" : "moderate",
+          impact: isContrastRule(id) ? "serious" : "moderate",
           nodes: fail.map((node) => ({ ...node, failureSummary: measured })),
         });
       }
     } catch (error) {
       // Resolution is best-effort: axe's own verdict stands.
-      if (rule.id === "color-contrast") touchedPage = true;
+      if (isContrastRule(id)) touchedPage = true;
       if (process.env.COMPLYLOOP_DEBUG_RESOLVER) {
         console.info(
           `[resolver] ${rule.id} failed: ${String(error).slice(0, 300)}`,

@@ -1,21 +1,18 @@
+import type { Page } from "playwright-core";
+
 import type { RawFinding } from "../types.ts";
+import { selectorFromTarget } from "./dom-location.ts";
 import type { AxeViolationLike } from "./findings.ts";
 
-/** Only rules whose outcome can depend on the color scheme are re-run; the rest would only add noise. */
+export type BrowserCondition = "dark" | "more-contrast";
 
-export type BrowserCondition = "dark" | "light" | "more-contrast";
-
-export const DEFAULT_THEME_CONDITIONS: readonly BrowserCondition[] = [
-  "dark",
-  "light",
-];
+/** A page loads in the light theme, so that one is the baseline. */
+export const DEFAULT_THEME_CONDITIONS: readonly BrowserCondition[] = ["dark"];
 
 export function conditionLabel(condition: BrowserCondition): string {
   switch (condition) {
     case "dark":
       return "dark";
-    case "light":
-      return "light";
     case "more-contrast":
       return "prefers-contrast: more";
     default: {
@@ -26,14 +23,12 @@ export function conditionLabel(condition: BrowserCondition): string {
 }
 
 export function emulationForCondition(condition: BrowserCondition): {
-  colorScheme?: "dark" | "light";
+  colorScheme?: "dark";
   contrast?: "more";
 } {
   switch (condition) {
     case "dark":
       return { colorScheme: "dark" };
-    case "light":
-      return { colorScheme: "light" };
     case "more-contrast":
       return { contrast: "more" };
     default: {
@@ -43,10 +38,90 @@ export function emulationForCondition(condition: BrowserCondition): {
   }
 }
 
+const SCRIPTED_THEME_SETTLE_MS = 250;
+
 export const RESET_EMULATION: { colorScheme: null; contrast: null } = {
   colorScheme: null,
   contrast: null,
 };
+
+/** CSS that asks for the theme, or a stylesheet that cannot be read and might. */
+function mayAskForTheme(): boolean {
+  const THEME =
+    /prefers-color-scheme|light-dark\(|color-scheme:\s*(?:only\s+)?(?:light\s+dark|dark\s+light)/;
+  const asks = (sheet: CSSStyleSheet | null): boolean => {
+    if (!sheet) return false;
+    if (THEME.test(sheet.media.mediaText)) return true;
+    try {
+      return [...sheet.cssRules].some(
+        (rule) =>
+          THEME.test(rule.cssText) ||
+          (rule instanceof CSSImportRule && asks(rule.styleSheet)),
+      );
+    } catch {
+      return true;
+    }
+  };
+  const inRoot = (root: Document | ShadowRoot): boolean =>
+    [...root.styleSheets, ...root.adoptedStyleSheets].some(asks) ||
+    [...root.querySelectorAll("*")].some(
+      (el) => el.shadowRoot !== null && inRoot(el.shadowRoot),
+    );
+  return (
+    document.querySelector(
+      'meta[name="color-scheme"][content*="dark"], [media*="prefers-color-scheme"]',
+    ) !== null || inRoot(document)
+  );
+}
+
+/** Catches a theme set by a script, which no stylesheet reveals. */
+function pageColors(): string {
+  const roots: Array<Document | ShadowRoot> = [document];
+  let hash = 0;
+  const add = (text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+    }
+  };
+  let count = 0;
+  for (const root of roots) {
+    for (const el of root.querySelectorAll("*")) {
+      count += 1;
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+      for (const { name, value } of el.attributes) add(`${name}=${value}`);
+      const style = getComputedStyle(el);
+      add(
+        [
+          style.color,
+          style.backgroundColor,
+          style.backgroundImage,
+          style.borderColor,
+          style.outlineColor,
+          style.boxShadow,
+          style.fill,
+          style.stroke,
+        ].join(),
+      );
+    }
+  }
+  return `${count}:${hash}`;
+}
+
+/** Applies the condition; false when the page looks the same, so there is nothing to audit again. */
+export async function applyCondition(
+  page: Page,
+  condition: BrowserCondition,
+): Promise<boolean> {
+  const emulation = emulationForCondition(condition);
+  if (condition !== "dark" || (await page.evaluate(mayAskForTheme))) {
+    await page.emulateMedia(emulation);
+    return true;
+  }
+  const before = await page.evaluate(pageColors);
+  await page.emulateMedia(emulation);
+  await page.waitForTimeout(SCRIPTED_THEME_SETTLE_MS);
+  return (await page.evaluate(pageColors)) !== before;
+}
 
 export const THEME_SENSITIVE_AXE_RULES: ReadonlySet<string> = new Set([
   "color-contrast",
@@ -58,7 +133,7 @@ function violationNodeKey(
   ruleId: string,
   target: ReadonlyArray<string> | undefined,
 ): string {
-  return `${ruleId}::${target?.[0] || ""}`;
+  return `${ruleId}::${selectorFromTarget(target ?? [])}`;
 }
 
 function findingKey(finding: RawFinding): string {

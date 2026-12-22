@@ -11,6 +11,7 @@ import { REQUIREMENT_STATUSES } from "@complyloop/analysis-core/contract/statuse
 import { getDrizzle } from "@complyloop/db/postgres";
 import { listUnreadAlertsForProject } from "@complyloop/db/repo/alerts";
 import { listAssessmentHistoryForProject } from "@complyloop/db/repo/assessments";
+import { listLatestRegressionsForProject } from "@complyloop/db/repo/evidence";
 
 import {
   countByStatus,
@@ -28,8 +29,8 @@ import type { ProjectCapabilities } from "@/server/workspace/project-capabilitie
 import { loadProjectPage } from "@/server/workspace/project-page";
 import { getProjectRuntime } from "@/server/workspace/project-runtime";
 import {
-  findingsInScope,
   requirementsInScope,
+  scopedControlIds,
 } from "@/server/workspace/project-scope";
 
 export interface DashboardView {
@@ -67,28 +68,31 @@ export async function loadDashboardView(
   const { project, caps } = await loadProjectPage(projectId);
 
   const drizzle = await getDrizzle();
-  const [runtime, attention, unreadAlerts, history] = await Promise.all([
-    getProjectRuntime(project.id, {
-      findingStatuses: ["open"],
-      // The header count comes from SQL, so loading the rest buys nothing.
-      findingsLimit: 6,
-      includeRemediations: false,
-      includeAlerts: false,
-    }),
-    // Loaded rows are capped; the displayed total must stay exact.
-    navAttentionForProject(project),
-    listUnreadAlertsForProject(drizzle, project.id),
-    // `runtime.assessments` holds the latest only, so the trend reads its own history.
-    listAssessmentHistoryForProject(drizzle, project.id, 10),
-  ]);
+  const scopedIds = scopedControlIds(project);
+  const [runtime, attention, unreadAlerts, history, latestRegressions] =
+    await Promise.all([
+      getProjectRuntime(project.id, {
+        findingStatuses: ["open"],
+        findingControlIds: scopedIds ? [...scopedIds] : undefined,
+        // The header count comes from SQL, so loading the rest buys nothing.
+        findingsLimit: 6,
+        includeRemediations: false,
+        includeAlerts: false,
+      }),
+      // Loaded rows are capped; the displayed total must stay exact.
+      navAttentionForProject(project),
+      listUnreadAlertsForProject(drizzle, project.id),
+      // `runtime.assessments` holds the latest only, so the trend reads its own history.
+      listAssessmentHistoryForProject(drizzle, project.id, 10),
+      listLatestRegressionsForProject(drizzle, project.id),
+    ]);
   const openCount = attention.openFindings;
   const latestAssessment = latestAssessmentFor(runtime.assessments, project.id);
   const requirements = requirementsInScope(runtime.requirements, project);
-  const projectFindings = findingsInScope(runtime.findings, project);
-  const openFindings = [...projectFindings].sort(compareFindingsBySeverity);
+  const openFindings = [...runtime.findings].sort(compareFindingsBySeverity);
   const oldestFirstAlerts = [...unreadAlerts].reverse();
   const regressions = activeRegressions(
-    runtime.evidence,
+    latestRegressions,
     requirements,
     project.id,
   );

@@ -17,7 +17,7 @@ import { REQUIREMENT_STATUSES } from "@complyloop/analysis-core/contract/statuse
 import { getDrizzle } from "@complyloop/db/postgres";
 import {
   countOpenFindingsByControlForProject,
-  countsOfOpenFindingsDetectedAfterForControls,
+  countOpenFindingsDetectedAfter,
 } from "@complyloop/db/repo/findings";
 import { latestAiReviewsByControl } from "@complyloop/db/repo/requirement-ai-reviews";
 
@@ -43,9 +43,9 @@ function controlsForPreset(
   controls: readonly Control[],
   presetId: string,
 ): Control[] {
-  const preset = presetById(presetId);
-  if (!preset) return [];
-  const ids = new Set(preset.controlIds);
+  const selectedPreset = presetById(presetId);
+  if (!selectedPreset) return [];
+  const ids = new Set(selectedPreset.controlIds);
   return controls.filter((control) => ids.has(control.id));
 }
 
@@ -55,7 +55,6 @@ export interface RequirementsView {
   statusFilter: ReturnType<typeof parseRequirementStatusParam>;
   query: string | undefined;
   defaultPresetId: string;
-  selectedPresetId: string;
   selectedPreset: ReturnType<typeof presetById>;
   frameworkId: string;
   assessed: Requirement[];
@@ -93,9 +92,7 @@ export async function loadRequirementsView(
     countOpenFindingsByControlForProject(drizzle, project.id),
   ]);
   const defaultPresetId = projectDefaultPresetId(project);
-  // A stale `?presetId=` link must not show a framework other than the one assessments use.
-  const selectedPresetId = defaultPresetId;
-  const selectedPreset = presetById(selectedPresetId);
+  const selectedPreset = presetById(defaultPresetId);
   const frameworkId =
     selectedPreset?.frameworkId ?? defaultConnectPreset().frameworkId;
 
@@ -104,7 +101,7 @@ export async function loadRequirementsView(
   );
   const presetControls = controlsForPreset(
     shippedCatalog().controls,
-    selectedPresetId,
+    defaultPresetId,
   );
   const inScopeIds = new Set(presetControls.map((control) => control.id));
   const assessed = requirements.filter((requirement) =>
@@ -112,7 +109,6 @@ export async function loadRequirementsView(
   );
 
   // Warnings never re-arm a sticky decision: count findings detected after it to show what it masks.
-  const maskedByControlId = new Map<string, number>();
   const stickySince = new Map<string, Date>();
   for (const requirement of assessed) {
     const at = stickyDecisionAt(requirement);
@@ -120,18 +116,11 @@ export async function loadRequirementsView(
       stickySince.set(requirement.controlId, new Date(at));
     }
   }
-  if (stickySince.size > 0) {
-    const masked = await countsOfOpenFindingsDetectedAfterForControls(
-      drizzle,
-      project.id,
-      [...stickySince.keys()],
-      new Date(Math.min(...[...stickySince.values()].map((d) => d.getTime()))),
-    );
-    for (const [controlId, detail] of masked) {
-      const since = stickySince.get(controlId);
-      if (since && detail > 0) maskedByControlId.set(controlId, detail);
-    }
-  }
+  const maskedByControlId = await countOpenFindingsDetectedAfter(
+    drizzle,
+    project.id,
+    stickySince,
+  );
 
   const now = Date.now();
   const lapsedExceptionControlIds = new Set(
@@ -190,7 +179,6 @@ export async function loadRequirementsView(
     statusFilter,
     query,
     defaultPresetId,
-    selectedPresetId,
     selectedPreset,
     frameworkId,
     assessed,

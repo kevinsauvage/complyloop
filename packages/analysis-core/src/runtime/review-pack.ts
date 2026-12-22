@@ -3,7 +3,6 @@ import type { Page } from "playwright-core";
 import type { ReviewPackKind } from "../catalog/rgaa/review-criteria.ts";
 import type { ReviewPackItem } from "../contract/ai-review.ts";
 import { pageEvaluateWithHitCapture } from "./custom-checks/hit-capture-evaluate.ts";
-import { selectorOf } from "./custom-checks/widget-keyboard-utils.ts";
 
 export const MAX_ITEMS_PER_PAGE = 25;
 
@@ -319,7 +318,7 @@ export async function extractReviewPackItems(
   return raw.map((item, index): ReviewPackItem => ({
     id: `${index}`,
     pageUrl,
-    selector: selectorOf(item.hit).slice(0, 120),
+    selector: item.hit.selector.slice(0, 120),
     snippet: item.hit.html.slice(0, 400),
     ...(item.label ? { label: item.label } : {}),
     fields: item.fields,

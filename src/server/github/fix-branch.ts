@@ -89,7 +89,7 @@ async function resolveBaseCommit(
       const { data } = await octokit.rest.git.getRef({
         owner,
         repo,
-        ref: `refs/heads/${branch}`,
+        ref: `heads/${branch}`,
       });
       return data.object.sha;
     } catch (error) {
@@ -165,6 +165,33 @@ async function resolveExecutablePaths(
     if ((await modeOf(filePath)) === "100755") executable.add(filePath);
   }
   return executable;
+}
+
+/** The branch is about to be reset: a commit someone else added or amended would be lost. */
+async function assertOnlyOurCommit(
+  octokit: ReturnType<typeof createOctokit>,
+  owner: string,
+  repo: string,
+  branch: string,
+): Promise<void> {
+  const { data: ref } = await octokit.rest.git.getRef({
+    owner,
+    repo,
+    ref: `heads/${branch}`,
+  });
+  const { data: head } = await octokit.rest.git.getCommit({
+    owner,
+    repo,
+    commit_sha: ref.object.sha,
+  });
+  if (
+    head.author.email !== FIX_COMMIT_AUTHOR.email ||
+    head.committer.email !== FIX_COMMIT_AUTHOR.email
+  ) {
+    throw new PublicError(
+      `Branch \`${branch}\` has commits that ComplyLoop did not make, so it was left as it is. Merge or delete that branch, then retry.`,
+    );
+  }
 }
 
 /** Each edit is validated against the base commit: a fix from an older revision fails closed. */
@@ -288,10 +315,11 @@ export async function commitFixBranch(
     });
   } catch (error) {
     if (octokitErrorStatus(error) !== 422) throw error;
+    await assertOnlyOurCommit(octokit, owner, repo, options.branch);
     await octokit.rest.git.updateRef({
       owner,
       repo,
-      ref: `refs/heads/${options.branch}`,
+      ref: `heads/${options.branch}`,
       sha: commit.sha,
       force: true,
     });

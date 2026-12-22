@@ -8,7 +8,6 @@ import {
   LOAD_HIT_CAPTURE_SRC,
 } from "./hit-capture.ts";
 import type { CustomViolationNode } from "./types.ts";
-import { selectorOf, type SelectorRef } from "./widget-keyboard-utils.ts";
 
 export type CaptureHitFn = (
   el: Element,
@@ -16,9 +15,9 @@ export type CaptureHitFn = (
 ) => CapturedHit;
 
 export function toViolationNodes(
-  hits: ReadonlyArray<SelectorRef & { html: string }>,
+  hits: ReadonlyArray<Pick<CapturedHit, "html" | "selector">>,
 ): CustomViolationNode[] {
-  return hits.map((hit) => ({ html: hit.html, target: [selectorOf(hit)] }));
+  return hits.map((hit) => ({ html: hit.html, target: [hit.selector] }));
 }
 
 type EvaluatePayload = {

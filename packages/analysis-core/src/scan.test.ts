@@ -9,6 +9,7 @@ import {
   scanChangedFiles,
   scanFile,
   scanProject,
+  unparsedSourceFiles,
 } from "./scan";
 
 const tempDirs: string[] = [];
@@ -122,5 +123,15 @@ describe("downgradeInferredFinding", () => {
       .map((f) => f.kind);
     expect(kinds.length).toBeGreaterThan(0);
     expect(kinds).not.toContain("violation");
+  });
+});
+
+describe("unparsedSourceFiles", () => {
+  it("names the files a parser gave up on, not the ones it read", () => {
+    const root = makeTempTree({
+      "ok.tsx": "export const Ok = () => <p>Hi</p>;",
+      "src/bad.tsx": "export const Bad = () => { const x = ; return <img /> };",
+    });
+    expect(unparsedSourceFiles(root)).toEqual([path.join("src", "bad.tsx")]);
   });
 });

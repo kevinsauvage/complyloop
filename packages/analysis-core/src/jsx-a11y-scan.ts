@@ -12,7 +12,7 @@ import {
   getAttribute,
   isPropSpreadingHost,
   type JsxTagNode,
-  offsetAt,
+  offsetFinder,
   snippetForSpan,
   spanOf,
   stringValueOf,
@@ -26,16 +26,20 @@ const jsxA11y = jsxA11yPlugin as NonNullable<Linter.Config["plugins"]>[string];
 
 const linter = new Linter({ configType: "flat" });
 
+const PARSER_OPTIONS = {
+  ecmaFeatures: { jsx: true },
+  ecmaVersion: "latest",
+  sourceType: "module",
+} as const;
+
 const FLAT_CONFIG: Linter.Config = {
   files: ["**/*.{js,jsx,ts,tsx}"],
+  // The audited code must not be able to switch its own checks off.
+  linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "off" },
   plugins: { "jsx-a11y": jsxA11y },
   languageOptions: {
     parser: tsParser,
-    parserOptions: {
-      ecmaFeatures: { jsx: true },
-      ecmaVersion: "latest",
-      sourceType: "module",
-    },
+    parserOptions: PARSER_OPTIONS,
   },
   settings: {
     "jsx-a11y": {
@@ -136,12 +140,22 @@ function isRecommendedPattern(ruleId: string, node: JsxTagNode): boolean {
   );
 }
 
+export function parsesForJsxA11y(text: string): boolean {
+  try {
+    tsParser.parseForESLint(text, PARSER_OPTIONS);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Runs eslint-plugin-jsx-a11y on one JSX/TSX file and emits catalog findings.
- * Parse failures are skipped so the TypeScript AST pass can still report.
+ * A file it cannot parse yields nothing here: `unparsedSourceFiles` reports it.
  */
 export function lintJsxA11y(parsed: ParsedSource): RawFinding[] {
   const { filePath, text } = parsed;
+  const offsetAt = offsetFinder(text);
   const messages = linter.verify(text, FLAT_CONFIG, { filename: filePath });
 
   const findings: RawFinding[] = [];
@@ -152,9 +166,9 @@ export function lintJsxA11y(parsed: ParsedSource): RawFinding[] {
 
     const line = message.line;
     const column = message.column;
-    const start = offsetAt(text, line, column);
+    const start = offsetAt(line, column);
     const end = message.endLine
-      ? offsetAt(text, message.endLine, message.endColumn ?? 1)
+      ? offsetAt(message.endLine, message.endColumn ?? 1)
       : start + 1;
     const snippet = snippetForSpan(text, start, end);
 

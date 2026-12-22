@@ -48,6 +48,8 @@ export function createCachedDnsLookup(base?: DnsLookup): DnsLookup {
     if (!pending) {
       pending = resolve(hostname);
       cache.set(hostname, pending);
+      // One failed answer must not refuse the host for the rest of the audit.
+      pending.catch(() => cache.delete(hostname));
     }
     return pending;
   };

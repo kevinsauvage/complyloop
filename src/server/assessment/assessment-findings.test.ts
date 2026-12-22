@@ -123,6 +123,7 @@ describe("reconcileControlFindings", () => {
   it("re-opens an accepted-risk dismissal on re-detection, keeping its first detection time", () => {
     const dismissed = testFinding({
       id: "f-dismissed",
+      reason: "Old explanation",
       projectId: project.id,
       controlId: "ctl-img-alt",
       assessmentId: "a0",
@@ -184,6 +185,7 @@ describe("reconcileControlFindings", () => {
     expect(rows.findings).toHaveLength(1);
     expect(dismissed.status).toBe("open");
     expect(dismissed.assessmentId).toBe("a1");
+    expect(dismissed.reason).toBe("Missing alt");
     expect(dismissed.dismissal).toBeUndefined();
     // Not a new finding: a fresh date would revoke later requirement decisions.
     expect(dismissed.detectedAt).toBe("2026-01-01T00:00:00.000Z");
@@ -550,6 +552,57 @@ describe("reconcileControlFindings", () => {
   });
 });
 
+describe("reconcileControlFindings on an open finding", () => {
+  it("takes the new explanation when the finding is seen again", () => {
+    const location = sourceLoc({
+      filePath: "Hero.tsx",
+      line: 1,
+      snippet: '<img src="/hero.png" />',
+    });
+    const open = testFinding({
+      projectId: project.id,
+      controlId: "ctl-img-alt",
+      reason: "Old explanation",
+      location,
+    });
+    const rows = emptyRows();
+    rows.findings.push(open);
+    reconcileControlFindings({
+      rows,
+      project,
+      control: {
+        id: "ctl-img-alt",
+        frameworkId: "rgaa",
+        code: "RGAA 1.1",
+        secondaryCode: "WCAG 1.1.1",
+        title: "Images",
+        description: "Images have text alternatives",
+        checkId: "img-alt",
+      },
+      assessmentId: "a1",
+      rootPath: "/tmp",
+      rawForControl: [
+        {
+          checkId: "img-alt",
+          kind: "violation",
+          severity: "serious",
+          confidence: "high",
+          reason: "New explanation",
+          location,
+          fix: null,
+        },
+      ],
+      openFindings: [open],
+      dismissedFindings: [],
+      scopedFileSet: null,
+      runtimeRan: false,
+      onFindingResolved: () => {},
+    });
+    expect(rows.findings).toHaveLength(1);
+    expect(open.reason).toBe("New explanation");
+  });
+});
+
 describe("shouldResolveOpenFinding", () => {
   const domFinding = testFinding({
     location: {
@@ -659,6 +712,8 @@ describe("shouldResolveOpenFinding", () => {
       visited: new Set(["/", "/crawled"]),
       reached: new Set(["/", "/crawled"]),
       skippedByQuota: new Set<string>(),
+      read: new Set(["/", "/crawled"]),
+      complete: true,
     };
     expect(shouldResolveOpenFinding({ ...audit, linkCrawl: crawl })).toBe(true);
     expect(
@@ -670,13 +725,13 @@ describe("shouldResolveOpenFinding", () => {
     expect(
       shouldResolveOpenFinding({
         ...audit,
-        linkCrawl: { ...crawl, reached: new Set(["/"]) },
+        linkCrawl: { ...crawl, read: new Set(["/"]) },
       }),
     ).toBe(false);
     expect(
       shouldResolveOpenFinding({
         ...audit,
-        linkCrawl: { ...crawl, truncated: false, reached: new Set(["/"]) },
+        linkCrawl: { ...crawl, truncated: false, read: new Set(["/"]) },
       }),
     ).toBe(false);
   });
@@ -696,6 +751,8 @@ describe("shouldResolveOpenFinding", () => {
       visited: new Set(["/"]),
       reached: new Set(["/"]),
       skippedByQuota: new Set<string>(),
+      read: new Set(["/"]),
+      complete: true,
     };
     const routes = new Set(["/"]);
     expect(isRouteOutOfScope(finding, routes, crawl)).toBe(true);
@@ -734,6 +791,8 @@ describe("shouldResolveOpenFinding", () => {
         visited: new Set(["/"]),
         reached: new Set(["/"]),
         skippedByQuota: new Set<string>(),
+        read: new Set(["/"]),
+        complete: true,
       },
     };
     expect(

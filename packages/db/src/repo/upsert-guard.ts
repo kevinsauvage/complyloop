@@ -9,6 +9,18 @@ export function stampedNow<T extends object>(
   return { ...item, updatedAt: new Date().toISOString() };
 }
 
+/** One statement holds at most 65,534 parameters. The caller's transaction keeps the chunks atomic. */
+const ROWS_PER_STATEMENT = 1_000;
+
+export async function inChunks<Row>(
+  rows: readonly Row[],
+  write: (rows: Row[]) => Promise<void>,
+): Promise<void> {
+  for (let start = 0; start < rows.length; start += ROWS_PER_STATEMENT) {
+    await write(rows.slice(start, start + ROWS_PER_STATEMENT));
+  }
+}
+
 export async function upsertPayloadRows<
   T extends { id: string; updatedAt?: string },
   Row,
@@ -17,6 +29,5 @@ export async function upsertPayloadRows<
   toRow: (item: T) => Row,
   write: (rows: Row[]) => Promise<void>,
 ): Promise<void> {
-  if (items.length === 0) return;
-  await write(items.map(stampedNow).map(toRow));
+  await inChunks(items.map(stampedNow).map(toRow), write);
 }

@@ -495,23 +495,23 @@ describe("persistPatchCandidate", () => {
     });
   });
 
-  it("warns and skips the suggestion when remediation already advanced", async () => {
-    reportWarningMock.mockClear();
+  it.each([
+    ["the remediation advanced", patchFinding, "approved" as const],
+    [
+      "the finding was dismissed",
+      { ...patchFinding, status: "dismissed" as const },
+      "suggested" as const,
+    ],
+  ])("writes nothing and says so when %s", async (_name, finding, status) => {
     mocks.evidence = [];
-    mocks.remediation = { ...remediation, status: "verified" };
+    mocks.remediation = { ...remediation, status };
 
-    await persistPatchCandidate(tx, patchFinding, candidate, "alice");
+    await expect(
+      persistPatchCandidate(tx, finding, candidate, "alice"),
+    ).rejects.toThrow(/was not kept/);
 
-    expect(reportWarningMock).toHaveBeenCalledWith(
-      expect.stringContaining("already advanced"),
-      expect.objectContaining({
-        code: "ai_patch_skipped_status",
-        findingId: "f1",
-        status: "verified",
-      }),
-    );
     expect(mocks.writtenRemediations).toHaveLength(0);
-    expect(mocks.writtenEvidence[0]?.kind).toBe("ai_patch_ready");
+    expect(mocks.writtenEvidence).toHaveLength(0);
   });
 
   it("skips byte-identical patch evidence already on the finding", async () => {
@@ -553,7 +553,7 @@ describe("persistPatchCandidate", () => {
             {
               path: "Hero.tsx",
               oldText: "<img />",
-              newText: '<img alt="Hero" data-key="secret: abc123def" />',
+              newText: `<img alt="Hero" data-key="AKIA${"A1".repeat(8)}" />`,
             },
           ],
         },

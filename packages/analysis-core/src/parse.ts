@@ -21,6 +21,14 @@ export function parseSource(filePath: string, text: string): ParsedSource {
   return { filePath, text, sourceFile };
 }
 
+/** The parser guesses its way past errors, so a tree always comes back. */
+export function hasSyntaxError(parsed: ParsedSource): boolean {
+  const { parseDiagnostics } = parsed.sourceFile as ts.SourceFile & {
+    parseDiagnostics?: readonly unknown[];
+  };
+  return (parseDiagnostics?.length ?? 0) > 0;
+}
+
 interface JsxIndex {
   tags: JsxTagNode[];
   elements: ts.JsxElement[];
@@ -95,6 +103,14 @@ export function stringValueOf(attr: ts.JsxAttribute): string | undefined {
   return undefined;
 }
 
+export function stringAttribute(
+  node: JsxTagNode,
+  name: string,
+): string | undefined {
+  const attribute = getAttribute(node, name);
+  return attribute && stringValueOf(attribute);
+}
+
 export function hasAnyAttr(
   node: JsxTagNode,
   names: ReadonlyArray<string>,
@@ -121,14 +137,23 @@ export function spanOf(node: ts.Node, sourceFile: ts.SourceFile): Span {
   return { start: node.getStart(sourceFile), end: node.getEnd() };
 }
 
-export function offsetAt(text: string, line: number, column: number): number {
-  let offset = 0;
-  let currentLine = 1;
-  while (currentLine < line && offset < text.length) {
-    if (text[offset] === "\n") currentLine += 1;
-    offset += 1;
+/** Offset lookup for 1-based positions; build it once per text. */
+export function offsetFinder(
+  text: string,
+): (line: number, column: number) => number {
+  const starts = [0];
+  for (
+    let at = text.indexOf("\n");
+    at !== -1;
+    at = text.indexOf("\n", at + 1)
+  ) {
+    starts.push(at + 1);
   }
-  return Math.min(offset + Math.max(column, 1) - 1, text.length);
+  return (line, column) =>
+    Math.min(
+      (starts[Math.max(line, 1) - 1] ?? text.length) + Math.max(column, 1) - 1,
+      text.length,
+    );
 }
 
 export function attributeRemovalSpan(
@@ -173,22 +198,63 @@ export function locationOf(
   };
 }
 
-export function hasTextContent(element: ts.JsxElement): boolean {
-  for (const child of element.children) {
-    if (ts.isJsxText(child) && child.text.trim().length > 0) return true;
-    if (ts.isJsxExpression(child) && child.expression) return true;
-    if (ts.isJsxSelfClosingElement(child) || ts.isJsxElement(child)) {
-      const tag = ts.isJsxElement(child) ? child.openingElement : child;
-      const name = tag.tagName.getText();
-      if (name === "img" || name === "Image") {
-        const alt = getAttribute(tag, "alt");
-        const altText = alt ? stringValueOf(alt) : undefined;
-        if (altText !== undefined && altText.trim().length > 0) return true;
-      }
-      if (ts.isJsxElement(child) && hasTextContent(child)) return true;
-    }
+const NAMING_PROPS = ["aria-label", "aria-labelledby", "title", "alt", "label"];
+const FORM_CONTROL_TAGS = new Set(["input", "select", "textarea"]);
+
+export type ContentName = "named" | "unnamed" | "unknown";
+
+function nameFromTag(
+  tag: JsxTagNode,
+  element: ts.JsxElement | undefined,
+): ContentName {
+  if (booleanAttributeValue(getAttribute(tag, "aria-hidden")) === true) {
+    return "unnamed";
   }
-  return false;
+  const isComponent = /^[A-Z]|\./.test(tagNameOf(tag));
+  const props = isComponent ? NAMING_PROPS : NAMING_PROPS.slice(0, 3);
+  if (tagNameOf(tag) === "img") props.push("alt");
+  for (const name of props) {
+    const attr = getAttribute(tag, name);
+    if (!attr) continue;
+    const literal = stringValueOf(attr);
+    if (literal === undefined || literal.trim().length > 0) return "named";
+    if (name === "alt") return "unnamed";
+  }
+  const content = element ? contentName(element) : "unnamed";
+  if (content !== "unnamed") return content;
+  return isComponent ||
+    isPropSpreadingHost(tag) ||
+    FORM_CONTROL_TAGS.has(tagNameOf(tag))
+    ? "unknown"
+    : "unnamed";
+}
+
+/** The accessible name an element gets from its children; "unknown" when a component decides. */
+export function contentName(
+  element: ts.JsxElement | ts.JsxFragment,
+): ContentName {
+  let result: ContentName = "unnamed";
+  for (const child of element.children) {
+    let name: ContentName = "unnamed";
+    if (ts.isJsxText(child)) {
+      if (child.text.trim().length > 0) name = "named";
+    } else if (ts.isJsxExpression(child)) {
+      if (child.expression) name = "named";
+    } else if (ts.isJsxFragment(child)) {
+      name = contentName(child);
+    } else if (ts.isJsxElement(child)) {
+      name = nameFromTag(child.openingElement, child);
+    } else {
+      name = nameFromTag(child, undefined);
+    }
+    if (name === "named") return "named";
+    if (name === "unknown") result = "unknown";
+  }
+  return result;
+}
+
+export function hasTextContent(element: ts.JsxElement): boolean {
+  return contentName(element) === "named";
 }
 
 export function humanizeFileName(value: string): string {

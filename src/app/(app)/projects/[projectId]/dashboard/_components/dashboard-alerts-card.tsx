@@ -66,10 +66,6 @@ function changeContextLink(
     return { href: projectPath(projectId, "findings"), label: filePath };
   }
 
-  if (typeof alert.detail?.changeContext === "string") {
-    return null;
-  }
-
   return null;
 }
 

@@ -389,7 +389,7 @@ describe("runAssessment with runtime engine", () => {
       }),
     });
 
-    expect(assessment.engines?.themeConditions).toEqual(["dark", "light"]);
+    expect(assessment.engines?.themeConditions).toEqual(["dark"]);
   });
 
   it("records runtimeError without failing the whole assessment", async () => {

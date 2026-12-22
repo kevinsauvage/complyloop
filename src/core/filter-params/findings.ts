@@ -1,25 +1,12 @@
-import type { Finding } from "@complyloop/analysis-core/contract/entities";
-import {
-  type AssessmentEngine,
-  engineFor,
-} from "@complyloop/analysis-core/contract/finding-types";
+import { type AssessmentEngine } from "@complyloop/analysis-core/contract/finding-types";
 import { isOneOf } from "@complyloop/analysis-core/contract/literal-sets";
 import {
-  formatLocationRef,
-  locationPathOrUrl,
-} from "@complyloop/analysis-core/contract/location";
-import type { Control } from "@complyloop/analysis-core/contract/project-types";
-import {
-  type FindingStatus,
   REMEDIATION_STATUSES,
   type RemediationStatus,
   type Severity,
 } from "@complyloop/analysis-core/contract/statuses";
 
-import {
-  compareFindingsBySeverity,
-  SEVERITY_ORDER,
-} from "../findings/finding-priority";
+import { SEVERITY_ORDER } from "../findings/finding-priority";
 import { projectFindingPath, type ProjectHref, projectPath } from "../routes";
 import { parsePageParam } from "./pagination";
 import { firstParam } from "./params";
@@ -135,94 +122,6 @@ export function findingDetailHref(
   const qs = new URLSearchParams(findingListQueryWithPage(params)).toString();
   const base = projectFindingPath(projectId, findingId);
   return qs ? `${base}?${qs}` : base;
-}
-
-export interface FilterFindingsContext {
-  controls: ReadonlyArray<Control>;
-  remediationStatusFor: (findingId: string) => RemediationStatus | undefined;
-}
-
-export function filterFindings(
-  findings: ReadonlyArray<Finding>,
-  params: FindingListFilters,
-  context: FilterFindingsContext,
-): Finding[] {
-  let result = [...findings];
-
-  if (params.control) {
-    result = result.filter((finding) => finding.controlId === params.control);
-  }
-
-  if (params.hide?.length) {
-    const hidden = new Set(params.hide);
-    result = result.filter((finding) => !hidden.has(finding.controlId));
-  }
-
-  if (params.severity) {
-    result = result.filter((finding) => finding.severity === params.severity);
-  }
-
-  if (params.engine) {
-    result = result.filter((finding) => engineFor(finding) === params.engine);
-  }
-
-  if (params.remediation) {
-    result = result.filter((finding) => {
-      const status = context.remediationStatusFor(finding.id);
-      return status === params.remediation;
-    });
-  }
-
-  if (params.q) {
-    const needle = params.q.toLowerCase();
-    const controlById = new Map(
-      context.controls.map((control) => [control.id, control]),
-    );
-    result = result.filter((finding) => {
-      const control = controlById.get(finding.controlId);
-      const path = locationPathOrUrl(finding.location);
-      const haystack = [
-        control?.code ?? "",
-        control?.title ?? "",
-        finding.reason,
-        formatLocationRef(finding.location),
-        path,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }
-
-  return result;
-}
-
-export function orderFindingsForList(
-  findings: readonly Finding[],
-  status: FindingStatus,
-  params: FindingListFilters,
-  context: FilterFindingsContext,
-): Finding[] {
-  const filtered = filterFindings(
-    findings.filter((finding) => finding.status === status),
-    params,
-    context,
-  );
-  // Severity-first list order — same order as SQL `ORDER BY severity_rank,
-  // id` (see `packages/db/src/repo/findings.ts`), so JS pages and SQL pages
-  // agree.
-  return [...filtered].sort(compareFindingsBySeverity);
-}
-
-export function orderedFindingIdsForQueue(
-  findings: readonly Finding[],
-  params: FindingListParams,
-  context: FilterFindingsContext,
-): string[] {
-  const status: FindingStatus = params.tab;
-  return orderFindingsForList(findings, status, params, context).map(
-    (finding) => finding.id,
-  );
 }
 
 export function findingQueuePosition(

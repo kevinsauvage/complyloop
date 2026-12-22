@@ -44,7 +44,7 @@ import {
 } from "@/core/requirements/remediation-lifecycle";
 
 import { reportError, reportWarning } from "../observability";
-import { redactSecrets } from "../redact";
+import { redactSourceSecrets } from "../redact";
 import { locateFindingInProject, mergeFix } from "./assessment-findings";
 import { withProjectFileWorkspace } from "./single-file-source";
 
@@ -106,7 +106,7 @@ export async function runAiFixOnCheckout(
             config: options.aiConfig ?? null,
             onError,
             fileContents: {
-              [filePath]: redactSecrets(
+              [filePath]: redactSourceSecrets(
                 fs.readFileSync(resolveInside(rootPath, filePath), "utf8"),
               ),
             },
@@ -195,14 +195,26 @@ export async function persistPatchCandidate(
   candidate: PatchCandidate,
   actor: string | undefined,
 ): Promise<void> {
+  const remediation = await getRemediationByFindingId(tx, finding.id);
+  if (!remediation) {
+    throw new PublicError("No remediation for that finding.");
+  }
+  if (
+    finding.status !== "open" ||
+    (remediation.status !== "detected" && remediation.status !== "suggested")
+  ) {
+    throw new PublicError(
+      "This finding changed while the patch was being prepared, so the patch was not kept. Reload the page to see its current state.",
+    );
+  }
   const location = formatLocationRef(finding.location);
   // Append-only: a credential in the stored diff could never be removed, and redacting it would corrupt
   // the patch the PR flow replays, so refuse instead.
   const storedCandidate: PatchCandidate = {
     ...candidate,
     edits: candidate.edits.map((edit) => {
-      const oldText = redactSecrets(edit.oldText);
-      const newText = redactSecrets(edit.newText);
+      const oldText = redactSourceSecrets(edit.oldText);
+      const newText = redactSourceSecrets(edit.newText);
       if (oldText !== edit.oldText || newText !== edit.newText) {
         reportWarning("Refusing to store a patch containing credential text", {
           code: "ai_patch_secret_refused",
@@ -240,10 +252,6 @@ export async function persistPatchCandidate(
       actor,
     });
   }
-  const remediation = await getRemediationByFindingId(tx, finding.id);
-  if (!remediation) {
-    throw new PublicError("No remediation for that finding.");
-  }
   const suggestion = {
     description: candidate.description,
     proposedSnippet: snippetFromCandidate(storedCandidate),
@@ -256,17 +264,5 @@ export async function persistPatchCandidate(
         }
       : {}),
   };
-  if (remediation.status !== "detected" && remediation.status !== "suggested") {
-    // The remediation advanced meanwhile: applying onto a moved-forward state would be unsound.
-    reportWarning(
-      "AI patch ready but remediation already advanced; suggestion not persisted.",
-      {
-        code: "ai_patch_skipped_status",
-        findingId: finding.id,
-        status: remediation.status,
-      },
-    );
-    return;
-  }
   await upsertRemediations(tx, [refreshSuggestion(remediation, suggestion)]);
 }

@@ -8,13 +8,6 @@ import {
 } from "./hit-capture-evaluate.ts";
 import { NON_TEXT_CONTRAST_CONTROL_SELECTOR } from "./interactive-control-selectors.ts";
 import type { CustomViolation, CustomViolationNode } from "./types.ts";
-import { selectorOf } from "./widget-keyboard-utils.ts";
-
-export function parseRgb(value: string): [number, number, number] | null {
-  const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
 
 export function relativeLuminance([r, g, b]: [number, number, number]): number {
   const channel = (c: number) => {
@@ -75,6 +68,85 @@ export function contentIdentifiesControl(
   return color !== null && contrast(color.rgb, background) >= 3;
 }
 
+type Rgb = [number, number, number];
+
+/**
+ * Translucent layers are composited up to the first opaque one: a 30% tint is not solid.
+ * Stringified into the page: keep self-contained.
+ */
+export function backgroundRgb(
+  el: Element,
+  parseColor: typeof parseCssColor,
+): Rgb {
+  const layers: Array<{ rgb: Rgb; alpha: number }> = [];
+  let current: Element | null = el;
+  while (current) {
+    const parsed = parseColor(getComputedStyle(current).backgroundColor);
+    if (parsed && parsed.alpha > 0) {
+      layers.push(parsed);
+      if (parsed.alpha >= 1) break;
+    }
+    current = current.parentElement;
+  }
+  // Nothing opaque behind the layers: the canvas default is white.
+  let color: Rgb = [255, 255, 255];
+  for (const { rgb, alpha } of layers.reverse()) {
+    color = [
+      rgb[0] * alpha + color[0] * (1 - alpha),
+      rgb[1] * alpha + color[1] * (1 - alpha),
+      rgb[2] * alpha + color[2] * (1 - alpha),
+    ];
+  }
+  return color;
+}
+
+/**
+ * The best contrast that outlines the control when it is below 3:1, else null. An edge shows where
+ * the border meets the fill or the page, or where the fill meets the page.
+ * Stringified into the page: keep self-contained.
+ */
+export function weakBoundaryRatio(
+  el: Element,
+  parseColor: typeof parseCssColor,
+  contrast: typeof contrastRatio,
+  backgroundOf: typeof backgroundRgb,
+  identifiedByContent: typeof contentIdentifiesControl,
+): number | null {
+  const style = getComputedStyle(el);
+  if (parseFloat(style.borderTopWidth) <= 0) return null;
+  const parsed = parseColor(style.borderTopColor);
+  // Transparent borders are placeholders; unparsable ones are skipped, not measured as garbage.
+  if (!parsed || parsed.alpha === 0) return null;
+  const fill = backgroundOf(el, parseColor);
+  if (identifiedByContent(el, fill, parseColor, contrast)) return null;
+  const around = el.parentElement
+    ? backgroundOf(el.parentElement, parseColor)
+    : fill;
+  const { rgb, alpha } = parsed;
+  const border: Rgb = [
+    rgb[0] * alpha + fill[0] * (1 - alpha),
+    rgb[1] * alpha + fill[1] * (1 - alpha),
+    rgb[2] * alpha + fill[2] * (1 - alpha),
+  ];
+  const ratio = Math.max(
+    contrast(border, fill),
+    contrast(border, around),
+    contrast(fill, around),
+  );
+  return ratio >= 3 ? null : ratio;
+}
+
+/** Evaluates in the page to `(el) => number | null`. */
+export const WEAK_BOUNDARY_SRC = `(function weakBoundarySource() {
+  const parseCssColor = (${parseCssColor.toString()});
+  const relativeLuminance = (${relativeLuminance.toString()});
+  const contrastRatio = (${contrastRatio.toString()});
+  const contentIdentifiesControl = (${contentIdentifiesControl.toString()});
+  const backgroundRgb = (${backgroundRgb.toString()});
+  const weakBoundaryRatio = (${weakBoundaryRatio.toString()});
+  return (el) => weakBoundaryRatio(el, parseCssColor, contrastRatio, backgroundRgb, contentIdentifiesControl);
+})()`;
+
 const MAX_HOVER = 12;
 const MAX_NODES = 5;
 
@@ -82,13 +154,6 @@ interface ContrastHit extends CapturedHit {
   state: "default" | "hover" | "selected";
   ratio: number;
 }
-
-const MATH_PAYLOAD = {
-  parseColorSrc: parseCssColor.toString(),
-  luminanceSrc: relativeLuminance.toString(),
-  contrastSrc: contrastRatio.toString(),
-  identitySrc: contentIdentifiesControl.toString(),
-};
 
 export async function nonTextContrastViolation(
   page: Page,
@@ -125,10 +190,7 @@ export async function nonTextContrastViolation(
     if (
       hits.some(
         (existing) =>
-          existing.id === hoverHit.id &&
-          existing.role === hoverHit.role &&
-          existing.tagName === hoverHit.tagName &&
-          existing.state === "hover",
+          existing.selector === hoverHit.selector && existing.state === "hover",
       )
     ) {
       continue;
@@ -140,7 +202,7 @@ export async function nonTextContrastViolation(
 
   const nodes: CustomViolationNode[] = hits.slice(0, MAX_NODES).map((hit) => ({
     html: hit.html,
-    target: [selectorOf(hit)],
+    target: [hit.selector],
     failureSummary: `${hit.state} chrome contrast is ${hit.ratio.toFixed(2)}:1 (needs 3:1).`,
   }));
 
@@ -161,79 +223,10 @@ async function collectCurrentHits(page: Page): Promise<{
 }> {
   return pageEvaluateWithHitCapture(
     page,
-    (
-      captureHit,
-      {
-        parseColorSrc,
-        luminanceSrc,
-        contrastSrc,
-        identitySrc,
-        controlSelector,
-      },
-    ) => {
-      const parseColor = new Function(
-        "value",
-        `const parseCssColor = (${parseColorSrc}); return parseCssColor(value);`,
-      ) as typeof parseCssColor;
-      const contrast = new Function(
-        "a",
-        "b",
-        `const relativeLuminance = (${luminanceSrc}); const contrastRatio = (${contrastSrc}); return contrastRatio(a, b);`,
-      ) as (a: [number, number, number], b: [number, number, number]) => number;
-      const identifiedByContent = new Function(
-        "el",
-        "bg",
-        "parseColor",
-        "contrast",
-        `return (${identitySrc})(el, bg, parseColor, contrast);`,
-      ) as (
+    (captureHit, { weakBoundarySrc, controlSelector }) => {
+      const weakRatioOf = new Function(`return ${weakBoundarySrc}`)() as (
         el: Element,
-        bg: [number, number, number],
-        parseColor: typeof parseCssColor,
-        contrast: (
-          a: [number, number, number],
-          b: [number, number, number],
-        ) => number,
-      ) => boolean;
-
-      // Composite translucent layers up to the first opaque ancestor: a 30% tint is not solid.
-      function backgroundRgb(el: Element): [number, number, number] | null {
-        const layers: Array<{ rgb: [number, number, number]; alpha: number }> =
-          [];
-        let current: Element | null = el;
-        while (current) {
-          const parsed = parseColor(getComputedStyle(current).backgroundColor);
-          if (parsed && parsed.alpha > 0) {
-            layers.push(parsed);
-            if (parsed.alpha >= 1) break;
-          }
-          current = current.parentElement;
-        }
-        // Nothing opaque behind the layers: the canvas default is white.
-        const base: [number, number, number] =
-          layers.length > 0 && (layers[layers.length - 1]?.alpha ?? 0) >= 1
-            ? ([...(layers[layers.length - 1]?.rgb ?? [255, 255, 255])] as [
-                number,
-                number,
-                number,
-              ])
-            : [255, 255, 255];
-        const start =
-          layers.length > 0 && (layers[layers.length - 1]?.alpha ?? 0) >= 1
-            ? layers.length - 2
-            : layers.length - 1;
-        let color = base;
-        for (let index = start; index >= 0; index -= 1) {
-          const layer = layers[index];
-          if (!layer) continue;
-          color = [
-            layer.rgb[0] * layer.alpha + color[0] * (1 - layer.alpha),
-            layer.rgb[1] * layer.alpha + color[1] * (1 - layer.alpha),
-            layer.rgb[2] * layer.alpha + color[2] * (1 - layer.alpha),
-          ];
-        }
-        return color;
-      }
+      ) => number | null;
 
       function isDisabled(el: Element): boolean {
         return (
@@ -268,19 +261,9 @@ async function collectCurrentHits(page: Page): Promise<{
         if (isDisabled(el)) continue;
         // Not rendered at this viewport: no boundary to measure.
         if (el.getClientRects().length === 0) continue;
-        const style = getComputedStyle(el);
-        if (style.visibility === "hidden") continue;
-        const borderWidth = parseFloat(style.borderTopWidth);
-        if (borderWidth <= 0) continue;
-        const parsedBorder = parseColor(style.borderTopColor);
-        // Transparent borders are placeholders; unparsable ones are skipped, not measured as garbage.
-        if (!parsedBorder || parsedBorder.alpha === 0) continue;
-        const border = parsedBorder.rgb;
-        const bg = backgroundRgb(el);
-        if (!bg) continue;
-        if (identifiedByContent(el, bg, parseColor, contrast)) continue;
-        const ratio = contrast(border, bg);
-        if (ratio >= 3) continue;
+        if (getComputedStyle(el).visibility === "hidden") continue;
+        const ratio = weakRatioOf(el);
+        if (ratio === null) continue;
 
         const captured = captureHit(el);
         violations.push({
@@ -292,100 +275,24 @@ async function collectCurrentHits(page: Page): Promise<{
       }
       return { violations, controlCount: controls.length, borderSample };
     },
-    { ...MATH_PAYLOAD, controlSelector: NON_TEXT_CONTRAST_CONTROL_SELECTOR },
+    {
+      weakBoundarySrc: WEAK_BOUNDARY_SRC,
+      controlSelector: NON_TEXT_CONTRAST_CONTROL_SELECTOR,
+    },
   );
 }
 
 async function collectHoverHit(locator: Locator): Promise<ContrastHit | null> {
   return locatorEvaluateWithHitCapture(
     locator,
-    (
-      captureHit,
-      el,
-      { parseColorSrc, luminanceSrc, contrastSrc, identitySrc },
-    ) => {
-      const parseColor = new Function(
-        "value",
-        `const parseCssColor = (${parseColorSrc}); return parseCssColor(value);`,
-      ) as typeof parseCssColor;
-      const contrast = new Function(
-        "a",
-        "b",
-        `const relativeLuminance = (${luminanceSrc}); const contrastRatio = (${contrastSrc}); return contrastRatio(a, b);`,
-      ) as (a: [number, number, number], b: [number, number, number]) => number;
-      const identifiedByContent = new Function(
-        "el",
-        "bg",
-        "parseColor",
-        "contrast",
-        `return (${identitySrc})(el, bg, parseColor, contrast);`,
-      ) as (
+    (captureHit, el, weakBoundarySrc) => {
+      const weakRatioOf = new Function(`return ${weakBoundarySrc}`)() as (
         el: Element,
-        bg: [number, number, number],
-        parseColor: typeof parseCssColor,
-        contrast: (
-          a: [number, number, number],
-          b: [number, number, number],
-        ) => number,
-      ) => boolean;
-
-      // Composite translucent layers up to the first opaque ancestor: a 30% tint is not solid.
-      function backgroundRgb(node: Element): [number, number, number] | null {
-        const layers: Array<{ rgb: [number, number, number]; alpha: number }> =
-          [];
-        let current: Element | null = node;
-        while (current) {
-          const parsed = parseColor(getComputedStyle(current).backgroundColor);
-          if (parsed && parsed.alpha > 0) {
-            layers.push(parsed);
-            if (parsed.alpha >= 1) break;
-          }
-          current = current.parentElement;
-        }
-        // Nothing opaque behind the layers: the canvas default is white.
-        const base: [number, number, number] =
-          layers.length > 0 && (layers[layers.length - 1]?.alpha ?? 0) >= 1
-            ? ([...(layers[layers.length - 1]?.rgb ?? [255, 255, 255])] as [
-                number,
-                number,
-                number,
-              ])
-            : [255, 255, 255];
-        const start =
-          layers.length > 0 && (layers[layers.length - 1]?.alpha ?? 0) >= 1
-            ? layers.length - 2
-            : layers.length - 1;
-        let color = base;
-        for (let index = start; index >= 0; index -= 1) {
-          const layer = layers[index];
-          if (!layer) continue;
-          color = [
-            layer.rgb[0] * layer.alpha + color[0] * (1 - layer.alpha),
-            layer.rgb[1] * layer.alpha + color[1] * (1 - layer.alpha),
-            layer.rgb[2] * layer.alpha + color[2] * (1 - layer.alpha),
-          ];
-        }
-        return color;
-      }
-
-      const style = getComputedStyle(el);
-      const borderWidth = parseFloat(style.borderTopWidth);
-      if (borderWidth <= 0) return null;
-      const parsedBorder = parseColor(style.borderTopColor);
-      if (!parsedBorder || parsedBorder.alpha === 0) return null;
-      const border = parsedBorder.rgb;
-      const bg = backgroundRgb(el);
-      if (!bg) return null;
-      if (identifiedByContent(el, bg, parseColor, contrast)) return null;
-      const ratio = contrast(border, bg);
-      if (ratio >= 3) return null;
-      const captured = captureHit(el);
-      return {
-        ...captured,
-        state: "hover" as const,
-        ratio,
-      };
+      ) => number | null;
+      const ratio = weakRatioOf(el);
+      if (ratio === null) return null;
+      return { ...captureHit(el), state: "hover" as const, ratio };
     },
-    MATH_PAYLOAD,
+    WEAK_BOUNDARY_SRC,
   );
 }

@@ -213,7 +213,7 @@ describe("kitchen-sink custom probes", () => {
     "dialog-keyboard",
     `<!doctype html><html lang="en"><body>
       <button id="open">Open dialog</button>
-      <div role="dialog" data-trigger="#open" aria-label="Settings">
+      <div role="dialog" aria-modal="true" aria-label="Settings">
         <button>Close</button>
       </div>
     </body></html>`,
@@ -265,7 +265,7 @@ describe("kitchen-sink custom probes", () => {
         });
       </script>
     </body></html>`,
-    formErrorSubmitViolation,
+    async (page) => (await formErrorSubmitViolation(page)).violation,
   );
 
   probeCase(
@@ -284,7 +284,7 @@ describe("kitchen-sink custom probes", () => {
         });
       </script>
     </body></html>`,
-    liveRegionUpdatesViolation,
+    async (page) => (await liveRegionUpdatesViolation(page)).violation,
   );
 
   probeCase(
@@ -305,7 +305,7 @@ describe("kitchen-sink custom probes", () => {
         <span class="panel">Extended help text only on hover.</span>
       </span>
     </body></html>`,
-    hoverContentViolation,
+    async (page) => (await hoverContentViolation(page)).violation,
   );
 
   probeCase(

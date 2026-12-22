@@ -28,7 +28,6 @@ function renderChips(
   props: Partial<{
     counts: Record<RequirementStatus, number>;
     selected: RequirementStatus | undefined;
-    presetId: string;
     defaultPresetId: string;
   }> = {},
 ) {
@@ -37,7 +36,6 @@ function renderChips(
       projectId="p1"
       counts={props.counts ?? countsOf({ failed: 12, passed: 4 })}
       selected={props.selected}
-      presetId={props.presetId ?? defaultPresetId}
       defaultPresetId={props.defaultPresetId ?? defaultPresetId}
     />,
   );
@@ -56,22 +54,6 @@ describe("RequirementsStatusChips", () => {
     expect(passed).toHaveAttribute(
       "href",
       "/projects/p1/requirements?status=passed",
-    );
-  });
-
-  it("preserves a non-default preset in status links", () => {
-    renderChips({
-      selected: "failed",
-      presetId: "preset-wcag-aa",
-    });
-
-    expect(screen.getByRole("link", { name: /failed/i })).toHaveAttribute(
-      "href",
-      "/projects/p1/requirements?presetId=preset-wcag-aa",
-    );
-    expect(screen.getByRole("link", { name: /passed/i })).toHaveAttribute(
-      "href",
-      "/projects/p1/requirements?presetId=preset-wcag-aa&status=passed",
     );
   });
 

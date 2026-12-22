@@ -73,6 +73,7 @@ export async function captureReviewPack(
   const seen = new Set<string>();
   const deadline = Date.now() + CAPTURE_BUDGET_MS;
   let dropped = 0;
+  let pagesLeftOut = false;
 
   async function visit(
     url: string,
@@ -112,7 +113,10 @@ export async function captureReviewPack(
 
   try {
     for (const url of urls) {
-      if (items.length >= MAX_PACK_ITEMS) break;
+      if (items.length >= MAX_PACK_ITEMS) {
+        pagesLeftOut = true;
+        break;
+      }
       await visit(url, async (page) => {
         if (input.kind === "sitemap") {
           const snapshot = await capturePageSnapshot(page, url);
@@ -147,7 +151,10 @@ export async function captureReviewPack(
       });
     }
     for (const url of sitemapUrls) {
-      if (items.length >= MAX_PACK_ITEMS) break;
+      if (items.length >= MAX_PACK_ITEMS) {
+        pagesLeftOut = true;
+        break;
+      }
       await visit(url, async (page) => {
         items.push(...(await extractReviewPackItems(page, "sitemap")));
       });
@@ -168,6 +175,6 @@ export async function captureReviewPack(
     images,
     pagesVisited,
     failures,
-    truncated: dropped > 0 || items.length > MAX_PACK_ITEMS,
+    truncated: pagesLeftOut || dropped > 0 || items.length > MAX_PACK_ITEMS,
   };
 }

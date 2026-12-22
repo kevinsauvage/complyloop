@@ -2,7 +2,7 @@
 
 import { Check, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 
 import { FormattedDateTime } from "@/components/primitives/formatted-datetime";
@@ -15,12 +15,11 @@ import {
   type AssessmentJob,
   assessmentJobsResponseSchema,
 } from "@/core/assessment/assessment-jobs";
+import { usePolling } from "@/hooks/use-polling";
 import { cn } from "@/lib/utils";
 
 import { countOf, type OutcomeFilter, RunPages } from "./run-pages";
 import { buildRunView, type CheckLabels, type StageView } from "./run-view";
-
-const POLL_MS = 3_000;
 
 const responseSchema = z.object({
   job: assessmentJobsResponseSchema.shape.jobs.element.nullable(),
@@ -103,46 +102,18 @@ export function RunTimeline({
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<OutcomeFilter>("all");
   const active = isActive(job);
-  const lastId = useRef(initialEvents.at(-1)?.id ?? 0);
 
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    let inFlight = false;
-
-    async function poll(): Promise<void> {
-      if (cancelled || inFlight || document.hidden) return;
-      inFlight = true;
-      try {
-        const response = await fetch(
-          `/api/projects/${projectId}/assessment-jobs/${jobId}/events?after=${lastId.current}`,
-        );
-        if (!response.ok) throw new Error(String(response.status));
-        const next = responseSchema.parse(await response.json());
-        if (cancelled) return;
-        lastId.current = next.events.at(-1)?.id ?? lastId.current;
-        setFailed(false);
-        setRun((current) => ({
-          job: next.job,
-          events: [...current.events, ...next.events],
-        }));
-        if (!isActive(next.job)) router.refresh();
-      } catch {
-        if (!cancelled) setFailed(true);
-      } finally {
-        inFlight = false;
-      }
-    }
-
-    const interval = window.setInterval(() => void poll(), POLL_MS);
-    const onVisibilityChange = (): void => void poll();
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [active, jobId, projectId, router]);
+  usePolling(active, {
+    url: () =>
+      `/api/projects/${projectId}/assessment-jobs/${jobId}/events?after=${events.at(-1)?.id ?? 0}`,
+    onData: (body) => {
+      const next = responseSchema.parse(body);
+      setFailed(false);
+      setRun({ job: next.job, events: [...events, ...next.events] });
+      if (!isActive(next.job)) router.refresh();
+    },
+    onError: () => setFailed(true),
+  });
 
   const view = buildRunView(events, { status: job?.status, labels, routes });
   const checks = view.pages.flatMap((page) => page.checks);

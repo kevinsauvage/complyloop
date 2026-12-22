@@ -2,13 +2,14 @@ import ts from "typescript";
 
 import { isDecorativeOrHidden, isPresentationRole } from "../../a11y-aria.ts";
 import {
+  contentName,
   getAttribute,
   hasAriaName,
-  hasTextContent,
   isPropSpreadingHost,
   jsxElementOf,
   type JsxTagNode,
   locationOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxTags,
@@ -19,44 +20,86 @@ import {
   descendantTags,
   isComplexDataTable,
   isDataTable,
+  tagNodeOfJsxChild,
   textContentOf,
 } from "../heuristic-utils.ts";
+import { isComponentTag, renderedTogether } from "../render-scope.ts";
 
 const HEADING = /^h([1-6])$/i;
 
-/** A literal `as` prop wins over the tag name; a dynamic `as` is unknown. */
-function headingLevelOf(node: JsxTagNode): number | undefined {
-  const tag = tagNameOf(node);
-  const match = HEADING.exec(tag);
-  if (!match) return undefined;
+/** undefined: not a heading. null: a heading whose level only the running app knows. */
+function headingLevelOf(node: JsxTagNode): number | null | undefined {
+  const level = HEADING.exec(tagNameOf(node))?.[1];
+  if (level === undefined) {
+    if (stringAttribute(node, "role") !== "heading") return undefined;
+    return Number(stringAttribute(node, "aria-level")) || null;
+  }
   const as = getAttribute(node, "as");
-  if (!as) return Number(match[1]);
+  if (!as) return Number(level);
   const literal = stringValueOf(as);
-  const target = literal ? HEADING.exec(literal) : null;
-  return target ? Number(target[1]) : undefined;
+  if (literal === undefined) return null;
+  const target = HEADING.exec(literal)?.[1];
+  return target ? Number(target) : undefined;
+}
+
+type HeadingTag = { node: JsxTagNode; level: number | null };
+
+/** The headings that can come right before this one, and whether the code shows all of them. */
+function headingsBefore(
+  heading: HeadingTag,
+  previous: readonly HeadingTag[],
+  components: readonly number[],
+): { levels: number[]; certain: boolean } {
+  const levels: number[] = [];
+  let certain = true;
+  const start = heading.node.getStart();
+  for (const candidate of previous.toReversed()) {
+    const together = renderedTogether(candidate.node, heading.node);
+    if (together === "never") continue;
+    if (together === "unknown") break;
+    if (candidate.level === null) certain = false;
+    else levels.push(candidate.level);
+    const from = candidate.node.getStart();
+    if (components.some((at) => at > from && at < start)) certain = false;
+    if (together === "always") break;
+  }
+  return { levels, certain };
 }
 
 export const headingOrderCheck: AccessibilityCheck = {
   id: "heading-order",
   run(source) {
     const findings: RawFinding[] = [];
-    let previousLevel = 0;
+    const seen: HeadingTag[] = [];
+    const components: number[] = [];
 
     visitJsxTags(source.sourceFile, (node) => {
       const level = headingLevelOf(node);
-      if (level === undefined) return;
-      if (previousLevel > 0 && level > previousLevel + 1) {
-        findings.push({
-          checkId: "heading-order",
-          kind: "violation",
-          severity: "moderate",
-          confidence: "high",
-          reason: `Heading level skipped from h${previousLevel} to h${level}; screen reader users lose the document outline.`,
-          location: locationOf(source, node),
-          fix: null,
-        });
+      if (level === undefined) {
+        if (isComponentTag(node)) components.push(node.getStart());
+        return;
       }
-      previousLevel = level;
+      const heading = { node, level };
+      if (level !== null) {
+        const before = headingsBefore(heading, seen, components);
+        const skipped = before.levels.filter((from) => level > from + 1);
+        if (skipped.length > 0) {
+          const certain =
+            before.certain && skipped.length === before.levels.length;
+          findings.push({
+            checkId: "heading-order",
+            kind: certain ? "violation" : "warning",
+            severity: "moderate",
+            confidence: certain ? "high" : "low",
+            reason: certain
+              ? `Heading level skipped from h${skipped[0]} to h${level}; screen reader users lose the document outline.`
+              : `Heading level may skip from h${skipped[0]} to h${level}, depending on what renders between them.`,
+            location: locationOf(source, node),
+            fix: null,
+          });
+        }
+      }
+      seen.push(heading);
     });
 
     return findings;
@@ -64,6 +107,7 @@ export const headingOrderCheck: AccessibilityCheck = {
 };
 
 const LIST_TAGS = new Set(["ul", "ol", "menu"]);
+const LIST_CHILDREN = new Set(["li", "script", "template"]);
 
 function enclosingJsxElement(node: ts.Node): ts.JsxElement | undefined {
   let current: ts.Node | undefined = node.parent;
@@ -115,34 +159,26 @@ export const listStructureCheck: AccessibilityCheck = {
       const element = enclosingJsxElement(node);
       if (!element || element.openingElement !== node) return;
 
+      let asked = false;
       for (const child of element.children) {
-        if (ts.isJsxElement(child)) {
-          const childTag = tagNameOf(child.openingElement);
-          if (childTag !== "li") {
-            findings.push({
-              checkId: "list-structure",
-              kind: "violation",
-              severity: "moderate",
-              confidence: "high",
-              reason: `<${tag}> contains a direct <${childTag}> child; list children must be <li>.`,
-              location: locationOf(source, child.openingElement),
-              fix: null,
-            });
-          }
-        } else if (ts.isJsxSelfClosingElement(child)) {
-          const childTag = tagNameOf(child);
-          if (childTag !== "li") {
-            findings.push({
-              checkId: "list-structure",
-              kind: "violation",
-              severity: "moderate",
-              confidence: "high",
-              reason: `<${tag}> contains a direct <${childTag}> child; list children must be <li>.`,
-              location: locationOf(source, child),
-              fix: null,
-            });
-          }
-        }
+        const childNode = tagNodeOfJsxChild(child);
+        if (!childNode) continue;
+        const childTag = tagNameOf(childNode);
+        if (LIST_CHILDREN.has(childTag)) continue;
+        const unknown = isComponentTag(childNode);
+        if (unknown && asked) continue;
+        asked ||= unknown;
+        findings.push({
+          checkId: "list-structure",
+          kind: unknown ? "warning" : "violation",
+          severity: "moderate",
+          confidence: unknown ? "low" : "high",
+          reason: unknown
+            ? `<${tag}> contains <${childTag}>; the code does not show whether it renders an <li>.`
+            : `<${tag}> contains a direct <${childTag}> child; list children must be <li>.`,
+          location: locationOf(source, childNode),
+          fix: null,
+        });
       }
     });
     return findings;
@@ -177,8 +213,7 @@ export const pAsHeadingCheck: AccessibilityCheck = {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
       if (tagNameOf(node) !== "p") return;
-      const role = getAttribute(node, "role");
-      if ((role ? stringValueOf(role) : undefined) === "heading") return;
+      if (stringAttribute(node, "role") === "heading") return;
       if (
         !HEADING_CLASS.test(classNameTextOf(node)) &&
         !fontSizeLooksLikeHeading(node)
@@ -211,16 +246,19 @@ export const emptyThCheck: AccessibilityCheck = {
       if (hasAriaName(node, { includeTitle: false })) return;
 
       const element = jsxElementOf(node);
-      if (element && hasTextContent(element)) return;
       if (!element && ts.isJsxOpeningElement(node)) return;
+      const name = element ? contentName(element) : "unnamed";
+      if (name === "named") return;
+      const unknown = name === "unknown";
 
       findings.push({
         checkId: "empty-th",
-        kind: "violation",
+        kind: unknown ? "warning" : "violation",
         severity: "serious",
-        confidence: "high",
-        reason:
-          "<th> has no accessible name, so assistive technologies cannot announce the column or row header.",
+        confidence: unknown ? "low" : "high",
+        reason: unknown
+          ? "The only content of <th> is a control or a component, so the code does not show whether the header has a name."
+          : "<th> has no accessible name, so assistive technologies cannot announce the column or row header.",
         location: locationOf(source, node),
         fix: null,
       });
@@ -428,32 +466,36 @@ export const blockquoteCiteCheck: AccessibilityCheck = {
 export const duplicateIdCheck: AccessibilityCheck = {
   id: "duplicate-id",
   run(source) {
-    const byId = new Map<string, ReturnType<typeof locationOf>[]>();
-    visitJsxTags(source.sourceFile, (node) => {
-      const attr = getAttribute(node, "id");
-      if (!attr) return;
-      const value = stringValueOf(attr);
-      if (!value?.trim()) return;
-      const list = byId.get(value) ?? [];
-      list.push(locationOf(source, node));
-      byId.set(value, list);
-    });
-
+    const byId = new Map<string, JsxTagNode[]>();
     const findings: RawFinding[] = [];
-    for (const [id, locations] of byId) {
-      if (locations.length < 2) continue;
-      for (const location of locations.slice(1)) {
-        findings.push({
-          checkId: "duplicate-id",
-          kind: "violation",
-          severity: "serious",
-          confidence: "high",
-          reason: `Duplicate id="${id}" in this file; IDs must be unique for labels, ARIA references, and fragment links.`,
-          location,
-          fix: null,
-        });
+    visitJsxTags(source.sourceFile, (node) => {
+      const id = stringAttribute(node, "id");
+      if (!id?.trim()) return;
+      const earlier = byId.get(id) ?? [];
+      byId.set(id, [...earlier, node]);
+      const relations = earlier.map((other) => {
+        const together = renderedTogether(other, node);
+        return together === "always" &&
+          renderedTogether(node, other) !== "always"
+          ? "sometimes"
+          : together;
+      });
+      const certain = relations.includes("always");
+      if (!certain && relations.every((relation) => relation === "never")) {
+        return;
       }
-    }
+      findings.push({
+        checkId: "duplicate-id",
+        kind: certain ? "violation" : "warning",
+        severity: "serious",
+        confidence: certain ? "high" : "low",
+        reason: certain
+          ? `Duplicate id="${id}" in this file; IDs must be unique for labels, ARIA references, and fragment links.`
+          : `id="${id}" appears more than once in this file; it is a problem if both render on the same page.`,
+        location: locationOf(source, node),
+        fix: null,
+      });
+    });
     return findings;
   },
 };
@@ -468,14 +510,8 @@ const IMAGE_HOSTS = new Set([
   "embed",
 ]);
 
-function stringAttribute(node: JsxTagNode, name: string): string | undefined {
-  const attribute = getAttribute(node, name);
-  return attribute ? stringValueOf(attribute) : undefined;
-}
-
 function altText(node: JsxTagNode): string | undefined {
-  const alt = getAttribute(node, "alt");
-  return alt ? stringValueOf(alt) : undefined;
+  return stringAttribute(node, "alt");
 }
 
 function isMarkedDecorative(node: JsxTagNode): boolean {

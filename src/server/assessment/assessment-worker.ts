@@ -25,16 +25,6 @@ import {
 import { scanAssessment } from "./assessment-scan";
 import { withProjectCheckout } from "./repo-checkout";
 
-/** Only a manual run, a default-branch push or deployment derives persistent state: fail closed. */
-export function resolveJobAuthoritative(job: AssessmentJob): boolean {
-  if (job.trigger === "manual") return true;
-  if (job.trigger !== "webhook") return false;
-  return (
-    job.payload.eventName === "push" ||
-    job.payload.eventName === "deployment_status"
-  );
-}
-
 /** Where deployments are reported, the commit-tied run of a push alerts instead of the untied push run. */
 export function shouldCollectAlerts(
   job: AssessmentJob,
@@ -86,7 +76,6 @@ async function runClaimedAssessmentJob(
   const pipelineInput = toPipelineInput(db, job.projectId);
   const { project } = pipelineInput;
 
-  const authoritative = resolveJobAuthoritative(job);
   const progress = createJobProgress(job);
 
   // Aborted when the heartbeat sees the job leave `running` (a cancel): the scan stops.
@@ -113,7 +102,6 @@ async function runClaimedAssessmentJob(
         const scanStart = Date.now();
         const scan = await scanAssessment(pipelineInput, {
           rootPath,
-          authoritative,
           deployedSha: job.payload.deployedSha,
           onStage: reportStage,
           signal,
@@ -130,28 +118,26 @@ async function runClaimedAssessmentJob(
         const trigger = job.payload.eventName ?? "manual assessment";
 
         signal.throwIfAborted();
-        if (authoritative) {
-          const applyStart = Date.now();
-          reportStage("apply");
-          try {
-            const outcome = await applyAuthoritativeAssessment({
-              project,
-              job,
-              scan,
-              rootPath,
-              collectAlerts: shouldCollectAlerts(job, project, scan),
-              trigger,
+        const applyStart = Date.now();
+        reportStage("apply");
+        try {
+          const outcome = await applyAuthoritativeAssessment({
+            project,
+            job,
+            scan,
+            rootPath,
+            collectAlerts: shouldCollectAlerts(job, project, scan),
+            trigger,
+          });
+          // A superseded run saved no assessment to link to.
+          if (outcome === "applied") {
+            progress.emit({
+              kind: "done",
+              detail: { assessmentId: scan.assessmentId },
             });
-            // A superseded run saved no assessment to link to.
-            if (outcome === "applied") {
-              progress.emit({
-                kind: "done",
-                detail: { assessmentId: scan.assessmentId },
-              });
-            }
-          } finally {
-            applyMs = Date.now() - applyStart;
           }
+        } finally {
+          applyMs = Date.now() - applyStart;
         }
       },
       job.payload.ref,

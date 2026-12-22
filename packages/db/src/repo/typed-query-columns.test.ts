@@ -16,7 +16,11 @@ import {
   listLatestAssessmentForProject,
 } from "./assessments.ts";
 import {
-  countsOfOpenFindingsDetectedAfterForControls,
+  insertEvidenceRecords,
+  listLatestRegressionsForProject,
+} from "./evidence.ts";
+import {
+  countOpenFindingsDetectedAfter,
   getFindingById,
   upsertFindings,
 } from "./findings.ts";
@@ -54,21 +58,33 @@ describe.skipIf(!enabled)("typed query columns", () => {
     await upsertFindings(drizzle, [offsetFinding]);
 
     try {
-      const counts = await countsOfOpenFindingsDetectedAfterForControls(
+      const counts = await countOpenFindingsDetectedAfter(
         drizzle,
         fixture.projectId,
-        [fixture.controlId],
-        new Date("2026-01-01T22:00:00.000Z"),
+        new Map([[fixture.controlId, new Date("2026-01-01T22:00:00.000Z")]]),
       );
       expect(counts.get(fixture.controlId) ?? 0).toBe(0);
 
-      const beforeOffset = await countsOfOpenFindingsDetectedAfterForControls(
+      const beforeOffset = await countOpenFindingsDetectedAfter(
         drizzle,
         fixture.projectId,
-        [fixture.controlId],
-        new Date("2026-01-01T20:00:00.000Z"),
+        new Map([[fixture.controlId, new Date("2026-01-01T20:00:00.000Z")]]),
       );
       expect(beforeOffset.get(fixture.controlId) ?? 0).toBeGreaterThan(0);
+
+      const otherControl = `other-${suffix}`;
+      await upsertFindings(drizzle, [
+        { ...offsetFinding, id: `other-${suffix}`, controlId: otherControl },
+      ]);
+      const perControl = await countOpenFindingsDetectedAfter(
+        drizzle,
+        fixture.projectId,
+        new Map([
+          [fixture.controlId, new Date("2026-01-01T22:00:00.000Z")],
+          [otherControl, new Date("2026-01-01T20:00:00.000Z")],
+        ]),
+      );
+      expect([...perControl]).toEqual([[otherControl, 1]]);
     } finally {
       await cleanupProjectSliceFixture(drizzle, fixture);
     }
@@ -159,6 +175,41 @@ describe.skipIf(!enabled)("typed query columns", () => {
         gitHead: "cafebabe",
         controlScopeKey: "scope",
       });
+    } finally {
+      await cleanupProjectSliceFixture(drizzle, fixture);
+    }
+  });
+
+  it("finds the newest regression of a control behind newer evidence", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-regressions`;
+    const fixture = await insertProjectSliceFixture(drizzle, suffix);
+    const change = (n: number, regression: boolean) => ({
+      id: `change-${n}-${suffix}`,
+      at: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(),
+      kind: "requirement_status_changed" as const,
+      summary: `change ${n}`,
+      projectId: fixture.projectId,
+      controlId: fixture.controlId,
+      detail: { regression, to: "failed" },
+    });
+    const rollback = new Error("rollback");
+    try {
+      await expect(
+        drizzle.transaction(async (tx) => {
+          await insertEvidenceRecords(tx, [
+            change(1, true),
+            change(2, true),
+            ...Array.from({ length: 150 }, (_, n) => change(n + 3, false)),
+          ]);
+          const rows = await listLatestRegressionsForProject(
+            tx,
+            fixture.projectId,
+          );
+          expect(rows.map((row) => row.summary)).toEqual(["change 2"]);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
     } finally {
       await cleanupProjectSliceFixture(drizzle, fixture);
     }

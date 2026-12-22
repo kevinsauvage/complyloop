@@ -57,7 +57,6 @@ export default async function FindingsPage({
     filtersActive,
     hasAssessment,
     totalFindings,
-    findingsTruncated,
   } = view;
 
   // Orphan findings must not 500 the page: skipped here and counted for the repair banner.
@@ -165,15 +164,6 @@ export default async function FindingsPage({
             {orphanFindingIds.length} finding
             {orphanFindingIds.length === 1 ? "" : "s"} missing remediation —
             re-assess to repair.
-          </div>
-        ) : null}
-        {findingsTruncated ? (
-          <div
-            role="status"
-            className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
-          >
-            Showing the most severe findings — refine the search or filters to
-            narrow the list.
           </div>
         ) : null}
         <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8">

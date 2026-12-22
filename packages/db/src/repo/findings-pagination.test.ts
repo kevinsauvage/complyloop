@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { closeDrizzle, getDrizzle } from "../postgres.ts";
@@ -5,6 +6,7 @@ import {
   cleanupProjectSliceFixture,
   insertProjectSliceFixture,
 } from "../test-fixtures/project-slice-fixture.ts";
+import { insertEvidenceRecords } from "./evidence.ts";
 import {
   countFindingsByStatusForList,
   countOpenFindingsByControlForProject,
@@ -268,6 +270,107 @@ describe.skipIf(!enabled)("findings pagination and bounded loads", () => {
         fixture.remediationOneId,
       ]);
       expect(await listRemediationsForFindings(drizzle, [])).toEqual([]);
+    } finally {
+      await cleanupProjectSliceFixture(drizzle, fixture);
+    }
+  });
+
+  it("writes more rows than one statement can hold", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-bulk`;
+    const fixture = await insertProjectSliceFixture(drizzle, suffix);
+    try {
+      const base = (await getFindingById(drizzle, fixture.findingOneId))!;
+      const rows = 7_000;
+      const ids = Array.from({ length: rows }, (_, n) => `bulk-${n}-${suffix}`);
+      const rollback = new Error("rollback");
+      await expect(
+        drizzle.transaction(async (tx) => {
+          await upsertFindings(
+            tx,
+            ids.map((id) => ({ ...base, id })),
+          );
+          await insertEvidenceRecords(
+            tx,
+            ids.map((id) => ({
+              id,
+              kind: "finding" as const,
+              summary: id,
+              projectId: fixture.projectId,
+              at: new Date().toISOString(),
+            })),
+          );
+          const { open } = await countFindingsByStatusForList(
+            tx,
+            fixture.projectId,
+          );
+          expect(open).toBeGreaterThanOrEqual(rows);
+          const evidence = await tx.execute(
+            sql`SELECT count(*)::int AS n FROM evidence WHERE project_id = ${fixture.projectId} AND id LIKE 'bulk-%'`,
+          );
+          expect(evidence[0]?.n).toBe(rows);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    } finally {
+      await cleanupProjectSliceFixture(drizzle, fixture);
+    }
+  }, 60_000);
+
+  it("searches reason, location and matching controls, taking the text literally", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-search`;
+    const fixture = await insertProjectSliceFixture(drizzle, suffix);
+    const base = await getFindingById(drizzle, fixture.findingOneId);
+    if (!base) throw new Error("Expected seeded finding.");
+    const seeded = {
+      source: {
+        ...base,
+        reason: "Width is 100% of nothing",
+        location: {
+          kind: "source" as const,
+          filePath: "src/Hero_Banner.tsx",
+          line: 42,
+          column: 1,
+          span: { start: 0, end: 5 },
+          snippet: "<img>",
+        },
+      },
+      dom: {
+        ...base,
+        controlId: `other-${suffix}`,
+        reason: "Plain",
+        location: {
+          kind: "dom" as const,
+          url: "https://shop.test/cart",
+          selector: "main > button",
+          snippet: "<button>",
+        },
+      },
+    };
+    const id = (name: string) => `${name}-${suffix}`;
+    await upsertFindings(
+      drizzle,
+      Object.entries(seeded).map(([name, row]) => ({ ...row, id: id(name) })),
+    );
+    const search = (text: string, matchingControlIds: string[] = []) =>
+      listFindingIdsForQueue(drizzle, fixture.projectId, {
+        search: { text, matchingControlIds },
+      });
+    try {
+      expect(await search("hero_banner.tsx:42")).toEqual([id("source")]);
+      expect(await search("100%")).toEqual([id("source")]);
+      expect(await search("hero%banner")).toEqual([]);
+      expect(await search("/cart › main")).toEqual([id("dom")]);
+      expect(await search("no such text", [`other-${suffix}`])).toEqual([
+        id("dom"),
+      ]);
+      const page = await listFindingsPageForProject(
+        drizzle,
+        fixture.projectId,
+        { search: { text: "HERO", matchingControlIds: [] } },
+      );
+      expect(page.total).toBe(1);
     } finally {
       await cleanupProjectSliceFixture(drizzle, fixture);
     }

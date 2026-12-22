@@ -85,7 +85,7 @@ describe("brokenLinkFindingsForUrls", () => {
       },
     );
     expect(checkMock.mock.calls[0]?.[0]).toMatchObject({
-      path: "https://app.example/plan-du-site",
+      path: ["https://app.example/plan-du-site", "https://app.example/"],
     });
     expect(findings.map((finding) => finding.checkId).sort()).toEqual([
       "broken-link",
@@ -122,11 +122,13 @@ describe("brokenLinkFindingsForUrls", () => {
     expect(findings[0]?.reason).toContain("fragment target missing");
   });
 
-  it("reports what a crawl cut short by the quota reached and skipped", async () => {
-    checkMock.mockImplementationOnce(
+  it("counts a link once, and keeps the first pass apart from the page quota", async () => {
+    checkMock.mockReset();
+    checkMock.mockImplementation(
       async (options: { linksToSkip: (url: string) => Promise<boolean> }) => {
-        await options.linksToSkip("https://app.example/a/");
-        await options.linksToSkip("https://app.example/b?x=1");
+        for (const path of ["a/", "a/", "a/#top", "b?x=1"]) {
+          await options.linksToSkip(`https://app.example/${path}`);
+        }
         return {
           passed: true,
           links: [
@@ -140,9 +142,28 @@ describe("brokenLinkFindingsForUrls", () => {
       ["https://app.example/"],
       { recurse: true, maxUrls: 2 },
     );
+    expect(checkMock.mock.calls.map(([options]) => options.recurse)).toEqual([
+      false,
+      true,
+    ]);
+    expect(crawl.complete).toBe(true);
     expect(crawl.truncated).toBe(true);
     expect([...crawl.reached]).toEqual(["/", "/a"]);
     expect([...crawl.skippedByQuota]).toEqual(["/b?x=1"]);
+  });
+
+  it("is incomplete when an audited page did not answer", async () => {
+    checkMock.mockReset();
+    checkMock.mockResolvedValue({
+      passed: true,
+      links: [{ url: "https://app.example/", state: "OK" }],
+    });
+    const { crawl } = await brokenLinkFindingsForUrls([
+      "https://app.example/",
+      "https://app.example/slow",
+    ]);
+    expect(crawl.complete).toBe(false);
+    expect([...crawl.read]).toEqual(["/"]);
   });
 
   it("treats a page that answers 500 as cutting the crawl short", async () => {
@@ -165,8 +186,8 @@ describe("brokenLinkFindingsForUrls", () => {
       maxUrls: 3,
     });
 
-    expect(checkMock).toHaveBeenCalledTimes(1);
-    const checkOptions = checkMock.mock.calls[0]?.[0] as {
+    expect(checkMock).toHaveBeenCalledTimes(2);
+    const checkOptions = checkMock.mock.calls[1]?.[0] as {
       recurse: boolean;
       timeout: number;
       concurrency: number;

@@ -1,20 +1,7 @@
 #!/usr/bin/env tsx
 /**
- * GitHub Actions executor: claim + run queued assessment jobs in batches
- * until the queue is idle or the wall-clock budget (`ASSESSMENT_WORKER_MAX_MS`,
- * default 20 min) runs out. `ASSESSMENT_WORKER_LIMIT` is the per-batch claim
- * size, not a total.
- *
- * Run with `npm run worker:drain` (builds the esbuild bundle, then plain
- * Node — see `scripts/build-worker.mjs` for why tsx cannot drive it).
- * Per-job failures (including retries) are recorded in Postgres and
- * reported to Sentry by the worker itself; this script exits non-zero only
- * when the batch itself crashes (DB down, missing env) so the workflow run
- * reflects infra health, not assessment outcomes.
- *
- * Always tears down (browser + DB pool) and exits explicitly: without this
- * the process survives the batch on open handles and the workflow hangs
- * until the job timeout.
+ * Runs queued jobs until none are left or `ASSESSMENT_WORKER_MAX_MS` is spent. Exits non-zero only
+ * when the batch itself crashes: job failures live in Postgres and Sentry.
  */
 import path from "node:path";
 
@@ -35,9 +22,7 @@ function numeric(name: string, fallback: number): number {
 }
 
 export async function main(): Promise<void> {
-  // Local-only env files; never override the runner's secrets (dotenv does
-  // not override by default, and this stays inside main so importing this
-  // module — e.g. in tests — has no env side effects).
+  // Never overrides the runner's own secrets.
   loadLocalEnv();
   Sentry.init(sentryInitOptions(process.env.SENTRY_DSN));
   const missing = [
@@ -98,10 +83,7 @@ async function shutdown(code: number): Promise<never> {
   process.exit(code);
 }
 
-/**
- * Basename — not `import.meta.url`, which is void in the bundled worker.
- * Lets tests import `main` without executing the batch.
- */
+/** Not `import.meta.url`, which is void in the bundled worker. */
 function isDirectRun(): boolean {
   const entry = process.argv[1] ? path.basename(process.argv[1]) : "";
   return entry.startsWith("assessment-worker-drain");

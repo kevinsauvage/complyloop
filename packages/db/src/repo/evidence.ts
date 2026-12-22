@@ -23,6 +23,7 @@ import { DEFAULT_PAGE_SIZE } from "@complyloop/analysis-core/contract/project-ty
 import type { DrizzleDb } from "../postgres.ts";
 import { evidence } from "../schema.ts";
 import { evidenceToRow, newEvidenceRecord, rowToEvidence } from "./mappers.ts";
+import { inChunks } from "./upsert-guard.ts";
 
 export const WORKSPACE_EVIDENCE_LIMIT = 100;
 
@@ -56,8 +57,9 @@ export async function insertEvidenceRecords(
   tx: DrizzleDb,
   records: ReadonlyArray<EvidenceRecord>,
 ): Promise<void> {
-  if (records.length === 0) return;
-  await tx.insert(evidence).values(records.map(evidenceToRow));
+  await inChunks(records.map(evidenceToRow), async (rows) => {
+    await tx.insert(evidence).values(rows);
+  });
 }
 
 /**
@@ -184,6 +186,27 @@ export async function listEvidencePageForProject(
     .limit(pageSize)
     .offset(sqlPageOffset(page, pageSize));
   return rows.map(rowToEvidence);
+}
+
+/** The newest regression of each control, whatever else was logged since. */
+export async function listLatestRegressionsForProject(
+  drizzle: DrizzleDb,
+  projectId: string,
+): Promise<EvidenceRecord[]> {
+  const rows = await drizzle
+    .selectDistinctOn([evidence.controlId])
+    .from(evidence)
+    .where(
+      and(
+        eq(evidence.projectId, projectId),
+        eq(evidence.kind, "requirement_status_changed"),
+        sql`${evidence.detail}->>'regression' = 'true'`,
+      ),
+    )
+    .orderBy(evidence.controlId, desc(evidence.at), desc(evidence.id));
+  return rows
+    .map(rowToEvidence)
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
 }
 
 export interface EvidenceExportPage {

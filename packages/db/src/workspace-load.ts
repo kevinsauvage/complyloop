@@ -32,6 +32,7 @@ const EMPTY_RUNTIME: Pick<
 
 export interface LoadProjectRuntimeOptions {
   findingStatuses?: readonly FindingStatus[];
+  findingControlIds?: readonly string[];
   /** Never cap a write slice: it would corrupt stale-write guards and assessment payloads. */
   findingsLimit?: number;
   includeRemediations?: boolean;
@@ -58,6 +59,7 @@ export async function loadProjectRuntime(
     listRequirementsForProject(drizzle, projectId),
     listFindingsForProject(drizzle, projectId, {
       statuses: options.findingStatuses,
+      controlIds: options.findingControlIds,
       limit: options.findingsLimit,
     }),
     options.includeRemediations === false

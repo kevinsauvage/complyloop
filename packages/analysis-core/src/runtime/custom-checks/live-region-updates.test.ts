@@ -32,7 +32,7 @@ describe("liveRegionUpdatesViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await liveRegionUpdatesViolation(page);
+          const { violation } = await liveRegionUpdatesViolation(page);
           expect(violation?.id).toBe("live-region-updates");
           expect(violation?.impact).toBe("moderate");
         },
@@ -59,7 +59,7 @@ describe("liveRegionUpdatesViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await liveRegionUpdatesViolation(page);
+          const { violation } = await liveRegionUpdatesViolation(page);
           expect(violation).toBeNull();
         },
       );

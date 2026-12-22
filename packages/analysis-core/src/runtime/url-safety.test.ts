@@ -347,4 +347,14 @@ describe("createCachedDnsLookup", () => {
     await lookup("other.test");
     expect(base).toHaveBeenCalledTimes(2);
   });
+
+  it("asks again after a failed answer", async () => {
+    const base = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("EAI_AGAIN"))
+      .mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    const lookup = createCachedDnsLookup(base);
+    await expect(lookup("a.test")).rejects.toThrow("EAI_AGAIN");
+    await expect(lookup("a.test")).resolves.toHaveLength(1);
+  });
 });

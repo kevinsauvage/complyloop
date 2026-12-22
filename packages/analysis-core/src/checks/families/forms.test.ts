@@ -1382,3 +1382,18 @@ describe("captcha-alternative coverage", () => {
     ).toHaveLength(2);
   });
 });
+
+describe("error-prevention outside a form", () => {
+  it("reports the action once, not once per wrapper", () => {
+    const findings = errorPreventionCheck.run(
+      parseSource(
+        "Pay.tsx",
+        `export const Pay = () => <main><section><div><p>Payment</p><button>Pay now</button></div></section></main>;`,
+      ),
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.location).toMatchObject({
+      snippet: expect.stringContaining("<div>"),
+    });
+  });
+});

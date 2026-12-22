@@ -31,7 +31,7 @@ import {
 } from "@/core/requirements/requirement-human-determination";
 
 import { refreshRequirementsForControls } from "../assessment/assessment-status";
-import { resolveOpenHumanReviewFindings } from "../assessment/human-review-findings";
+import { recordHumanPass } from "../assessment/human-pass";
 import { assertRequirementsRateLimit } from "../rate-limit";
 import { stampEvidenceActor } from "../workspace/project-rows";
 import { controlById } from "../workspace/workspace";
@@ -244,48 +244,12 @@ export async function markRequirementPassedAction(
         );
       }
 
-      await resolveOpenHumanReviewFindings(
-        ctx.tx,
-        ctx.project.id,
-        requirement.controlId,
-        `Closed by a human pass: ${note}`,
-        ctx.actor,
-      );
-      const { updated, previous } = setRequirementHumanDetermination(
+      await recordHumanPass(ctx.tx, {
         requirement,
-        {
-          kind: "humanPass",
-          humanPass: {
-            note,
-            at: new Date().toISOString(),
-          },
-        },
-      );
-
-      await insertEvidence(ctx.tx, {
-        kind: "requirement_human_passed",
-        summary: `${control.code} marked passed (human review): ${note}`,
-        projectId: ctx.project.id,
-        controlId: requirement.controlId,
-        detail: { note, from: previous, to: "passed" },
+        control,
+        note,
         actor: ctx.actor,
       });
-      if (previous !== "passed") {
-        await insertEvidence(ctx.tx, {
-          kind: "requirement_status_changed",
-          summary: `${control.code} (${control.title}): ${previous} → passed — human review`,
-          projectId: ctx.project.id,
-          controlId: requirement.controlId,
-          detail: {
-            from: previous,
-            to: "passed",
-            regression: false,
-            humanPass: true,
-          },
-          actor: ctx.actor,
-        });
-      }
-      await upsertRequirements(ctx.tx, [updated]);
     },
     "Human pass recorded.",
   );

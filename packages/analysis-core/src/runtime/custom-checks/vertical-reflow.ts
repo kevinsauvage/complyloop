@@ -2,7 +2,6 @@ import type { Page } from "playwright-core";
 
 import { pageEvaluateWithHitCapture } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
-import { selectorOf } from "./widget-keyboard-utils.ts";
 
 const VERTICAL_TEXT_VIEWPORT = { width: 1024, height: 256 } as const;
 
@@ -45,7 +44,7 @@ export async function verticalReflowViolation(
       description:
         "Content with a vertical reading direction needs vertical scrolling at 256 CSS pixels of height.",
       help: "Check that vertical-text content reflows at 256 px height without two-dimensional scrolling (RGAA 10.11.2).",
-      nodes: [{ html: hit.html, target: [selectorOf(hit)] }],
+      nodes: [{ html: hit.html, target: [hit.selector] }],
     };
   } finally {
     if (original) await page.setViewportSize(original);

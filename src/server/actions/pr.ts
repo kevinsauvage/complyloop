@@ -53,6 +53,14 @@ export async function createPullRequestAction(
     );
     const control = controlById(finding.controlId);
     const remediation = await requireRemediationForFinding(findingId);
+    if (
+      finding.status !== "open" ||
+      (remediation.status !== "suggested" && remediation.status !== "approved")
+    ) {
+      throw new PublicError(
+        "This finding no longer needs a pull request: it is closed, or its fix is already marked as implemented.",
+      );
+    }
     // Force-pushes and PR calls are irreversible: throttle before any GitHub I/O.
     const sessionUserId = (await getSession())?.user?.id;
     if (sessionUserId) await assertPrRateLimit(sessionUserId);

@@ -153,7 +153,6 @@ export const assessments = pgTable(
     payload: jsonb("payload").$type<AssessmentPayload>().notNull(),
   },
   (table) => [
-    index("assessments_project_id_idx").on(table.projectId),
     index("assessments_project_completed_at_idx").on(
       table.projectId,
       table.completedAt.desc(),
@@ -186,7 +185,6 @@ export const findings = pgTable(
     payload: jsonb("payload").$type<Finding>().notNull(),
   },
   (table) => [
-    index("findings_project_status_idx").on(table.projectId, table.status),
     index("findings_project_assessment_idx").on(
       table.projectId,
       table.assessmentId,

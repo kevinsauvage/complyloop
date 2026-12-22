@@ -584,3 +584,16 @@ describe("pointer-gesture", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("no-auto-refresh matches navigation only", () => {
+  it.each([
+    ["setTimeout(() => setAllocations(rows), 100);", 0],
+    ["setTimeout(() => track(location.pathname), 100);", 0],
+    ["setTimeout(() => location.reload(), 100);", 1],
+    ["setTimeout(() => { location = next; }, 100);", 1],
+  ])("%s", (code, count) => {
+    expect(noAutoRefreshCheck.run(parseSource("test.tsx", code))).toHaveLength(
+      count,
+    );
+  });
+});

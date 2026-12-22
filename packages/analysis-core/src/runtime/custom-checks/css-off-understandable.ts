@@ -21,7 +21,10 @@ export async function cssOffUnderstandableViolation(
     const styleSnapshots: Array<{ el: HTMLStyleElement; disabled: boolean }> =
       [];
 
+    const adopted = document.adoptedStyleSheets;
+
     function disableStylesheets(): void {
+      document.adoptedStyleSheets = [];
       for (const sheet of document.querySelectorAll('link[rel="stylesheet"]')) {
         const link = sheet as HTMLLinkElement;
         linkSnapshots.push({
@@ -37,6 +40,7 @@ export async function cssOffUnderstandableViolation(
     }
 
     function restoreStylesheets(): void {
+      document.adoptedStyleSheets = adopted;
       for (const { el, hadDisabledAttr } of linkSnapshots) {
         if (hadDisabledAttr) {
           el.setAttribute("disabled", "true");
@@ -100,9 +104,7 @@ export async function cssOffUnderstandableViolation(
         const captured = captureHit(main);
         return {
           html: captured.html,
-          id: captured.id,
-          role: captured.role,
-          tagName: captured.tagName,
+          selector: captured.selector,
           reason: "text_loss" as const,
         };
       }
@@ -115,9 +117,7 @@ export async function cssOffUnderstandableViolation(
       const captured = captureHit(el);
       return {
         html: captured.html,
-        id: captured.id,
-        role: captured.role,
-        tagName: captured.tagName,
+        selector: captured.selector,
         reason: "flex_order" as const,
       };
     }

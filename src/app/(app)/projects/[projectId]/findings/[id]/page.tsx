@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { evidenceDisplay } from "@/core/display/evidence";
 import { findingsListHref } from "@/core/filter-params/findings";
 import { orgAiSettingsPath } from "@/core/routes";
-import { effectiveBranch } from "@/server/github/tracked-branch";
 import { findingHandoff } from "@/server/reporting/ai-handoff";
 import { displayControl } from "@/server/reporting/report";
 import { loadFindingDetailView } from "@/server/workspace/finding-detail-view";
@@ -79,6 +78,7 @@ export default async function FindingPage({
     queuePosition,
     listParams,
     suggestionStale,
+    codeRef,
   } = view;
 
   return (
@@ -127,7 +127,7 @@ export default async function FindingPage({
           aiUnavailableMessage={aiUnavailableMessage}
           aiSettingsHref={orgAiSettingsPath(project.orgId)}
           githubFullName={project.github?.fullName}
-          defaultBranch={effectiveBranch(project.github) ?? "main"}
+          codeRef={codeRef}
         />
 
         <FindingNextStepPanel

@@ -7,13 +7,6 @@ import {
   type RequirementStatus,
 } from "@complyloop/analysis-core/contract/statuses";
 
-/**
- * Assessment summary helpers: latest-assessment lookup, preview-coverage
- * summary, and generic status counting. Safe for the worker/assessment
- * pipeline — no finding-page UX imports.
- */
-
-/** Latest completed assessment for a project, independent of array order. */
 export function latestAssessmentFor(
   assessments: ReadonlyArray<Assessment>,
   projectId: string,
@@ -35,7 +28,6 @@ export function latestAssessmentFor(
 
 export type RuntimeCoverageMode = "source_only" | "source_and_preview";
 
-/** Single predicate for "live site URL configured" (blank/whitespace = absent). */
 export function hasPreviewUrl(
   project: Pick<Project, "runtimeBaseUrl">,
 ): boolean {
@@ -74,8 +66,7 @@ export function runtimeCoverageSummary(
       ? ` (${pagesScanned} page${pagesScanned === 1 ? "" : "s"})`
       : "";
 
-  // `runtimeTied` is absent on assessments from before commit tying; only an
-  // explicit `false` is labelled, so history is not relabelled retroactively.
+  // Absent on older assessments; only an explicit `false` is labelled.
   const untiedPart =
     engines?.runtime && engines.runtimeTied === false
       ? " — not tied to a commit"
@@ -100,12 +91,7 @@ export function countByStatus<T extends string>(
   return counts;
 }
 
-/**
- * Share of applicable requirements that passed, as a whole percent; null
- * when none apply. `not_applicable` stays out of the denominator, like the
- * RGAA conformity rate: a criterion that does not apply is neither met nor
- * missed.
- */
+/** Whole percent; null when none apply. `not_applicable` is left out, like the RGAA rate. */
 export function passRatePercent(
   counts: Partial<Record<RequirementStatus, number>>,
 ): number | null {

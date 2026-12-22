@@ -5,21 +5,14 @@ import { z } from "zod";
 
 import { ORG_ROLES } from "@complyloop/analysis-core/contract/project-types";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
-import { emptyWorkspaceSlice } from "@complyloop/db/types";
 
 import type { ActionState } from "@/core/actions/action-state";
-import {
-  parseEntityId,
-  parseForm,
-  requiredField,
-} from "@/core/actions/validate";
+import { parseForm, requiredField } from "@/core/actions/validate";
 
-import { publicErrorMessage, runAction } from "../action-state";
-import { loadOrgAiExport } from "../ai/ai-config";
+import { runAction } from "../action-state";
 import { getGitHubAccessToken } from "../github/access-token";
 import { lookupGitHubUser } from "../github/github";
 import {
-  assertExportRateLimit,
   assertOrgCreateRateLimit,
   assertOrgInviteRateLimit,
 } from "../rate-limit";
@@ -31,12 +24,7 @@ import {
   removeOrgMember,
 } from "../workspace/org-membership";
 import { resolveActiveOrgId } from "../workspace/org-queries";
-import {
-  createOrganization,
-  deleteOrganization,
-  exportOrgData,
-  loadOrgExportData,
-} from "../workspace/orgs";
+import { createOrganization, deleteOrganization } from "../workspace/orgs";
 import { getWorkspace } from "../workspace/workspace";
 import { withOrgWrite } from "../workspace/workspace-write";
 import { refresh, requireSignedIn } from "./shared";
@@ -44,8 +32,6 @@ import { refresh, requireSignedIn } from "./shared";
 const ASSIGNABLE_ORG_ROLES = ORG_ROLES.filter(
   (role): role is "admin" | "member" | "viewer" => role !== "owner",
 );
-
-const MAX_EXPORT_PROJECTS = 50;
 
 const switchOrgInput = z.object({
   orgId: requiredField("An organization id is required."),
@@ -263,64 +249,6 @@ export async function changeOrgMemberRoleAction(
     refresh();
     return `Role updated to ${role}.`;
   });
-}
-
-export async function exportOrgDataAction(
-  orgIdRaw: string,
-): Promise<{ error: string | null; json: string | null }> {
-  try {
-    const { userId } = await requireSignedIn(
-      "Sign in to export organization data.",
-    );
-    await assertExportRateLimit(userId);
-    const orgId = parseEntityId(orgIdRaw);
-    const { organizations, projects, access } = await getWorkspace();
-    // Owner-only, checked before the expensive load.
-    const membership = access.memberships.find(
-      (candidate) => candidate.orgId === orgId && candidate.userId === userId,
-    );
-    if (!membership || membership.role !== "owner") {
-      throw new PublicError(
-        "Only the organization owner can export organization data.",
-        "forbidden",
-      );
-    }
-    const orgProjects = projects.filter((project) => project.orgId === orgId);
-    const projectIds = orgProjects.map((project) => project.id);
-    // Runtime loads are full history reads per project; past the cap, each
-    // project's Evidence page export still reaches all data.
-    if (projectIds.length > MAX_EXPORT_PROJECTS) {
-      throw new PublicError(
-        `Organization has ${projectIds.length} projects; exports are limited to ${MAX_EXPORT_PROJECTS} projects. Export each project separately from its Evidence page.`,
-        "export_too_large",
-      );
-    }
-    const {
-      history,
-      evidenceTruncatedProjectIds,
-      findingsTruncatedProjectIds,
-    } = await loadOrgExportData(projectIds);
-    const payload = exportOrgData(
-      {
-        ...emptyWorkspaceSlice(),
-        organizations,
-        memberships: [...access.memberships],
-        projects: orgProjects,
-        ...history,
-      },
-      orgId,
-      userId,
-      { evidenceTruncatedProjectIds, findingsTruncatedProjectIds },
-    );
-    // AI routing metadata, never the key envelope (see loadOrgAiExport).
-    const ai = await loadOrgAiExport(orgId);
-    return { error: null, json: JSON.stringify({ ...payload, ai }, null, 2) };
-  } catch (error) {
-    return {
-      error: publicErrorMessage(error),
-      json: null,
-    };
-  }
 }
 
 export async function deleteOrgAction(

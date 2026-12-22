@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import type {
-  EvidenceRecord,
-  Finding,
-} from "@complyloop/analysis-core/contract/entities";
-import type { Control } from "@complyloop/analysis-core/contract/project-types";
+import type { EvidenceRecord } from "@complyloop/analysis-core/contract/entities";
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 
 import {
@@ -18,13 +14,11 @@ import {
   reportHref,
 } from "@/core/filter-params/evidence";
 import {
-  filterFindings,
   findingDetailHref,
   findingListPaginationQuery,
   findingQueuePosition,
   findingsListHref,
   hasActiveFindingFilters,
-  orderedFindingIdsForQueue,
   parseFindingListParams,
 } from "@/core/filter-params/findings";
 import {
@@ -284,55 +278,6 @@ describe("evidenceRecordHref", () => {
   });
 });
 
-const controls: Control[] = [
-  {
-    id: "ctl-img",
-    frameworkId: "fw",
-    code: "1.1",
-    secondaryCode: "RGAA-1.1",
-    title: "Images have alt text",
-    description: "d",
-    checkId: "img-alt",
-  },
-  {
-    id: "ctl-btn",
-    frameworkId: "fw",
-    code: "7.3",
-    secondaryCode: "RGAA-7.3",
-    title: "Target size",
-    description: "d",
-    checkId: "target-size",
-  },
-];
-
-function finding(id: string, overrides: Partial<Finding> = {}): Finding {
-  return {
-    id,
-    projectId: "p1",
-    controlId: "ctl-img",
-    assessmentId: "a1",
-    checkId: "img-alt",
-    status: "open",
-    kind: "violation",
-    severity: "serious",
-    confidence: "high",
-    reason: "Missing alt attribute",
-    location: {
-      kind: "source",
-      filePath: "src/components/Button.tsx",
-      line: 12,
-      column: 4,
-      snippet: "<img />",
-      span: { start: 0, end: 1 },
-    },
-    analyzerId: "jsx-a11y",
-    fix: null,
-    explanations: [],
-    detectedAt: "2026-01-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
 describe("parseFindingListParams", () => {
   it("parses filter and tab params", () => {
     expect(
@@ -456,138 +401,15 @@ describe("hasActiveFindingFilters", () => {
   });
 });
 
-describe("filterFindings", () => {
-  const findings = [
-    finding("f1"),
-    finding("f2", {
-      controlId: "ctl-btn",
-      checkId: "target-size",
-      reason: "Target too small",
-      severity: "moderate",
-      analyzerId: "axe",
-      location: {
-        kind: "dom",
-        url: "https://preview.example.com/",
-        selector: "button.submit",
-        snippet: "<button />",
-      },
-    }),
-  ];
-
-  const remediationStatusFor = (findingId: string) =>
-    findingId === "f1" ? "suggested" : "detected";
-
-  it("matches text search on control code, title, reason, and path", () => {
-    expect(
-      filterFindings(
-        findings,
-        { q: "1.1" },
-        { controls, remediationStatusFor },
-      ),
-    ).toHaveLength(1);
-    expect(
-      filterFindings(
-        findings,
-        { q: "alt text" },
-        { controls, remediationStatusFor },
-      ),
-    ).toHaveLength(1);
-    expect(
-      filterFindings(
-        findings,
-        { q: "missing alt" },
-        { controls, remediationStatusFor },
-      ),
-    ).toHaveLength(1);
-    expect(
-      filterFindings(
-        findings,
-        { q: "Button.tsx" },
-        { controls, remediationStatusFor },
-      ),
-    ).toHaveLength(1);
-    expect(
-      filterFindings(
-        findings,
-        { q: "preview.example" },
-        { controls, remediationStatusFor },
-      ),
-    ).toHaveLength(1);
-  });
-
-  it("filters by severity, engine, remediation, and control", () => {
-    expect(
-      filterFindings(
-        findings,
-        { severity: "moderate" },
-        { controls, remediationStatusFor },
-      ),
-    ).toEqual([findings[1]]);
-    expect(
-      filterFindings(
-        findings,
-        { engine: "runtime" },
-        { controls, remediationStatusFor },
-      ),
-    ).toEqual([findings[1]]);
-    expect(
-      filterFindings(
-        findings,
-        { remediation: "suggested" },
-        { controls, remediationStatusFor },
-      ),
-    ).toEqual([findings[0]]);
-    expect(
-      filterFindings(
-        findings,
-        { control: "ctl-btn" },
-        { controls, remediationStatusFor },
-      ),
-    ).toEqual([findings[1]]);
-  });
-});
-
-describe("finding queue ordering", () => {
-  const baseFinding = (id: string, severity: Finding["severity"]): Finding => ({
-    id,
-    projectId: "p1",
-    controlId: "c1",
-    assessmentId: "a1",
-    checkId: "test",
-    status: "open",
-    kind: "violation",
-    severity,
-    reason: "test",
-    confidence: "high",
-    location: {
-      kind: "source",
-      filePath: "a.tsx",
-      line: 1,
-      column: 1,
-      span: { start: 0, end: 1 },
-      snippet: "",
-    },
-    fix: null,
-    explanations: [],
-    detectedAt: "2026-01-01T00:00:00.000Z",
-  });
-
-  it("orders open findings by priority and exposes prev/next", () => {
-    const findings = [
-      baseFinding("minor", "minor"),
-      baseFinding("critical", "critical"),
-    ];
-    const params = parseFindingListParams({});
-    const ordered = orderedFindingIdsForQueue(findings, params, {
-      controls: [],
-      remediationStatusFor: () => undefined,
+describe("findingQueuePosition", () => {
+  it("gives the neighbours, and nothing for an unknown id", () => {
+    expect(findingQueuePosition(["a", "b"], "a")).toEqual({
+      index: 0,
+      total: 2,
+      prevId: null,
+      nextId: "b",
     });
-    expect(ordered[0]).toBe("critical");
-
-    const pos = findingQueuePosition(ordered, "critical");
-    expect(pos.index).toBe(0);
-    expect(pos.prevId).toBeNull();
-    expect(pos.nextId).toBe("minor");
+    expect(findingQueuePosition(["a"], "z").index).toBe(-1);
   });
 });
 

@@ -18,9 +18,11 @@ export function normalizeSnippetKey(text: string): string {
   return collapseWhitespace(text).toLowerCase();
 }
 
-export function selectorFromTarget(target: readonly string[]): string {
-  const first = target[0];
-  return typeof first === "string" && first.length > 0 ? first : "(unknown)";
+/** axe lists one entry per frame, and a nested list per shadow root. */
+export function selectorFromTarget(
+  target: ReadonlyArray<string | readonly string[]>,
+): string {
+  return target.flat().filter(Boolean).join(" >>> ") || "(unknown)";
 }
 
 export const ELEMENT_LABEL_TEXT_MAX_LENGTH = 80;

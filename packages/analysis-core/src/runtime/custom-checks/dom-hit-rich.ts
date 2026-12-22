@@ -51,56 +51,56 @@ export function accessibleNameOf(element: HTMLElement): string {
   return "";
 }
 
+/** Always points at `element` alone: two controls that share a selector would merge into one finding. */
 export function buildCssSelector(element: Element): string {
+  const root = element.getRootNode() as Document | ShadowRoot;
+  const isUnique = (selector: string): boolean => {
+    try {
+      const found = root.querySelectorAll(selector);
+      return found.length === 1 && found[0] === element;
+    } catch {
+      return false;
+    }
+  };
+  const tag = element.tagName.toLowerCase();
+  const attribute = (name: string): string => {
+    const value = element.getAttribute(name);
+    return value ? `[${name}="${escapeAttr(value)}"]` : "";
+  };
+
   if (element.id) {
-    return `#${element.id.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, "\\$1")}`;
+    const byId = `#${element.id.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, "\\$1")}`;
+    if (isUnique(byId)) return byId;
+  }
+  const byTestId = attribute("data-testid");
+  if (byTestId && isUnique(byTestId)) return byTestId;
+  if (tag === "a" && isUnique(`a${attribute("href")}`)) {
+    return `a${attribute("href")}`;
   }
 
-  const testId = element.getAttribute("data-testid");
-  if (testId) {
-    return `[data-testid="${escapeAttr(testId)}"]`;
-  }
-
-  const segments: string[] = [];
-  let current: Element | null = element;
-  const maxDepth = 6;
-
-  while (current && current.nodeType === 1 && segments.length < maxDepth) {
-    const tag = current.tagName.toLowerCase();
-    let segment = tag;
-
+  // Six levels even when fewer would do: a short path changes as soon as a twin is added elsewhere.
+  let path = "";
+  let depth = 0;
+  for (
+    let current: Element | null = element;
+    current;
+    current = current.parentElement
+  ) {
+    let segment = current.tagName.toLowerCase();
     if (current === element) {
-      const href = current.getAttribute("href");
-      if (tag === "a" && href) {
-        segment += `[href="${escapeAttr(href)}"]`;
-        segments.unshift(segment);
-        break;
-      }
-      const name = current.getAttribute("name");
-      if (name) segment += `[name="${escapeAttr(name)}"]`;
-      const aria = current.getAttribute("aria-label");
-      if (aria) segment += `[aria-label="${escapeAttr(aria)}"]`;
+      segment += attribute("name") + attribute("aria-label");
     }
-
-    const parent: Element | null = current.parentElement;
-    if (parent) {
-      const sameTag = Array.from(parent.children).filter(
-        (child): child is Element =>
-          child instanceof Element && child.tagName === current!.tagName,
-      );
-      if (sameTag.length > 1) {
-        segment += `:nth-of-type(${sameTag.indexOf(current) + 1})`;
-      }
+    const twins = Array.from(current.parentElement?.children ?? []).filter(
+      (child) => child.tagName === current!.tagName,
+    );
+    if (twins.length > 1) {
+      segment += `:nth-of-type(${twins.indexOf(current) + 1})`;
     }
-
-    segments.unshift(segment);
-    if (segment.includes("[href=") || segment.includes("[data-testid=")) {
-      break;
-    }
-    current = parent;
+    path = path ? `${segment} > ${path}` : segment;
+    depth += 1;
+    if (depth >= 6 && isUnique(path)) break;
   }
-
-  return segments.join(" > ");
+  return path;
 }
 
 export function describeObscurer(

@@ -115,6 +115,10 @@ vi.mock("./target-size-enhanced.js", () => ({
   targetSizeEnhancedViolation: mocks.targetSizeEnhancedViolation,
 }));
 
+vi.mock("../runtime-navigation.js", () => ({
+  gotoForRuntimeAudit: vi.fn(async () => undefined),
+}));
+
 import { runCustomRuntimeChecks, runThemeSensitiveCustomChecks } from "./index";
 
 const page = {
@@ -122,6 +126,8 @@ const page = {
   mouse: { move: vi.fn(async () => undefined) },
   url: vi.fn(() => "https://app.example/"),
   goto: vi.fn(async () => undefined),
+  context: vi.fn(() => ({})),
+  waitForLoadState: vi.fn(async () => undefined),
   waitForTimeout: vi.fn(async () => undefined),
 } as unknown as Page;
 

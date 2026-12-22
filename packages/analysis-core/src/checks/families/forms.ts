@@ -2,6 +2,8 @@ import ts from "typescript";
 
 import {
   booleanAttributeValue,
+  type ContentName,
+  contentName,
   getAttribute,
   hasAriaName,
   hasTextContent,
@@ -11,6 +13,7 @@ import {
   type JsxTagNode,
   locationOf,
   spanOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxElements,
@@ -38,6 +41,11 @@ import {
   tagNodeOfJsxChild,
   textContentOf,
 } from "../heuristic-utils.ts";
+import {
+  componentOf,
+  hasComponentAncestor,
+  isComponentTag,
+} from "../render-scope.ts";
 
 const UNLABELED_EXEMPT_TYPES = new Set([
   "hidden",
@@ -75,14 +83,50 @@ function idKeyOf(attr: ts.JsxAttribute | undefined): string | undefined {
   return undefined;
 }
 
+/** Also pairs ids held in a variable (`useId()`), within one component. */
+function labelKeyOf(
+  node: JsxTagNode,
+  attr: ts.JsxAttribute | undefined,
+): string | undefined {
+  const key = idKeyOf(attr);
+  if (key || !attr?.initializer || !ts.isJsxExpression(attr.initializer)) {
+    return key;
+  }
+  const expression = attr.initializer.expression?.getText();
+  return expression
+    ? `{${expression}}@${componentOf(node).getStart()}`
+    : undefined;
+}
+
+const LABEL_TAG = /^label$|Label$/;
+
 function collectLabelTargets(sourceFile: ts.SourceFile): Set<string> {
   const targets = new Set<string>();
   visitJsxTags(sourceFile, (node) => {
-    if (tagNameOf(node) !== "label") return;
-    const key = idKeyOf(getAttribute(node, "htmlFor"));
+    if (!LABEL_TAG.test(tagNameOf(node))) return;
+    const key = labelKeyOf(node, getAttribute(node, "htmlFor"));
     if (key) targets.add(key);
   });
   return targets;
+}
+
+function closestElement(
+  node: ts.Node,
+  matches: (opening: ts.JsxOpeningElement) => boolean,
+): ts.JsxElement | undefined {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isJsxElement(at) && matches(at.openingElement)) return at;
+  }
+  return undefined;
+}
+
+function isInsideNamedLabel(node: JsxTagNode): boolean {
+  const label = closestElement(node, (tag) => LABEL_TAG.test(tagNameOf(tag)));
+  return (
+    label !== undefined &&
+    (hasTextContent(label) ||
+      descendantTags(label).some((tag) => tag !== node && isComponentTag(tag)))
+  );
 }
 
 function defaultLabelFor(node: JsxTagNode): string {
@@ -105,27 +149,29 @@ export const inputLabelCheck: AccessibilityCheck = {
       if (isPropSpreadingHost(node)) return;
 
       if (tag === "input") {
-        const type = getAttribute(node, "type");
-        const typeValue = type ? stringValueOf(type) : undefined;
+        const typeValue = stringAttribute(node, "type");
         if (typeValue && UNLABELED_EXEMPT_TYPES.has(typeValue)) return;
       }
 
-      if (
-        getAttribute(node, "aria-label") !== undefined ||
-        getAttribute(node, "aria-labelledby") !== undefined
-      ) {
-        return;
-      }
+      if (hasAriaName(node) || isInsideNamedLabel(node)) return;
 
-      const idValue = idKeyOf(getAttribute(node, "id"));
-      if (idValue && labelTargets.has(idValue)) return;
+      const id = getAttribute(node, "id");
+      const key = labelKeyOf(node, id);
+      if (key && labelTargets.has(key)) return;
+
+      const parent = (ts.isJsxOpeningElement(node) ? node.parent : node).parent;
+      const unknown =
+        (id !== undefined && idKeyOf(id) === undefined) ||
+        (ts.isJsxElement(parent) && isComponentTag(parent.openingElement));
 
       findings.push({
         checkId: "input-label",
-        kind: "violation",
+        kind: unknown ? "warning" : "violation",
         severity: "serious",
-        confidence: "medium",
-        reason: `<${tag}> has no associated <label>, aria-label, or aria-labelledby, so users cannot tell what to enter.`,
+        confidence: unknown ? "low" : "medium",
+        reason: unknown
+          ? `<${tag}> has no label in this file. Confirm that the component around it, or the one that sets its id, provides one.`
+          : `<${tag}> has no associated <label>, aria-label, or aria-labelledby, so users cannot tell what to enter.`,
         location: locationOf(source, node),
         fix: {
           kind: "insert_attribute",
@@ -208,8 +254,7 @@ export const formErrorAssociationCheck: AccessibilityCheck = {
       if (FORM_CONTROLS.has(tagNameOf(node).toLowerCase())) {
         const controlId = idKeyOf(getAttribute(node, "id"));
         if (controlId) controlIds.add(controlId);
-        const nameAttr = getAttribute(node, "name");
-        const controlName = nameAttr ? stringValueOf(nameAttr) : undefined;
+        const controlName = stringAttribute(node, "name");
         if (controlName) controlIds.add(controlName);
       }
       const describedBy = getAttribute(node, "aria-describedby");
@@ -266,25 +311,23 @@ interface IndexedInput {
   token: string;
 }
 
+function isGroupingHost(node: JsxTagNode): boolean {
+  if (tagNameOf(node) === "fieldset") return true;
+  const value = stringAttribute(node, "role");
+  return value === "group" || value === "radiogroup";
+}
+
 function isInsideGrouping(node: ts.Node): boolean {
-  let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (ts.isJsxElement(current)) {
-      const host = current.openingElement;
-      const tag = tagNameOf(host);
-      const role = getAttribute(host, "role");
-      const roleValue = role ? stringValueOf(role) : undefined;
-      if (
-        tag === "fieldset" ||
-        roleValue === "group" ||
-        roleValue === "radiogroup"
-      ) {
-        return true;
-      }
-    }
-    current = current.parent;
-  }
-  return false;
+  return closestElement(node, isGroupingHost) !== undefined;
+}
+
+/** A component around the fields may render the fieldset itself. */
+function ungroupedCertainty(
+  node: JsxTagNode,
+): Pick<RawFinding, "kind" | "confidence"> {
+  return hasComponentAncestor(node)
+    ? { kind: "warning", confidence: "low" }
+    : { kind: "violation", confidence: "medium" };
 }
 
 function siblingIndex(
@@ -323,13 +366,9 @@ export const fieldGroupingCheck: AccessibilityCheck = {
       if (tagNameOf(node) !== "input") return;
       if (isInsideGrouping(node)) return;
 
-      const typeAttr = getAttribute(node, "type");
-      const type = typeAttr
-        ? stringValueOf(typeAttr)?.toLowerCase()
-        : undefined;
+      const type = stringAttribute(node, "type")?.toLowerCase();
       if (type === "checkbox") {
-        const nameAttr = getAttribute(node, "name");
-        const name = nameAttr ? stringValueOf(nameAttr) : undefined;
+        const name = stringAttribute(node, "name");
         if (name) {
           const group = checkboxGroups.get(name) ?? [];
           group.push(node);
@@ -360,9 +399,8 @@ export const fieldGroupingCheck: AccessibilityCheck = {
       if (!first) continue;
       findings.push({
         checkId: "field-grouping",
-        kind: "violation",
+        ...ungroupedCertainty(first),
         severity: "serious",
-        confidence: "medium",
         reason: `Checkboxes with name="${name}" are related but not grouped in a fieldset or labelled group.`,
         location: locationOf(source, first),
         fix: null,
@@ -380,9 +418,8 @@ export const fieldGroupingCheck: AccessibilityCheck = {
         if (!identityPair(left.token, right.token)) continue;
         findings.push({
           checkId: "field-grouping",
-          kind: "violation",
+          ...ungroupedCertainty(left.node),
           severity: "serious",
-          confidence: "medium",
           reason:
             "Related identity fields should be grouped in a fieldset or labelled group so users understand they belong together.",
           location: locationOf(source, left.node),
@@ -396,39 +433,27 @@ export const fieldGroupingCheck: AccessibilityCheck = {
   },
 };
 
-function roleOf(node: JsxTagNode): string | undefined {
-  const attr = getAttribute(node, "role");
-  return attr ? stringValueOf(attr) : undefined;
-}
-
-function isGroupingHost(node: JsxTagNode): boolean {
-  if (tagNameOf(node) === "fieldset") return true;
-  const role = roleOf(node);
-  return role === "group" || role === "radiogroup";
-}
-
-function isInsideLegendGrouping(node: ts.Node): boolean {
-  let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (ts.isJsxElement(current) && isGroupingHost(current.openingElement)) {
-      return true;
-    }
-    current = current.parent;
-  }
-  return false;
-}
-
-function groupingHasLegend(node: JsxTagNode): boolean {
-  if (hasAriaName(node)) return true;
+function legendOf(node: JsxTagNode): ContentName {
+  if (hasAriaName(node)) return "named";
   const element = jsxElementOf(node);
-  if (!element) return false;
-  for (const child of element.children) {
-    if (!ts.isJsxElement(child)) continue;
-    if (tagNameOf(child.openingElement) !== "legend") continue;
-    if (hasAriaName(child.openingElement)) return true;
-    if (hasTextContent(child)) return true;
+  if (!element) return "unnamed";
+  const children = element.children.filter(
+    (child) => !ts.isJsxText(child) || child.text.trim().length > 0,
+  );
+  for (const child of children) {
+    const tag = tagNodeOfJsxChild(child);
+    if (!tag) continue;
+    if (isComponentTag(tag) && /legend$/i.test(tagNameOf(tag))) return "named";
+    if (tagNameOf(tag) !== "legend") continue;
+    if (hasAriaName(tag)) return "named";
+    return ts.isJsxElement(child) ? contentName(child) : "unnamed";
   }
-  return false;
+  const first = children[0];
+  const firstTag = first ? tagNodeOfJsxChild(first) : undefined;
+  return (first && ts.isJsxExpression(first)) ||
+    (firstTag && isComponentTag(firstTag))
+    ? "unknown"
+    : "unnamed";
 }
 
 export const fieldsetLegendCheck: AccessibilityCheck = {
@@ -438,25 +463,29 @@ export const fieldsetLegendCheck: AccessibilityCheck = {
     const radiosByName = new Map<string, JsxTagNode[]>();
 
     visitJsxTags(source.sourceFile, (node) => {
-      if (isGroupingHost(node) && !groupingHasLegend(node)) {
+      const legend =
+        isGroupingHost(node) && !isPropSpreadingHost(node)
+          ? legendOf(node)
+          : "named";
+      if (legend !== "named") {
+        const unknown = legend === "unknown";
         findings.push({
           checkId: "fieldset-legend",
-          kind: "violation",
+          kind: unknown ? "warning" : "violation",
           severity: "serious",
-          confidence: "high",
-          reason:
-            "Field grouping has no legend or accessible name, so users cannot tell what the grouped fields are for.",
+          confidence: unknown ? "low" : "high",
+          reason: unknown
+            ? "The code does not show whether this field group gets a legend. Confirm that it has one."
+            : "Field grouping has no legend or accessible name, so users cannot tell what the grouped fields are for.",
           location: locationOf(source, node),
           fix: null,
         });
       }
 
       if (tagNameOf(node) !== "input") return;
-      const typeAttr = getAttribute(node, "type");
-      const type = typeAttr ? stringValueOf(typeAttr) : undefined;
+      const type = stringAttribute(node, "type");
       if (type !== "radio") return;
-      const nameAttr = getAttribute(node, "name");
-      const name = nameAttr ? stringValueOf(nameAttr) : undefined;
+      const name = stringAttribute(node, "name");
       if (!name) return;
       const group = radiosByName.get(name) ?? [];
       group.push(node);
@@ -465,16 +494,15 @@ export const fieldsetLegendCheck: AccessibilityCheck = {
 
     for (const group of radiosByName.values()) {
       if (group.length < 2) continue;
-      if (group.every((node) => isInsideLegendGrouping(node))) continue;
+      if (group.every((node) => isInsideGrouping(node))) continue;
       const first = group[0];
       if (!first) continue;
       const nameAttr = getAttribute(first, "name");
       const nameValue = nameAttr ? stringValueOf(nameAttr) : "radio";
       findings.push({
         checkId: "fieldset-legend",
-        kind: "violation",
+        ...ungroupedCertainty(first),
         severity: "serious",
-        confidence: "medium",
         reason: `Radio group name="${nameValue}" is not wrapped in a fieldset or labelled group.`,
         location: locationOf(source, first),
         fix: null,
@@ -515,10 +543,13 @@ export const optgroupCheck: AccessibilityCheck = {
   },
 };
 
-const PURPOSE_TYPES = new Set(["email", "password", "tel", "url"]);
+const PURPOSE_TYPES = new Set(["email", "password", "tel"]);
 
 const PURPOSE_NAMES =
-  /^(email|username|user[_-]?name|password|name|given-?name|family-?name|tel|phone|street-?address|address|postal-?code|zip|city|country)$/i;
+  /^(email|username|user[_-]?name|password|given-?name|family-?name|tel|phone|street-?address|postal-?code|zip)$/i;
+
+/** As often about a project, a shop or a repository as about the user. */
+const AMBIGUOUS_NAMES = /^(name|address|city|country)$/i;
 
 const SKIP_TYPES = new Set([
   "hidden",
@@ -534,16 +565,15 @@ const SKIP_TYPES = new Set([
   "search",
 ]);
 
-function needsPurpose(node: JsxTagNode): boolean {
-  const tag = tagNameOf(node);
-  if (tag !== "input") return false;
-  const typeAttr = getAttribute(node, "type");
-  const type = (typeAttr ? stringValueOf(typeAttr) : "text") ?? "text";
-  if (SKIP_TYPES.has(type)) return false;
-  if (PURPOSE_TYPES.has(type)) return true;
+function purposeOf(node: JsxTagNode): "user" | "ambiguous" | "none" {
+  if (tagNameOf(node) !== "input") return "none";
+  const type = stringAttribute(node, "type") ?? "text";
+  if (SKIP_TYPES.has(type)) return "none";
+  if (PURPOSE_TYPES.has(type)) return "user";
   const nameAttr = getAttribute(node, "name") ?? getAttribute(node, "id");
-  const name = nameAttr ? stringValueOf(nameAttr) : undefined;
-  return Boolean(name && PURPOSE_NAMES.test(name));
+  const name = (nameAttr ? stringValueOf(nameAttr) : undefined) ?? "";
+  if (PURPOSE_NAMES.test(name)) return "user";
+  return type === "url" || AMBIGUOUS_NAMES.test(name) ? "ambiguous" : "none";
 }
 
 export const autocompletePurposeCheck: AccessibilityCheck = {
@@ -551,7 +581,8 @@ export const autocompletePurposeCheck: AccessibilityCheck = {
   run(source) {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
-      if (!needsPurpose(node)) return;
+      const purpose = purposeOf(node);
+      if (purpose === "none") return;
       if (
         getAttribute(node, "autoComplete") !== undefined ||
         getAttribute(node, "autocomplete") !== undefined
@@ -561,11 +592,13 @@ export const autocompletePurposeCheck: AccessibilityCheck = {
 
       findings.push({
         checkId: "autocomplete-purpose",
-        kind: "violation",
+        kind: purpose === "user" ? "violation" : "warning",
         severity: "moderate",
-        confidence: "high",
+        confidence: purpose === "user" ? "high" : "low",
         reason:
-          "Identity field has no autocomplete token, so browsers and password managers cannot fill it (WCAG 1.3.5).",
+          purpose === "ambiguous"
+            ? "This field has no autocomplete token. It needs one if it asks for the user's own details (WCAG 1.3.5)."
+            : "Identity field has no autocomplete token, so browsers and password managers cannot fill it (WCAG 1.3.5).",
         location: locationOf(source, node),
         fix: null,
       });
@@ -587,8 +620,7 @@ function textAroundForm(formNode: JsxTagNode): string {
   const element = jsxElementOf(formNode);
   if (element) parts.push(textContentOf(element));
   for (const name of ["name", "id", "aria-label", "action"]) {
-    const attr = getAttribute(formNode, name);
-    const value = attr ? stringValueOf(attr) : undefined;
+    const value = stringAttribute(formNode, name);
     if (value) parts.push(value);
   }
   return stripConsentBoilerplate(parts.join(" "));
@@ -601,8 +633,7 @@ function subtreeHasSafeguard(formNode: JsxTagNode): boolean {
   for (const tag of descendantTags(element)) {
     const tagName = tagNameOf(tag);
     if (tagName === "input") {
-      const typeAttr = getAttribute(tag, "type");
-      const type = (typeAttr ? stringValueOf(typeAttr) : "text") ?? "text";
+      const type = stringAttribute(tag, "type") ?? "text";
       if (type === "checkbox") {
         const labelText = accessibleTextOf(tag, element);
         if (AGREE_LABEL.test(labelText)) return true;
@@ -633,8 +664,7 @@ function subtreeHasSafeguard(formNode: JsxTagNode): boolean {
 }
 
 function accessibleTextOf(tag: JsxTagNode, formElement: ts.JsxElement): string {
-  const ariaLabel = getAttribute(tag, "aria-label");
-  const ariaValue = ariaLabel ? stringValueOf(ariaLabel) : undefined;
+  const ariaValue = stringAttribute(tag, "aria-label");
   if (ariaValue) return ariaValue;
   const child = jsxElementOf(tag);
   if (child) return textContentOf(child);
@@ -677,6 +707,7 @@ export const errorPreventionCheck: AccessibilityCheck = {
       });
     }
 
+    const risky: ts.JsxElement[] = [];
     visitJsxElements(source.sourceFile, (element) => {
       const opening = element.openingElement;
       if (tagNameOf(opening) === "form") return;
@@ -702,8 +733,17 @@ export const errorPreventionCheck: AccessibilityCheck = {
           matchesMultilingual(AGREE_LABEL, label)
         );
       });
-      if (safeguard) return;
-
+      if (!safeguard) risky.push(element);
+    });
+    for (const element of risky) {
+      // Its ancestors hold the same text and button: one report per action.
+      const inner = risky.some(
+        (other) =>
+          other !== element &&
+          other.pos >= element.pos &&
+          other.end <= element.end,
+      );
+      if (inner) continue;
       findings.push({
         checkId: "error-prevention",
         kind: "warning",
@@ -711,10 +751,10 @@ export const errorPreventionCheck: AccessibilityCheck = {
         confidence: "low",
         reason:
           "Component with a high-impact submit action may lack a confirm or review step (WCAG 3.3.4).",
-        location: locationOf(source, opening),
+        location: locationOf(source, element.openingElement),
         fix: null,
       });
-    });
+    }
 
     return findings;
   },
@@ -742,8 +782,7 @@ interface FieldRef {
 function fieldKey(node: Parameters<typeof getAttribute>[0]): string | null {
   const tag = tagNameOf(node);
   if (tag !== "input") return null;
-  const typeAttr = getAttribute(node, "type");
-  const type = (typeAttr ? stringValueOf(typeAttr) : "text") ?? "text";
+  const type = stringAttribute(node, "type") ?? "text";
   if (!IDENTITY_TYPES.has(type)) return null;
 
   const auto =
@@ -766,8 +805,7 @@ function hasHiddenCarryover(sourceFile: ts.SourceFile, key: string): boolean {
   visitJsxTags(sourceFile, (node) => {
     if (found) return;
     if (tagNameOf(node) !== "input") return;
-    const typeAttr = getAttribute(node, "type");
-    const type = (typeAttr ? stringValueOf(typeAttr) : "text") ?? "text";
+    const type = stringAttribute(node, "type") ?? "text";
     if (type !== "hidden") return;
     const nameAttr = getAttribute(node, "name") ?? getAttribute(node, "id");
     const name = nameAttr ? stringValueOf(nameAttr)?.toLowerCase() : undefined;
@@ -888,8 +926,7 @@ export const accessibleAuthCheck: AccessibilityCheck = {
 function isObjectRecognitionCaptcha(
   node: Parameters<typeof getAttribute>[0],
 ): boolean {
-  const ariaLabel = getAttribute(node, "aria-label");
-  const labelText = ariaLabel ? (stringValueOf(ariaLabel) ?? "") : "";
+  const labelText = stringAttribute(node, "aria-label") ?? "";
   const size = getAttribute(node, "size");
   const challenge = getAttribute(node, "challenge");
 
@@ -957,12 +994,10 @@ function isCaptchaHost(node: JsxTagNode): boolean {
 
 function controlLabel(tag: JsxTagNode): string {
   const child = jsxElementOf(tag);
-  const ariaLabel = getAttribute(tag, "aria-label");
-  const href = getAttribute(tag, "href");
   return [
-    ariaLabel ? (stringValueOf(ariaLabel) ?? "") : "",
+    stringAttribute(tag, "aria-label") ?? "",
     child ? textContentOf(child) : "",
-    href ? (stringValueOf(href) ?? "") : "",
+    stringAttribute(tag, "href") ?? "",
   ].join(" ");
 }
 
@@ -1009,17 +1044,7 @@ function containerHasAlternative(node: JsxTagNode): boolean {
 }
 
 function findCaptchaAncestor(node: ts.Node): JsxTagNode | undefined {
-  let current: ts.Node | undefined = node.parent;
-  while (current) {
-    if (ts.isJsxElement(current)) {
-      const opening = current.openingElement;
-      if (isCaptchaHost(opening)) return opening;
-    } else if (ts.isJsxSelfClosingElement(current)) {
-      if (isCaptchaHost(current)) return current;
-    }
-    current = current.parent;
-  }
-  return undefined;
+  return closestElement(node, isCaptchaHost)?.openingElement;
 }
 
 export const captchaAlternativeCheck: AccessibilityCheck = {
@@ -1050,10 +1075,8 @@ export const captchaAlternativeCheck: AccessibilityCheck = {
 
     visitJsxTags(source.sourceFile, (node) => {
       if (tagNameOf(node) !== "img") return;
-      const alt = getAttribute(node, "alt");
-      const src = getAttribute(node, "src");
-      const altText = alt ? (stringValueOf(alt) ?? "") : "";
-      const srcText = src ? (stringValueOf(src) ?? "") : "";
+      const altText = stringAttribute(node, "alt") ?? "";
+      const srcText = stringAttribute(node, "src") ?? "";
       if (!matchesMultilingual(CAPTCHA_TOKEN, `${altText} ${srcText}`)) return;
 
       const host = findCaptchaAncestor(node) ?? node;

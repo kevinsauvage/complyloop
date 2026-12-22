@@ -32,9 +32,10 @@ import {
   isLayoutTable,
 } from "./custom-checks/layout-table-linearization";
 import {
+  backgroundRgb,
   contrastRatio,
-  parseRgb,
   relativeLuminance,
+  weakBoundaryRatio,
 } from "./custom-checks/non-text-contrast";
 import { selectorRef } from "./custom-checks/widget-keyboard-utils";
 import { htmlSnippet } from "./dom-location";
@@ -168,11 +169,9 @@ describe("browser source survives bundler anonymization", () => {
 
   it("contrast math bodies parse as function bodies", () => {
     // Mirrors the `new Function` bodies in non-text-contrast.ts.
-    const parseBody = `const parseRgb = (${anonymizeHelper(parseRgb.toString())}); return parseRgb(value);`;
     const ratioBody =
       `const relativeLuminance = (${anonymizeHelper(relativeLuminance.toString())}); ` +
       `const contrastRatio = (${anonymizeHelper(contrastRatio.toString())}); return contrastRatio(a, b);`;
-    expect(() => new Function("value", parseBody)).not.toThrow();
     expect(() => new Function("a", "b", ratioBody)).not.toThrow();
   });
 
@@ -193,7 +192,8 @@ describe("browser source survives bundler anonymization", () => {
     for (const [label, fn] of [
       ["foldAccents", foldAccents],
       ["matchesMultilingual", matchesMultilingual],
-      ["parseRgb", parseRgb],
+      ["backgroundRgb", backgroundRgb],
+      ["weakBoundaryRatio", weakBoundaryRatio],
       ["selectorRef", selectorRef],
     ] as const) {
       const src = anonymizeHelper(fn.toString());

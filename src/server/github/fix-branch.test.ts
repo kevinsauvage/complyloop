@@ -69,7 +69,13 @@ function fakeOctokit(): FakeOctokit {
       },
       git: {
         getRef: vi.fn(async () => ok({ object: { sha: "base-sha" } })),
-        getCommit: vi.fn(async () => ok({ tree: { sha: "base-tree" } })),
+        getCommit: vi.fn(async () =>
+          ok({
+            tree: { sha: "base-tree" },
+            author: { email: "complyloop@noreply.local" },
+            committer: { email: "complyloop@noreply.local" },
+          }),
+        ),
         getTree: vi.fn(async () => ok({ truncated: false, tree: [] })),
         createBlob: vi.fn(async () => ok({ sha: "blob-sha" })),
         createTree: vi.fn(async () => ok({ sha: "new-tree" })),
@@ -195,7 +201,7 @@ describe("commitFixBranch", () => {
     const octokit = octokitWith();
     octokit.rest.git.getRef.mockImplementation(
       async ({ ref }: { ref: string }) => {
-        if (ref === "refs/heads/release") {
+        if (ref === "heads/release") {
           throw Object.assign(new Error("gone"), { status: 404 });
         }
         return ok({ object: { sha: "main-sha" } });
@@ -296,7 +302,7 @@ describe("commitFixBranch", () => {
     expect(octokit.rest.git.updateRef).toHaveBeenCalledWith({
       owner: "acme",
       repo: "shop",
-      ref: "refs/heads/complyloop/fix-f1",
+      ref: "heads/complyloop/fix-f1",
       sha: "commit-sha",
       force: true,
     });

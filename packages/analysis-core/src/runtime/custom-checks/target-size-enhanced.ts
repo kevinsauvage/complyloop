@@ -5,7 +5,6 @@ import { type CapturedHit } from "./hit-capture.ts";
 import { pageEvaluateWithHitCapture } from "./hit-capture-evaluate.ts";
 import { ENHANCED_TARGET_CONTROL_SELECTOR } from "./interactive-control-selectors.ts";
 import type { CustomViolation } from "./types.ts";
-import { selectorOf } from "./widget-keyboard-utils.ts";
 
 type TargetHit = CapturedHit & {
   failureSummary: string;
@@ -64,7 +63,7 @@ export async function targetSizeEnhancedViolation(
     help: "Enlarge the clickable area to at least 44×44 CSS pixels. This is AAA and does not replace the 24×24 AA minimum.",
     nodes: hits.map((hit) => ({
       html: hit.html,
-      target: [selectorOf(hit)],
+      target: [hit.selector],
       failureSummary: hit.failureSummary,
     })),
   };

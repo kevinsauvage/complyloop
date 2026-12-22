@@ -6,6 +6,7 @@ import {
   jsxElementOf,
   type JsxTagNode,
   locationOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxTags,
@@ -267,14 +268,13 @@ export function hasAdjacentTagMatching(
 export function hasAdjacentTranscriptLink(node: JsxTagNode): boolean {
   return hasAdjacentTagMatching(node, (siblingTag, siblingElement) => {
     if (!TRANSCRIPT_LINK_HOSTS.has(tagNameOf(siblingTag))) return false;
-    if (!siblingElement) {
-      const href = getAttribute(siblingTag, "href");
-      const hrefValue = href ? stringValueOf(href) : undefined;
-      return Boolean(hrefValue && TRANSCRIPT_PATTERN.test(hrefValue));
+    if (
+      siblingElement &&
+      TRANSCRIPT_PATTERN.test(textContentOf(siblingElement))
+    ) {
+      return true;
     }
-    if (TRANSCRIPT_PATTERN.test(textContentOf(siblingElement))) return true;
-    const href = getAttribute(siblingTag, "href");
-    const hrefValue = href ? stringValueOf(href) : undefined;
+    const hrefValue = stringAttribute(siblingTag, "href");
     return Boolean(hrefValue && TRANSCRIPT_PATTERN.test(hrefValue));
   });
 }

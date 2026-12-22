@@ -1,9 +1,7 @@
-import ts from "typescript";
-
 import { explicitRoles, isDecorativeOrHidden } from "../../a11y-aria.ts";
 import type { CheckId } from "../../check-registry.ts";
 import {
-  getAttribute,
+  contentName,
   hasAriaName,
   hasTextContent,
   isPropSpreadingHost,
@@ -11,7 +9,7 @@ import {
   type JsxTagNode,
   locationOf,
   spanOf,
-  stringValueOf,
+  stringAttribute,
   tagNameOf,
   visitJsxTags,
 } from "../../parse.ts";
@@ -32,13 +30,17 @@ function namedElementFinding(
   if (isPropSpreadingHost(node)) return null;
   if (hasAriaName(node)) return null;
   const element = jsxElementOf(node);
-  if (element && hasTextContent(element)) return null;
+  const name = element ? contentName(element) : "unnamed";
+  if (name === "named") return null;
+  const unknown = name === "unknown";
   return {
     checkId: config.id,
-    kind: "violation",
+    kind: unknown ? "warning" : "violation",
     severity: config.severity,
-    confidence: "high",
-    reason: config.reason,
+    confidence: unknown ? "low" : "high",
+    reason: unknown
+      ? `The only content of <${tagNameOf(node)}> is a component, so the code does not show whether it has an accessible name.`
+      : config.reason,
     location: locationOf(source, node),
     fix: null,
   };
@@ -56,8 +58,7 @@ function hasTitleChild(node: JsxTagNode): boolean {
 
 function isDialog(node: JsxTagNode): boolean {
   if (tagNameOf(node) === "dialog") return true;
-  const role = getAttribute(node, "role");
-  const value = role ? stringValueOf(role) : undefined;
+  const value = stringAttribute(node, "role");
   return value === "dialog" || value === "alertdialog";
 }
 
@@ -101,21 +102,15 @@ export const buttonNameCheck: AccessibilityCheck = {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
       if (tagNameOf(node) !== "button") return;
-      if (isPropSpreadingHost(node)) return;
-      if (hasAriaName(node)) return;
-      const named =
-        ts.isJsxOpeningElement(node) &&
-        ts.isJsxElement(node.parent) &&
-        hasTextContent(node.parent);
-      if (named) return;
-      findings.push({
-        checkId: "button-name",
-        kind: "violation",
+      const finding = namedElementFinding(source, node, {
+        id: "button-name",
         severity: "critical",
-        confidence: "high",
         reason:
           "<button> has no text content and no aria-label, so screen reader users hear only \u201cbutton\u201d with no clue what it does.",
-        location: locationOf(source, node),
+      });
+      if (!finding) return;
+      findings.push({
+        ...finding,
         fix: {
           kind: "insert_attribute",
           attribute: "aria-label",
@@ -134,9 +129,7 @@ export const tabNameCheck: AccessibilityCheck = {
   run(source) {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
-      const role = getAttribute(node, "role");
-      const roleValue = role ? stringValueOf(role) : undefined;
-      if (roleValue !== "tab") return;
+      if (stringAttribute(node, "role") !== "tab") return;
       const finding = namedElementFinding(source, node, {
         id: "tab-name",
         reason:

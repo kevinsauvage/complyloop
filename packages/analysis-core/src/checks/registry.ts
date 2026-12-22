@@ -122,7 +122,7 @@ export const allChecks: AccessibilityCheck[] = [
 ];
 
 /** Bump when findings change for unchanged source, or reused scans at the same HEAD keep stale findings. */
-export const ANALYSIS_ENGINE_VERSION = "2026.12.18.1";
+export const ANALYSIS_ENGINE_VERSION = "2026.12.22.1";
 
 export function checkRegistrySignature(): string {
   const checkIds = allChecks

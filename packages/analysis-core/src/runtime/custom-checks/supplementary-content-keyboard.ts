@@ -1,15 +1,8 @@
 import type { Page } from "playwright-core";
 
-import { BROWSER_HIT_CAPTURE_SRC, type CapturedHit } from "./hit-capture.ts";
+import { BROWSER_KEYBOARD_HELPERS, type CapturedHit } from "./hit-capture.ts";
 import { toViolationNodes } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
-import { isKeyboardFocusable } from "./widget-keyboard-utils.ts";
-
-const BROWSER_HELPERS = `(function helperSource() {
-  const hit = (${BROWSER_HIT_CAPTURE_SRC});
-  const isKeyboardFocusable = (${isKeyboardFocusable.toString()});
-  return { captureHit: hit.captureHit, isKeyboardFocusable };
-})()`;
 
 export async function supplementaryContentKeyboardViolation(
   page: Page,
@@ -100,7 +93,7 @@ export async function supplementaryContentKeyboardViolation(
       titleCount: titled.length,
       focusableTitled,
     };
-  }, BROWSER_HELPERS);
+  }, BROWSER_KEYBOARD_HELPERS);
 
   console.info(
     `[diag] supplementary titles=${result.titleCount} focusable-long=${result.focusableTitled}`,

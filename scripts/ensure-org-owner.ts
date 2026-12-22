@@ -1,10 +1,5 @@
 #!/usr/bin/env tsx
-/**
- * Ensures a signed-in GitHub user has a personal organization (owner role).
- * Usage: npm run db:ensure-owner -- <github-user-id> <github-login>
- *
- * Example: npm run db:ensure-owner -- 64160579 kevinsauvage
- */
+/** `npm run db:ensure-owner -- <github-user-id> <github-login>` */
 import { ensurePersonalOrgProvisioned } from "../src/server/workspace/personal-org";
 import { loadLocalEnv } from "./db";
 

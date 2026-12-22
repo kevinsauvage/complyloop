@@ -261,8 +261,9 @@ Chain per domain. `exists` = shipped, `evolves` = shipped but domain-blind today
   - Actions never call `getDrizzle()` (ESLint).
   - Single-row alert touches use the `requireAlertAccess` /
     `requireProjectAccess` read guards (`src/server/workspace/workspace.ts`)
-    plus `withProjectLock`. Org export reads via `loadOrgExportData`
-    (`src/server/workspace/orgs.ts`); PR evidence reads via the reporting loader.
+    plus `withProjectLock`. The org export is a route
+    (`/org/[orgId]/export`) that streams its JSON, read by `loadOrgExport`
+    (`src/server/workspace/org-export.ts`); PR evidence reads via the reporting loader.
   - Connection acquisition lives in `workspace/*`, `project-runtime.ts`,
     reporting loaders, and job/infra paths. SQL lives in `packages/db/repo/*`
     (rate-limit buckets, GitHub tokens and the assessment job queue each have a repo module — server files keep only
@@ -324,11 +325,10 @@ deleteMembershipIds, deleteOrgIds }` — explicit rows, no in-memory slice diff.
   `drizzle/0006_typed_query_columns.sql` backfilled them; columns stay nullable
   so an unparseable legacy value cannot abort a production migration.
 - **Read bounding** — findings list order is severity-first
-  (`findings.severity_rank`, `ORDER BY severity_rank, id`; same order in SQL
-  and the JS fallback).
-  - The list paginates in SQL for every filter except free-text search
+  (`findings.severity_rank`, `ORDER BY severity_rank, id`).
+  - The list filters, searches and paginates in SQL
     (status/severity/rule/engine/remediation all have columns or an `EXISTS`
-    clause); search takes the bounded status-scoped load.
+    clause; free text matches `SEARCHED_TEXT` in `packages/db/src/repo/findings.ts`).
   - Status-scoped page loads cap at `FINDINGS_LIST_LOAD_LIMIT` (most severe
     first; counts stay exact via SQL, truncation is flagged, never silent).
     Writes load full history. Reports load open findings only (capped,
@@ -458,7 +458,9 @@ Stage entries and leaf rules: `packages/analysis-core/README.md`.
   Navigate with `domcontentloaded` + settle, not `networkidle`. Never add
   `@axe-core/playwright`. Never import `ssrf-guard/node` in app code.
   `linkinator`, `playwright`, `axe-core`, `html-validate` are server
-  externals in `next.config.ts`.
+  externals in `next.config.ts`. Two pages run at once, each in its own browser
+  context, and results keep the URL order. A page that reacts to dark mode is
+  checked a second time in dark; axe also runs in same-origin frames.
 - **SSRF** — `runtime/guard-proxy.ts` is an in-process forward proxy that
   resolves a host once, applies `url-safety.ts` and connects to that address.
   Chromium and `linkinator` send everything through it, so page redirects,
@@ -579,8 +581,7 @@ list → runtime map if needed → catalog `checkId` → `guidance.ts`. Tests:
 Manual controls (`checkId: null`) stay `unable_to_verify` until a human
 pass or exception.
 
-Assessments always use the project's `defaultPresetId`. Requirements page
-`?presetId=` is browse-only.
+Assessments always use the project's `defaultPresetId`.
 
 ## Key flows
 
@@ -595,11 +596,9 @@ worker clones + scans:
 3. Re-derive statuses → `verifyRemediationOnResolve` (uses the run's re-scan
    proof, not historical evidence)
 
-Only a **default-branch** scan (or a manual assessment) is authoritative: it
-persists findings/statuses and may auto-verify. Anything else (legacy
-non-push rows still draining) runs the same analysis but persists nothing
-and never resolves findings, flips statuses, or auto-verifies. There is no
-per-PR scan: PR feedback arrives via the merge-push scan.
+Every scan is of the live branch (a manual run, a push, or a deployment of its
+head), so every scan persists findings and statuses and may auto-verify. There
+is no per-PR scan: PR feedback arrives via the merge-push scan.
 
 **Change detection** — the run stores the commit it scanned (`sources.gitHead`)
 and the control-scope/engine fingerprint (`sources.controlScopeKey`) in the

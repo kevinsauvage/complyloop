@@ -38,6 +38,7 @@ const hub = vi.hoisted(() => {
     }>,
     createdBranches: [] as string[],
     updatedBranches: [] as Array<{ ref: string; force?: boolean }>,
+    headEmail: "complyloop@noreply.local",
     openPrs: [] as Array<{ html_url: string; base: { ref: string } }>,
     treeTruncated: false,
     failPrCreate: false,
@@ -78,12 +79,17 @@ const hub = vi.hoisted(() => {
       },
       git: {
         getRef: async (args: { ref: string }) => {
-          const sha = state.refs.get(args.ref);
+          // GitHub answers 404 to the `refs/heads/…` form here.
+          const sha = state.refs.get(`refs/${args.ref}`);
           if (!sha) throw notFound();
           return { data: { object: { sha } } };
         },
         getCommit: async () => ({
-          data: { tree: { sha: "base-tree-sha" } },
+          data: {
+            tree: { sha: "base-tree-sha" },
+            author: { email: state.headEmail },
+            committer: { email: state.headEmail },
+          },
         }),
         getTree: async (args: { tree_sha: string; recursive?: string }) => {
           const treeForDir = (dir: string) => {
@@ -179,7 +185,8 @@ const hub = vi.hoisted(() => {
           sha: string;
           force?: boolean;
         }) => {
-          state.refs.set(args.ref, args.sha);
+          if (!state.refs.has(`refs/${args.ref}`)) throw notFound();
+          state.refs.set(`refs/${args.ref}`, args.sha);
           state.updatedBranches.push({ ref: args.ref, force: args.force });
           return { data: {} };
         },
@@ -357,8 +364,19 @@ describe("preparePullRequest", () => {
     expect(result.prUrl).toBe("https://github.com/acme/shop/pull/42");
     expect(hub.state.createdBranches).toEqual([]);
     expect(hub.state.updatedBranches).toEqual([
-      { ref: `refs/heads/${BRANCH}`, force: true },
+      { ref: `heads/${BRANCH}`, force: true },
     ]);
+  });
+
+  it("leaves a fix branch alone when someone else committed to it", async () => {
+    hub.state.refs.set(`refs/heads/${BRANCH}`, "reviewer-sha");
+    hub.state.headEmail = "reviewer@example.test";
+    try {
+      await expect(run()).rejects.toThrow(/commits that ComplyLoop did not/);
+      expect(hub.state.refs.get(`refs/heads/${BRANCH}`)).toBe("reviewer-sha");
+    } finally {
+      hub.state.headEmail = "complyloop@noreply.local";
+    }
   });
 
   it("reuses an open PR without creating another", async () => {

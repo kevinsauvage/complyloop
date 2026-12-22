@@ -149,4 +149,36 @@ describe("FindingsBulkList bulk approve", () => {
       screen.getByRole("button", { name: "Approve guidance (1)" }),
     ).toBeInTheDocument();
   });
+
+  it("acts only on the rows on screen after the page changes", async () => {
+    useActionStateMock.mockImplementation((_action, initial) => [
+      initial,
+      vi.fn(),
+      false,
+    ]);
+    const user = userEvent.setup();
+    const list = (id: string) => (
+      <TooltipProvider>
+        <FindingsBulkList
+          projectId="p1"
+          items={[item({ ...sourceFinding, id }, "suggested")]}
+          canRemediate
+          listParams={{ tab: "open", page: 1 }}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(list("f-page-1"));
+    await user.click(screen.getByRole("checkbox", { name: /^Select WCAG/ }));
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+
+    rerender(list("f-page-2"));
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: /^Select WCAG/ }));
+    await user.click(screen.getByRole("button", { name: "Dismiss…" }));
+    const sent = document.querySelectorAll('input[name="findingIds"]');
+    expect([...sent].map((el) => el.getAttribute("value"))).toEqual([
+      "f-page-2",
+    ]);
+  });
 });

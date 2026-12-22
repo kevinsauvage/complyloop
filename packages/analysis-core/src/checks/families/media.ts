@@ -10,6 +10,7 @@ import {
   jsxElementOf,
   type JsxTagNode,
   locationOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxTags,
@@ -126,13 +127,18 @@ export const videoCaptionCheck: AccessibilityCheck = {
       const tag = tagNameOf(node);
       if (tag === "video") {
         if (hasChildTrackKind(node, CAPTION_KINDS)) return;
+        const muted = booleanAttributeValue(getAttribute(node, "muted"));
+        if (muted === true && isDecorativeOrHidden(node)) return;
+        const silent =
+          muted === true && getAttribute(node, "controls") === undefined;
         findings.push({
           checkId: "video-caption",
-          kind: "violation",
+          kind: silent ? "warning" : "violation",
           severity: "serious",
-          confidence: "high",
-          reason:
-            "<video> has no captions or subtitles track, so users who cannot hear the audio cannot follow the spoken content.",
+          confidence: silent ? "low" : "high",
+          reason: silent
+            ? "<video> is muted and has no captions track. Confirm that users cannot turn its sound on, or add captions."
+            : "<video> has no captions or subtitles track, so users who cannot hear the audio cannot follow the spoken content.",
           location: locationOf(source, node),
           fix: null,
         });
@@ -159,8 +165,7 @@ export const videoCaptionCheck: AccessibilityCheck = {
 const LIVE_HINT = /live|stream|broadcast|\.m3u8/i;
 
 function isLiveMedia(node: JsxTagNode): boolean {
-  const src = getAttribute(node, "src");
-  const srcValue = src ? stringValueOf(src) : undefined;
+  const srcValue = stringAttribute(node, "src");
   if (srcValue && LIVE_HINT.test(srcValue)) return true;
   return getAttribute(node, "data-live") !== undefined;
 }
@@ -247,7 +252,6 @@ export const mediaKeyboardStaticCheck: AccessibilityCheck = {
   },
 };
 
-const NON_TEMPORAL_MEDIA_TAGS = new Set(["object", "embed"]);
 const IMAGE_MIME = /^image\//i;
 const TEMPORAL_MIME = /^(audio|video)\//i;
 const TEXT_ALTERNATIVE_HOSTS = new Set(["a", "button"]);
@@ -262,8 +266,7 @@ function hasAdjacentAlternative(node: JsxTagNode): boolean {
 }
 
 function isSkippedTypedMedia(node: JsxTagNode): boolean {
-  const typeAttribute = getAttribute(node, "type");
-  const typeValue = typeAttribute ? stringValueOf(typeAttribute) : undefined;
+  const typeValue = stringAttribute(node, "type");
   if (!typeValue) return false;
   return IMAGE_MIME.test(typeValue) || TEMPORAL_MIME.test(typeValue);
 }
@@ -274,7 +277,7 @@ export const nontemporalMediaAltCheck: AccessibilityCheck = {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
       const tag = tagNameOf(node);
-      if (!NON_TEMPORAL_MEDIA_TAGS.has(tag)) return;
+      if (!STATIC_MEDIA_TAGS.has(tag)) return;
       if (isPropSpreadingHost(node)) return;
       if (isDecorativeOrHidden(node)) return;
       if ((tag === "object" || tag === "embed") && isSkippedTypedMedia(node))
@@ -297,8 +300,7 @@ export const nontemporalMediaAltCheck: AccessibilityCheck = {
 };
 
 function isEmbeddedImage(node: JsxTagNode): boolean {
-  const typeAttribute = getAttribute(node, "type");
-  const typeValue = typeAttribute ? stringValueOf(typeAttribute) : undefined;
+  const typeValue = stringAttribute(node, "type");
   return typeValue !== undefined && IMAGE_MIME.test(typeValue);
 }
 
@@ -346,12 +348,10 @@ function hasDetailedDescription(node: JsxTagNode): boolean {
 }
 
 function isLikelyComplexImage(node: JsxTagNode): boolean {
-  const altAttr = getAttribute(node, "alt");
-  const alt = altAttr ? stringValueOf(altAttr) : undefined;
+  const alt = stringAttribute(node, "alt");
   if (alt === "") return false;
 
-  const srcAttr = getAttribute(node, "src");
-  const src = srcAttr ? stringValueOf(srcAttr) : undefined;
+  const src = stringAttribute(node, "src");
   if (src && COMPLEX_SRC.test(src)) return true;
 
   if (alt && alt.length >= LONG_ALT_THRESHOLD) return true;
@@ -390,8 +390,7 @@ const OFFICE_DOC_HREF = /\.(pdf|docx?|odt|pptx?|xlsx?)(\?|#|$)/i;
 const HTML_ALTERNATIVE_HREF = /\.(html?|txt)(\?|#|$)/i;
 
 function hrefOf(node: JsxTagNode): string | undefined {
-  const href = getAttribute(node, "href");
-  return href ? stringValueOf(href) : undefined;
+  return stringAttribute(node, "href");
 }
 
 function hasAdjacentHtmlAlternative(node: JsxTagNode): boolean {

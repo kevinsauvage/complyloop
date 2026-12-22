@@ -1,8 +1,9 @@
 import { Octokit } from "@octokit/rest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertProductionGitHubApp,
+  createInstallationAccessToken,
   githubAppInstallUrl,
   isGitHubAppConfigured,
   listReposViaInstallations,
@@ -12,9 +13,9 @@ import {
 const paginate = vi.fn();
 const getRepoInstallation = vi.fn();
 
-vi.mock("@octokit/auth-app", () => ({
-  createAppAuth: () => async () => ({ token: "app-jwt" }),
-}));
+const appAuth = vi.hoisted(() => vi.fn());
+const createAppAuth = vi.hoisted(() => vi.fn(() => appAuth));
+vi.mock("@octokit/auth-app", () => ({ createAppAuth }));
 
 vi.mock("@octokit/rest", () => ({
   Octokit: vi.fn(function MockOctokit(this: {
@@ -42,6 +43,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
   paginate.mockReset();
   getRepoInstallation.mockReset();
+});
+
+beforeEach(() => {
+  appAuth.mockReset().mockResolvedValue({ token: "app-jwt" });
 });
 
 function stubAppCredentials() {
@@ -319,5 +324,30 @@ describe("listReposViaInstallations", () => {
 
     expect(page1.map((r) => r.fullName)).toEqual(["acme/x1", "acme/x2"]);
     expect(page2.map((r) => r.fullName)).toEqual(["acme/x3"]);
+  });
+});
+
+describe("createInstallationAccessToken", () => {
+  const token = (name: string, minutes: number) => ({
+    token: name,
+    expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+  });
+
+  it("shares one client and renews a token that would end during a job", async () => {
+    stubAppCredentials();
+    vi.stubEnv("GITHUB_APP_ID", "777");
+    createAppAuth.mockClear();
+    appAuth.mockResolvedValueOnce(token("kept", 50));
+    await expect(createInstallationAccessToken(1)).resolves.toBe("kept");
+    expect(appAuth).toHaveBeenCalledTimes(1);
+
+    appAuth
+      .mockResolvedValueOnce(token("ending", 20))
+      .mockResolvedValueOnce(token("new", 60));
+    await expect(createInstallationAccessToken(1)).resolves.toBe("new");
+    expect(appAuth).toHaveBeenLastCalledWith(
+      expect.objectContaining({ refresh: true }),
+    );
+    expect(createAppAuth).toHaveBeenCalledTimes(1);
   });
 });

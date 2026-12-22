@@ -16,6 +16,10 @@ import {
 import type { Control } from "@complyloop/analysis-core/contract/project-types";
 import { REQUIREMENT_STATUSES } from "@complyloop/analysis-core/contract/statuses";
 import {
+  checkIdsForFailedProbes,
+  LINK_CHECK_PROBE_ID,
+} from "@complyloop/analysis-core/runtime/custom-checks/probe-checks";
+import {
   joinRuntimeUrl,
   runtimeRoutesFor,
 } from "@complyloop/analysis-core/runtime/findings";
@@ -53,8 +57,6 @@ export interface RunAssessmentOptions {
   runtimeLookup?: DnsLookup;
   compareCommits?: CompareCommits;
   deployedSha?: string;
-  /** False for a preview scan: nothing is persisted and auto-verification is skipped. */
-  authoritative?: boolean;
   controls?: readonly Control[];
   onStage?: (stage: AssessmentJobStage) => void;
   signal?: AbortSignal;
@@ -68,6 +70,12 @@ export interface AssessmentRunResult {
   remediations: Remediation[];
   requirements: Requirement[];
   stageMs: Record<string, number>;
+}
+
+function unparsedSummary(files: ReadonlySet<string>): string {
+  if (files.size === 0) return "";
+  const shown = [...files].slice(0, 3).join(", ");
+  return `; source checks not verified, ${files.size} file(s) could not be parsed: ${shown}${files.size > 3 ? ", …" : ""}`;
 }
 
 /** Mutates a scratch clone; the caller must hold the project write lock. */
@@ -90,6 +98,7 @@ export async function reconcileAssessment(
     scopedFileSet,
     rawFindings,
     filesScanned,
+    unparsedFiles,
     scanMode,
     engines,
     runtime,
@@ -151,6 +160,7 @@ export async function reconcileAssessment(
         dismissedFindings: dismissedByControl.get(control.id) ?? [],
         resolvedFindings: resolvedByControl.get(control.id) ?? [],
         scopedFileSet,
+        unparsedFiles,
         runtimeRan: runtimeAuthoritative,
         runtimeScannedRoutes: new Set(runtime.scannedRoutes),
         runtimeFailedRoutes: new Set(runtime.failedRoutes),
@@ -159,20 +169,17 @@ export async function reconcileAssessment(
         siteLevelChecksRan: runtime.siteLevelChecksRan,
         linkCrawl: runtime.linkCrawl,
         fileTextCache,
-        onFindingResolved:
-          options.authoritative === false
-            ? () => {}
-            : (finding) =>
-                verifyRemediationOnResolve(rows, finding, assessmentId, {
-                  scopedFileSet,
-                  sourcesUnchanged,
-                  rootPath,
-                  runtimeOwnsCheck:
-                    runtime.tied &&
-                    (isCompositionSensitiveCheck(checkId) ||
-                      isRuntimeOnlyCheck(checkId) ||
-                      isPackageTwinSourceCheck(checkId)),
-                }),
+        onFindingResolved: (finding) =>
+          verifyRemediationOnResolve(rows, finding, assessmentId, {
+            scopedFileSet,
+            sourcesUnchanged,
+            rootPath,
+            runtimeOwnsCheck:
+              runtime.tied &&
+              (isCompositionSensitiveCheck(checkId) ||
+                isRuntimeOnlyCheck(checkId) ||
+                isPackageTwinSourceCheck(checkId)),
+          }),
       });
     }
     // A scope change or retired check leaves findings the per-control loop never resolves:
@@ -241,11 +248,19 @@ export async function reconcileAssessment(
       htmlValidateRan: runtimeAuthoritative
         ? runtime.htmlValidateRan
         : undefined,
-      failedCheckIds: runtimeAuthoritative ? runtime.failedCheckIds : undefined,
+      failedCheckIds: runtimeAuthoritative
+        ? new Set([
+            ...runtime.failedCheckIds,
+            ...(runtime.linkCrawl?.complete === false
+              ? checkIdsForFailedProbes([LINK_CHECK_PROBE_ID])
+              : []),
+          ])
+        : undefined,
       applicabilityFacts: runtimeAuthoritative
         ? runtime.applicabilityFacts
         : undefined,
-      filesScanned,
+      // A source check cannot pass while a file it covers was never read.
+      filesScanned: unparsedFiles.size > 0 ? 0 : filesScanned,
       controls: options.controls,
     });
     const scopedRequirements = requirementsInScope(rows.requirements, project);
@@ -273,7 +288,7 @@ export async function reconcileAssessment(
 
   appendEvidence(rows, {
     kind: "assessment_completed",
-    summary: `Assessment of "${project.name}": ${filesScanned} files scanned (${scanMode})${engineSummary} — ${summary.passed} passed, ${summary.failed} failed, ${summary.needs_review} need review, ${summary.unable_to_verify} unable to verify${changes.length > 0 ? `; ${changes.length} file(s) changed since previous` : ""}`,
+    summary: `Assessment of "${project.name}": ${filesScanned} files scanned (${scanMode})${unparsedSummary(unparsedFiles)}${engineSummary} — ${summary.passed} passed, ${summary.failed} failed, ${summary.needs_review} need review, ${summary.unable_to_verify} unable to verify${changes.length > 0 ? `; ${changes.length} file(s) changed since previous` : ""}`,
     projectId,
     assessmentId,
     detail: {
@@ -284,6 +299,7 @@ export async function reconcileAssessment(
       stageMs,
       totalMs: Date.now() - Date.parse(startedAt),
       changedFiles: changes.map((change) => change.filePath),
+      unparsedFiles: [...unparsedFiles],
     },
   });
 

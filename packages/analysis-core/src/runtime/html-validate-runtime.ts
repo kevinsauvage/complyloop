@@ -6,7 +6,7 @@ import type { HtmlValidate } from "html-validate";
 import type { Page } from "playwright-core";
 
 import { htmlValidatePackageVersion } from "../analyzer-versions.ts";
-import { offsetAt as offsetForLineColumn } from "../parse.ts";
+import { offsetFinder } from "../parse.ts";
 import type { RawFinding } from "../types.ts";
 import { describeAxeElement, htmlSnippet } from "./dom-location.ts";
 import {
@@ -85,24 +85,22 @@ export function serializeDocument(voidTags: string[]): SerializeDocumentResult {
     }
     const parts: string[] = [];
     let current: Element | null = el;
-    let depth = 0;
-    while (current && depth < 6) {
+    while (current) {
       const tag = current.tagName.toLowerCase();
       const parent: Element | null = current.parentElement;
       let seg = tag;
       if (parent) {
-        let index = 1;
+        let index = 0;
+        let twins = 0;
         for (const child of parent.children) {
-          if (child.tagName === current.tagName) {
-            if (child === current) break;
-            index += 1;
-          }
+          if (child.tagName !== current.tagName) continue;
+          twins += 1;
+          if (child === current) index = twins;
         }
-        if (index > 1) seg += `:nth-of-type(${index})`;
+        if (twins > 1) seg += `:nth-of-type(${index})`;
       }
       parts.unshift(seg);
       current = parent;
-      depth += 1;
     }
     return parts.join(" > ");
   }
@@ -224,6 +222,7 @@ export async function htmlValidateFindingsFromSerialized(
   const report = validator.validateStringSync(serialized.html, url);
   const messages: HtmlValidateMessage[] = report.results[0]?.messages ?? [];
   const findings: RawFinding[] = [];
+  const offsetAt = offsetFinder(serialized.html);
   const version = htmlValidatePackageVersion();
   const doctypeIncludedInInput = options?.doctypeIncludedInInput ?? false;
 
@@ -235,7 +234,7 @@ export async function htmlValidateFindingsFromSerialized(
 
     const line = msg.line ?? 1;
     const column = msg.column ?? 1;
-    const offset = offsetForLineColumn(serialized.html, line, column);
+    const offset = offsetAt(line, column);
     const el = elementAtOffset(serialized.elements, offset);
 
     findings.push(

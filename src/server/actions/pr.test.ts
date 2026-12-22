@@ -150,6 +150,32 @@ describe("createPullRequestAction", () => {
     expect(result.ok ? null : result.message).toBe("Unknown project.");
   });
 
+  it.each([
+    [
+      "dismissed finding",
+      { status: "dismissed" as const },
+      "approved" as const,
+    ],
+    ["resolved finding", { status: "resolved" as const }, "approved" as const],
+    ["implemented fix", {}, "implemented" as const],
+  ])("refuses a pull request for a %s", async (_name, change, status) => {
+    getWorkspace.mockResolvedValue(
+      testWorkspace({
+        role: "member",
+        project,
+        findings: [{ ...finding, ...change }],
+        remediations: [testRemediation({ status })],
+      }),
+    );
+    const result = await createPullRequestAction(
+      "f1",
+      { ok: false, message: null, prUrl: null },
+      new FormData(),
+    );
+    expect(result.ok).toBe(false);
+    expect(preparePullRequest).not.toHaveBeenCalled();
+  });
+
   it("records evidence when a PR is prepared", async () => {
     const workspace = workspaceFor("member");
     getWorkspace.mockResolvedValue(workspace);

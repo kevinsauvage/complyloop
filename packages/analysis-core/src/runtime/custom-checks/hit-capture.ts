@@ -6,7 +6,11 @@ import {
   escapeAttr,
   roleLabel,
 } from "./dom-hit-rich.ts";
-import { type SelectorRef, selectorRef } from "./widget-keyboard-utils.ts";
+import {
+  isKeyboardFocusable,
+  type SelectorRef,
+  selectorRef,
+} from "./widget-keyboard-utils.ts";
 
 export type CaptureHitOptions = {
   obscuredAt?: { x: number; y: number; corner: string };
@@ -108,4 +112,10 @@ export const BROWSER_HIT_CAPTURE_SRC = `(function hitCaptureSource() {
     };
   }
   return { captureHit: captureHit, htmlSnippet: htmlSnippet, selectorRef: selectorRef };
+})()`;
+
+export const BROWSER_KEYBOARD_HELPERS = `(function helperSource() {
+  const hit = (${BROWSER_HIT_CAPTURE_SRC});
+  const isKeyboardFocusable = (${isKeyboardFocusable.toString()});
+  return { captureHit: hit.captureHit, isKeyboardFocusable };
 })()`;

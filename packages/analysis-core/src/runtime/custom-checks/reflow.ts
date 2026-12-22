@@ -2,7 +2,6 @@ import type { Page } from "playwright-core";
 
 import { pageEvaluateWithHitCapture } from "./hit-capture-evaluate.ts";
 import type { CustomViolation } from "./types.ts";
-import { selectorOf } from "./widget-keyboard-utils.ts";
 
 export const REFLOW_VIEWPORT = { width: 320, height: 568 } as const;
 
@@ -121,7 +120,7 @@ export async function reflowViolation(
       description:
         "Page content requires horizontal scrolling at 320 CSS pixels without a qualifying exception.",
       help: "Content must reflow without two-dimensional scrolling except for data tables, maps, and similar 2D content (WCAG 1.4.10).",
-      nodes: [{ html: hit.html, target: [selectorOf(hit)] }],
+      nodes: [{ html: hit.html, target: [hit.selector] }],
     };
   } finally {
     if (original) {

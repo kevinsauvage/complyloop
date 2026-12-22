@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { redactSecrets } from "./redact";
+import { redactSecrets, redactSourceSecrets } from "./redact";
 
 const SECRETS = [
   "sk-ant-api03-abcdefghijklmnop",
   "sk-proj-abcdefghijklmnopqrstuvwxyz",
   `AIza${"A".repeat(35)}`,
   "vck_abcdefghijklmnop",
+  // Split so secret scanners do not flag this file.
+  ["sk", "live", "51AbCdEfGhIjKlMnOp"].join("_"),
+  `AKIA${"A1".repeat(8)}`,
+  `eyJ${"a".repeat(12)}.eyJ${"b".repeat(12)}.${"c".repeat(20)}`,
+  `-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----`,
   ...["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"].map(
     (prefix) => `${prefix}11ABCDEFG0_abc.def-GHIJKLMNOP`,
   ),
@@ -39,5 +44,37 @@ describe("redactSecrets", () => {
     expect(redactSecrets('{"client_secret":"plainvalue"}')).toBe(
       '{"client_secret":"***"}',
     );
+  });
+});
+
+describe("redactSourceSecrets", () => {
+  it.each(SECRETS)("masks a known key shape (%s)", (secret) => {
+    expect(redactSourceSecrets(`const k = "${secret}";`)).not.toContain(secret);
+  });
+
+  it.each([
+    "<Login password={password} />",
+    "type Form = { password: string; token?: string };",
+    "<Api token={token} />",
+    "fetch(`/x?token=${token}`)",
+    "const label = `password: ${password}`;",
+    'const t = { password: "Mot de passe" };',
+    '<input type="password" name="password" autoComplete="current-password" />',
+    "// token expiration is handled by the server",
+  ])("leaves ordinary code alone: %s", (code) => {
+    expect(redactSourceSecrets(code)).toBe(code);
+  });
+
+  it.each([
+    'password="hunter2"',
+    "<img src={`/x?api_key=hunter2`} />",
+    "password={'hunter2'}",
+    'const DB_PASSWORD = "hunter2";',
+    '{ "client_secret": "hunter2" }',
+    'headers: { Authorization: "Bearer hunter2hunter2" }',
+  ])("masks a literal value: %s", (code) => {
+    const redacted = redactSourceSecrets(code);
+    expect(redacted).not.toContain("hunter2");
+    expect(redacted).toContain("***");
   });
 });

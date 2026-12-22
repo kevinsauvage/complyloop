@@ -7,8 +7,8 @@ import {
   isHeuristicCheck,
 } from "./check-authority.ts";
 import { allChecks } from "./checks/registry.ts";
-import { lintJsxA11y } from "./jsx-a11y-scan.ts";
-import { parseSource } from "./parse.ts";
+import { lintJsxA11y, parsesForJsxA11y } from "./jsx-a11y-scan.ts";
+import { hasSyntaxError, parseSource } from "./parse.ts";
 import { listSourceFiles } from "./source-files.ts";
 import type { RawFinding } from "./types.ts";
 import { resolveInside } from "./workspace-path.ts";
@@ -55,6 +55,22 @@ export function downgradeInferredFinding(finding: RawFinding): RawFinding {
     kind: HEURISTIC_RUNTIME_DOWNGRADE.kind,
     severity: HEURISTIC_RUNTIME_DOWNGRADE.severity,
   };
+}
+
+/**
+ * Files either parser gives up on: finding nothing there proves nothing. Read on every run,
+ * scoped and reused ones included, because the file stays broken until someone fixes it.
+ */
+export function unparsedSourceFiles(rootPath: string): string[] {
+  return listSourceFiles(rootPath, "jsx")
+    .filter((absolutePath) => {
+      const text = fs.readFileSync(absolutePath, "utf8");
+      return (
+        hasSyntaxError(parseSource(absolutePath, text)) ||
+        !parsesForJsxA11y(text)
+      );
+    })
+    .map((absolutePath) => path.relative(rootPath, absolutePath));
 }
 
 export function scanProject(rootPath: string): ScanResult {

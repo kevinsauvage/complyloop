@@ -1,3 +1,3 @@
 import "server-only";
 
-export { redactSecrets } from "@/lib/redact";
+export { redactSecrets, redactSourceSecrets } from "@/lib/redact";

@@ -17,6 +17,12 @@ export interface CustomViolation {
   advisory?: boolean;
 }
 
+/** `untested`: part of the page was not exercised, so finding nothing proves nothing. */
+export interface PartialResult {
+  violation: CustomViolation | null;
+  untested: boolean;
+}
+
 export const CUSTOM_PROBE_CHECK_IDS = [
   "accessible-auth-enhanced",
   "captcha-alternative",

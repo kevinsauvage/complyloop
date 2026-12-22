@@ -63,9 +63,7 @@ export async function layoutTableLinearizationViolation(
         const captured = captureHit(table);
         return {
           html: captured.html,
-          id: captured.id,
-          role: captured.role,
-          tagName: captured.tagName,
+          selector: captured.selector,
           mismatches,
         };
       }

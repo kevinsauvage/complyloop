@@ -272,4 +272,50 @@ describe("focusCustomViolations", () => {
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "sees an indicator drawn anywhere around the control, and only there",
+    async () => {
+      await withProbePage(
+        `<!doctype html><html lang="en"><head><style>
+          *:focus-visible { outline: none; }
+          a { text-decoration: none; }
+          .wrap:focus-within { outline: 3px solid #005fcc; }
+          #after { position: relative; }
+          #after:focus-visible::after { content: ""; position: absolute; inset: -4px; border: 3px solid #005fcc; }
+          #under:focus-visible { text-decoration: underline; }
+          #box { opacity: 0; }
+          #box:focus-visible + span { outline: 3px solid #005fcc; }
+          p { margin: 40px; }
+        </style></head><body>
+          <p class="wrap"><button id="within">A</button></p>
+          <p><button id="after">B</button></p>
+          <p><a id="under" href="#x">C</a></p>
+          <p><input type="checkbox" id="box" /><span>D</span></p>
+          <p><button id="bad">E</button></p>
+        </body></html>`,
+        async (page) => {
+          const violations = await focusCustomViolations(page);
+          expect(
+            violations.flatMap((v) => v.nodes.map((n) => [v.id, n.target[0]])),
+          ).toEqual([["focus-visible", "#bad"]]);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "does not call a page with two reachable links a trap",
+    async () => {
+      const hidden = '<a href="#h">H</a>'.repeat(6);
+      await withProbePage(
+        `<!doctype html><body><nav style="display:none">${hidden}</nav><a href="#a">A</a><a href="#b">B</a></body>`,
+        async (page) => {
+          expect(await focusCustomViolations(page)).toEqual([]);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
 });

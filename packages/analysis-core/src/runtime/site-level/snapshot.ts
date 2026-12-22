@@ -7,26 +7,50 @@ export async function capturePageSnapshot(
   url: string,
 ): Promise<RuntimePageSnapshot> {
   return page.evaluate((pageUrl) => {
-    function accessibleLabel(el: Element): string {
-      if (!(el instanceof HTMLElement)) return "";
-      const labelledBy = el.getAttribute("aria-labelledby");
-      if (labelledBy) {
-        return labelledBy
-          .split(/\s+/)
-          .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+    function textOf(el: Element | null | undefined): string {
+      if (!el) return "";
+      const copy = el.cloneNode(true) as Element;
+      for (const control of copy.querySelectorAll(
+        "input, select, textarea, script, style",
+      )) {
+        control.remove();
+      }
+      return copy.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    }
+
+    function ariaLabel(el: Element): string {
+      const ids = el.getAttribute("aria-labelledby")?.trim();
+      const labelled = ids
+        ? ids
+            .split(/\s+/)
+            .map((id) => textOf(document.getElementById(id)))
+            .filter(Boolean)
+            .join(" ")
+        : "";
+      return labelled || (el.getAttribute("aria-label")?.trim() ?? "");
+    }
+
+    type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+    /** Options share a name, so the question they answer is the group's label. */
+    function fieldLabel(field: Field, fields: readonly Field[]): string {
+      const isOption =
+        field.type === "radio" ||
+        (field.type === "checkbox" &&
+          fields.filter((other) => other.name === field.name).length > 1);
+      if (isOption) {
+        const group = field.closest(
+          "fieldset, [role=radiogroup], [role=group]",
+        );
+        if (!group) return "";
+        return ariaLabel(group) || textOf(group.querySelector("legend"));
+      }
+      return (
+        ariaLabel(field) ||
+        Array.from(field.labels ?? [], textOf)
           .filter(Boolean)
-          .join(" ");
-      }
-      const aria = el.getAttribute("aria-label");
-      if (aria) return aria.trim();
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
-        const id = el.id;
-        if (id) {
-          const label = document.querySelector(`label[for="${id}"]`);
-          if (label?.textContent) return label.textContent.trim();
-        }
-      }
-      return el.textContent?.trim() ?? "";
+          .join(" ")
+      );
     }
 
     function elementPath(el: Element): string {
@@ -48,12 +72,14 @@ export async function capturePageSnapshot(
       const explicit = el.getAttribute("role")?.toLowerCase();
       if (explicit) return explicit;
       const tag = el.tagName.toLowerCase();
-      if (tag === "header") return "banner";
+      const ofSection = el.closest(
+        "article, aside, main, nav, section, [role='article'], [role='main'], [role='region']",
+      );
+      if (tag === "header") return ofSection ? null : "banner";
       if (tag === "nav") return "navigation";
       if (tag === "main") return "main";
-      if (tag === "footer") return "contentinfo";
+      if (tag === "footer") return ofSection ? null : "contentinfo";
       if (tag === "aside") return "complementary";
-      if (tag === "form") return "search";
       return null;
     }
 
@@ -82,7 +108,9 @@ export async function capturePageSnapshot(
       }
     }
 
-    const helpPattern = /help|support|contact|chat|faq|aide/i;
+    const helpPattern =
+      /(?<!\p{L})(?:help|support|contact(?:ez|er)?|chat|faq|aides?|assistance|service[-_ ]client|nous[-_ ](?:contacter|[ée]crire))(?!\p{L})/iu;
+    const searchPattern = /search|recherche|buscar|suche/i;
     const helpAnchors = [...document.querySelectorAll("a[href]")].filter(
       (anchor) =>
         helpPattern.test(anchor.getAttribute("href") ?? "") ||
@@ -102,13 +130,12 @@ export async function capturePageSnapshot(
       const type = (input.getAttribute("type") ?? "text").toLowerCase();
       const name = input.getAttribute("name") ?? undefined;
       const role = input.getAttribute("role");
-      const placeholder =
-        input.getAttribute("placeholder")?.toLowerCase() ?? "";
+      const placeholder = input.getAttribute("placeholder") ?? "";
       if (
         type === "search" ||
         role === "searchbox" ||
-        (name && /search/i.test(name)) ||
-        /search/.test(placeholder)
+        (name && searchPattern.test(name)) ||
+        searchPattern.test(placeholder)
       ) {
         searchInputs.push({ name, type });
       }
@@ -157,7 +184,7 @@ export async function capturePageSnapshot(
 
     const input =
       document.querySelector(
-        "input[type='search'], [role='searchbox'], input[name*='search' i], [role='search'] input",
+        "input[type='search'], [role='searchbox'], input[name*='search' i], input[name*='recherche' i], [role='search'] input",
       ) ?? document.querySelector("form[role='search'] input, [role='search']");
     const candidates = [...(input ? [input] : []), ...searchControls];
     const searchControl =
@@ -178,13 +205,16 @@ export async function capturePageSnapshot(
       label: string;
       autoComplete?: string;
     }> = [];
-    for (const field of document.querySelectorAll("input, select, textarea")) {
+    const fields = [
+      ...document.querySelectorAll<Field>("input, select, textarea"),
+    ];
+    for (const field of fields) {
       const name = field.getAttribute("name");
       if (!name) continue;
       const autoComplete = field.getAttribute("autocomplete") ?? undefined;
       formFields.push({
         name,
-        label: accessibleLabel(field),
+        label: fieldLabel(field, fields),
         autoComplete,
       });
     }

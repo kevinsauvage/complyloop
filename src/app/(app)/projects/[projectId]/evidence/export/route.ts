@@ -1,3 +1,6 @@
+import { PublicError } from "@complyloop/analysis-core/contract/public-error";
+
+import { jsonDownload } from "@/server/json-download";
 import { assertExportRateLimit, RateLimitError } from "@/server/rate-limit";
 import { loadEvidenceExport } from "@/server/reporting/evidence-queries";
 import { frameworkForProject } from "@/server/reporting/report";
@@ -17,7 +20,10 @@ export async function GET(
   const { projectId } = await params;
   const { userId } = await getWorkspace();
   const project = await requireProjectAccess(projectId, "project.view").catch(
-    () => null,
+    (error: unknown) => {
+      if (error instanceof PublicError) return null;
+      throw error;
+    },
   );
   if (!project) {
     return new Response("No project connected.", { status: 404 });
@@ -44,10 +50,5 @@ export async function GET(
     evidenceLimit: exported.limit,
     truncated: exported.truncated,
   };
-  return new Response(JSON.stringify(payload, null, 2), {
-    headers: {
-      "Content-Type": "application/json",
-      "Content-Disposition": 'attachment; filename="evidence.json"',
-    },
-  });
+  return jsonDownload(payload, "evidence.json");
 }

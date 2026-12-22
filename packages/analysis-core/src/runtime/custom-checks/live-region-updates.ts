@@ -1,16 +1,11 @@
 import type { Page } from "playwright-core";
 
-import { withBlockedWrites } from "./block-writes.ts";
-import {
-  isInvalidField,
-  submitFirstValidatableForm,
-} from "./form-submit-probe.ts";
+import { isInvalidField, probeForms, submitForm } from "./form-submit-probe.ts";
 import { BROWSER_HIT_CAPTURE_SRC, type CapturedHit } from "./hit-capture.ts";
-import type { CustomViolation } from "./types.ts";
-import { selectorOf } from "./widget-keyboard-utils.ts";
+import type { PartialResult } from "./types.ts";
 
 /** Form-validation feedback — not marketing copy with incidental substrings. */
-const FORM_STATUS_PATTERN_SOURCE = String.raw`\b(error|invalid|incorrect|required|must|missing|failed|warning|alert)\b`;
+const FORM_STATUS_PATTERN_SOURCE = String.raw`(?<!\p{L})(error|invalid|incorrect|required|must|missing|failed|warning|alert|erreur|invalide|incorrecte?|obligatoire|requise?|manquante?|veuillez|échec|échoué)(?!\p{L})`;
 
 const IS_INVALID_SOURCE = isInvalidField.toString();
 
@@ -69,16 +64,17 @@ type LiveRegionHelpers = {
   collectFormStatusHits: CollectFormStatusHits;
 };
 
-export function liveRegionUpdatesViolation(
-  page: Page,
-): Promise<CustomViolation | null> {
-  return withBlockedWrites(page, () => observeFormSubmit(page));
+export function liveRegionUpdatesViolation(page: Page): Promise<PartialResult> {
+  return probeForms(page, (index) => observeFormSubmit(page, index));
 }
 
-async function observeFormSubmit(page: Page): Promise<CustomViolation | null> {
+async function observeFormSubmit(
+  page: Page,
+  index: number,
+): Promise<PartialResult> {
   const before = await page.evaluate(
     ({ patternSource, helperSrc }) => {
-      const statusPattern = new RegExp(patternSource, "i");
+      const statusPattern = new RegExp(patternSource, "iu");
       const { captureHit, collectFormStatusHits } = new Function(
         `return (${helperSrc})`,
       )() as LiveRegionHelpers;
@@ -102,9 +98,9 @@ async function observeFormSubmit(page: Page): Promise<CustomViolation | null> {
     },
   );
 
-  const submitted = await page.evaluate(submitFirstValidatableForm);
-
-  if (!submitted) return null;
+  if (!(await page.evaluate(submitForm, index))) {
+    return { violation: null, untested: true };
+  }
 
   await page.waitForTimeout(300);
 
@@ -116,7 +112,7 @@ async function observeFormSubmit(page: Page): Promise<CustomViolation | null> {
       isInvalidSrc,
       helperSrc,
     }) => {
-      const statusPattern = new RegExp(patternSource, "i");
+      const statusPattern = new RegExp(patternSource, "iu");
       const isInvalid = new Function(`return (${isInvalidSrc})`)() as (
         el: Element,
       ) => boolean;
@@ -162,20 +158,26 @@ async function observeFormSubmit(page: Page): Promise<CustomViolation | null> {
     },
   );
 
-  if (!after.hasInvalidFields || after.newHits.length === 0) return null;
-  if (after.liveText !== after.beforeLiveText) return null;
+  if (
+    !after.hasInvalidFields ||
+    after.newHits.length === 0 ||
+    after.liveText !== after.beforeLiveText
+  ) {
+    return { violation: null, untested: false };
+  }
 
-  return {
-    id: "live-region-updates",
-    impact: "moderate",
+  const violation = {
+    id: "live-region-updates" as const,
+    impact: "moderate" as const,
     description:
       "Validation feedback appeared after submit but was not exposed through a live region.",
     help: 'Wrap dynamic status text in role="status", role="alert", or aria-live (WCAG 4.1.3 / RGAA 7.5).',
     nodes: after.newHits.map((hit) => ({
       html: hit.html,
-      target: [selectorOf(hit)],
+      target: [hit.selector],
       failureSummary:
         "This status message is visible but not inside aria-live, role=status, or role=alert.",
     })),
   };
+  return { violation, untested: false };
 }

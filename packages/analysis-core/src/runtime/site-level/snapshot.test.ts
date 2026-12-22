@@ -205,4 +205,54 @@ describe("capturePageSnapshot", () => {
     expect(snapshot.searchEntries).toEqual(["Search"]);
     expect(snapshot.searchInputs).toEqual([]);
   });
+
+  it("names a field by its label, and an option by its group", async () => {
+    document.body.innerHTML = `
+      <label>City <select name="city"><option>Paris</option></select></label>
+      <label for="a&quot;b">Note</label><textarea id="a&quot;b" name="note">typed</textarea>
+      <select name="bare"><option>One</option></select>
+      <fieldset><legend>Size</legend>
+        <label><input type="radio" name="size" /> Small</label>
+        <label><input type="radio" name="size" /> Medium</label>
+      </fieldset>
+      <label><input type="radio" name="loose" /> A</label>
+      <label><input type="checkbox" name="terms" /> I agree</label>
+      <div role="group" aria-label="Toppings">
+        <label><input type="checkbox" name="top" /> Ham</label>
+        <label><input type="checkbox" name="top" /> Egg</label>
+      </div>`;
+    const { formFields } = await capturePageSnapshot(
+      pageThatEvaluatesInJsdom(),
+      "https://example.test/",
+    );
+    expect(formFields.map(({ name, label }) => [name, label])).toEqual([
+      ["city", "City"],
+      ["note", "Note"],
+      ["bare", ""],
+      ["size", "Size"],
+      ["size", "Size"],
+      ["loose", ""],
+      ["terms", "I agree"],
+      ["top", "Toppings"],
+      ["top", "Toppings"],
+    ]);
+  });
+
+  it("matches help words as whole words, in French too", async () => {
+    document.body.innerHTML = `
+      <a href="/mes-achats">Mes achats</a>
+      <a href="/helpers">Helpers</a>
+      <a href="/c">Nous contacter</a>
+      <a href="/sav">Service client</a>
+      <a href="/help-center">Centre</a>`;
+    const { helpLinks } = await capturePageSnapshot(
+      pageThatEvaluatesInJsdom(),
+      "https://example.test/",
+    );
+    expect(helpLinks).toEqual([
+      "Nous contacter::/c",
+      "Service client::/sav",
+      "Centre::/help-center",
+    ]);
+  });
 });

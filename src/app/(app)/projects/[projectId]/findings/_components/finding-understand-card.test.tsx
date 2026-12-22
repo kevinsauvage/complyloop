@@ -193,14 +193,14 @@ describe("FindingUnderstandCard", () => {
         canRemediate
         aiAvailable
         githubFullName="acme/shop"
-        defaultBranch="main"
+        codeRef="abc123"
       />,
     );
     expect(
       screen.getByRole("link", { name: /Open exact line on GitHub/ }),
     ).toHaveAttribute(
       "href",
-      "https://github.com/acme/shop/blob/main/Header.tsx#L13",
+      "https://github.com/acme/shop/blob/abc123/Header.tsx#L13",
     );
   });
 

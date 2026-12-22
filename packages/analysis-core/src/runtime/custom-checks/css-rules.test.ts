@@ -261,7 +261,9 @@ describe("cssColorBackgroundViolation", () => {
         doc(`body{color:#333}p{color:#333}`, `<p>Text</p><p>More</p>`),
         async (page) => {
           const violation = await cssColorBackgroundViolation(page);
-          expect(violation?.nodes.map((n) => n.target[0])).toEqual(["body"]);
+          expect(violation?.nodes.map((n) => n.target[0])).toEqual([
+            "html > body",
+          ]);
         },
       );
     },

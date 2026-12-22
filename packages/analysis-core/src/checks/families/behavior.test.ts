@@ -670,3 +670,16 @@ describe("link-explicit-heuristic edge cases", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("cryptic-content-alt reports once", () => {
+  it.each(["<p>:)</p>", "<p><span>:)</span></p>", "<p>:<b>)</b></p>"])(
+    "%s",
+    (jsx) => {
+      expect(
+        crypticContentAltCheck.run(
+          parseSource("test.tsx", `const A = () => ${jsx};`),
+        ).length,
+      ).toBeLessThanOrEqual(1);
+    },
+  );
+});

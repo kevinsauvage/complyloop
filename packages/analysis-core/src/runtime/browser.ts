@@ -91,6 +91,10 @@ export function browserEnv(
 export const NO_DIRECT_UDP =
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
+function closeOnExit(): void {
+  sharedBrowser?.close().catch(() => {});
+}
+
 /**
  * Sandbox on explicitly (Playwright disables it on Linux); runners need
  * `apparmor_restrict_unprivileged_userns=0`.
@@ -111,9 +115,7 @@ export async function getBrowser(): Promise<Browser> {
       proxy: { server: await guardProxyUrl() },
       args: [NO_DIRECT_UDP],
     });
-    process.on("exit", () => {
-      sharedBrowser?.close().catch(() => {});
-    });
+    process.off("exit", closeOnExit).on("exit", closeOnExit);
   }
   return sharedBrowser;
 }

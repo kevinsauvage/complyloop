@@ -26,7 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { initialActionState } from "@/core/actions/action-state";
 import { announceResult, useActionToast } from "@/hooks/use-action-toast";
-import { deleteOrgAction, exportOrgDataAction } from "@/server/actions/org";
+import { deleteOrgAction } from "@/server/actions/org";
 
 export function OrgDataLifecycle({
   orgId,
@@ -64,22 +64,31 @@ export function OrgDataLifecycle({
 
   async function runExport(): Promise<void> {
     setExporting(true);
-    const result = await exportOrgDataAction(orgId);
-    setExporting(false);
-    setExportConfirmOpen(false);
-    if (result.error || !result.json) {
-      announceResult(false, result.error ?? "Export failed.");
-      return;
+    try {
+      const response = await fetch(`/org/${orgId}/export`);
+      if (!response.ok) {
+        // Refusals carry their reason; an error page does not.
+        const reason = response.status < 500 ? await response.text() : "";
+        announceResult(false, reason || "Export failed. Try again.");
+        return;
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      const stamp = new Date().toISOString().slice(0, 10);
+      anchor.download = `complyloop-${orgSlug ?? orgId}-${stamp}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      announceResult(true, `Exported ${orgName} data as JSON.`);
+    } catch {
+      announceResult(
+        false,
+        "Export failed. Check your connection, then retry.",
+      );
+    } finally {
+      setExporting(false);
+      setExportConfirmOpen(false);
     }
-    const blob = new Blob([result.json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    const stamp = new Date().toISOString().slice(0, 10);
-    anchor.download = `complyloop-${orgSlug ?? orgId}-${stamp}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    announceResult(true, `Exported ${orgName} data as JSON.`);
   }
 
   const deleteReady = confirmText === "DELETE";
@@ -179,9 +188,8 @@ export function OrgDataLifecycle({
               <p className="mt-1 text-sm text-muted-foreground">
                 Permanently remove{" "}
                 <strong className="text-foreground">{orgName}</strong>, its
-                projects, and mutable compliance records. Evidence is kept for
-                audit after disconnect or org deletion; mutable records are
-                removed with the organization.
+                projects, compliance records, and evidence history. Export first
+                if you need them for an audit.
               </p>
             </div>
           </div>

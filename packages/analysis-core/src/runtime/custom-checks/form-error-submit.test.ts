@@ -25,7 +25,10 @@ describe("formErrorSubmitViolation", () => {
         </body></html>
       `,
         async (page) => {
-          expect(await formErrorSubmitViolation(page)).toBeNull();
+          expect(await formErrorSubmitViolation(page)).toEqual({
+            violation: null,
+            untested: false,
+          });
         },
       );
     },
@@ -53,7 +56,7 @@ describe("formErrorSubmitViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await formErrorSubmitViolation(page);
+          const { violation } = await formErrorSubmitViolation(page);
           expect(violation?.id).toBe("form-error-association");
           expect(
             violation?.nodes.some((n) => n.html.includes('id="email"')),
@@ -85,7 +88,7 @@ describe("formErrorSubmitViolation", () => {
         </body></html>
       `,
         async (page) => {
-          const violation = await formErrorSubmitViolation(page);
+          const { violation } = await formErrorSubmitViolation(page);
           expect(violation).toBeNull();
         },
       );
@@ -150,6 +153,48 @@ describe("formErrorSubmitViolation", () => {
         },
         { routable: true },
       );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  const form = (attributes: string, script: string) => `
+    <!doctype html><html lang="en"><body>
+      <form><input type="email" required /><button>Join</button></form>
+      <form id="f" ${attributes}>
+        <label for="email">Email</label><input id="email" />
+        <button type="submit">Send</button>
+      </form>
+      <script>document.getElementById("f").onsubmit = (e) => { e.preventDefault(); ${script} };</script>
+    </body></html>`;
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "submits every form, the self-validated ones included",
+    async () => {
+      await withProbePage(
+        form("novalidate", 'email.setAttribute("aria-invalid", "true");'),
+        async (page) => {
+          const { violation, untested } = await formErrorSubmitViolation(page);
+          expect(violation?.nodes[0]?.html).toContain('id="email"');
+          expect(untested).toBe(false);
+        },
+      );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "says so when a form could not be judged",
+    async () => {
+      for (const attributes of [
+        "novalidate",
+        'novalidate style="display:none"',
+      ])
+        await withProbePage(form(attributes, ""), async (page) => {
+          expect(await formErrorSubmitViolation(page)).toEqual({
+            violation: null,
+            untested: true,
+          });
+        });
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

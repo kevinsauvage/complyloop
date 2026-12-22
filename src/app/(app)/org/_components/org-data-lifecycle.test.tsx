@@ -6,7 +6,7 @@ import { OrgDataLifecycle } from "./org-data-lifecycle";
 
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
-const exportOrgDataAction = vi.fn();
+const fetchExport = vi.fn();
 const deleteOrgAction = vi.fn();
 
 vi.mock("sonner", () => ({
@@ -17,7 +17,6 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/server/actions/org", () => ({
-  exportOrgDataAction: (...args: unknown[]) => exportOrgDataAction(...args),
   deleteOrgAction: (...args: unknown[]) => deleteOrgAction(...args),
 }));
 
@@ -28,7 +27,8 @@ afterEach(() => {
 beforeEach(() => {
   toastSuccess.mockClear();
   toastError.mockClear();
-  exportOrgDataAction.mockReset();
+  fetchExport.mockReset();
+  vi.stubGlobal("fetch", fetchExport);
   deleteOrgAction.mockReset();
   deleteOrgAction.mockImplementation(async () => ({
     error: null,
@@ -39,10 +39,7 @@ beforeEach(() => {
 describe("OrgDataLifecycle", () => {
   it("confirms export, downloads JSON, and announces success", async () => {
     const user = userEvent.setup();
-    exportOrgDataAction.mockResolvedValue({
-      error: null,
-      json: '{"ok":true}',
-    });
+    fetchExport.mockResolvedValue(new Response('{"ok":true}'));
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
@@ -67,12 +64,37 @@ describe("OrgDataLifecycle", () => {
     await user.click(screen.getByRole("button", { name: /download json/i }));
 
     await waitFor(() => {
-      expect(exportOrgDataAction).toHaveBeenCalledWith("org-1");
+      expect(fetchExport).toHaveBeenCalledWith("/org/org-1/export");
       expect(toastSuccess).toHaveBeenCalledWith("Exported Acme data as JSON.");
     });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     clickSpy.mockRestore();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [
+      "a refusal",
+      () => Promise.resolve(new Response("Owners only.", { status: 403 })),
+      "Owners only.",
+    ],
+    [
+      "a network error",
+      () => Promise.reject(new TypeError("fetch failed")),
+      expect.stringMatching(/check your connection/i),
+    ],
+  ])("reports %s and can be used again", async (_name, respond, message) => {
+    const user = userEvent.setup();
+    fetchExport.mockImplementation(respond);
+    render(<OrgDataLifecycle orgId="org-1" orgName="Acme" />);
+    await user.click(
+      screen.getByRole("button", { name: /export organization json/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /download json/i }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(message));
+    expect(
+      screen.getByRole("button", { name: /export organization json/i }),
+    ).toBeEnabled();
   });
 
   it("requires typing DELETE before permanent deletion submits", async () => {
@@ -92,26 +114,5 @@ describe("OrgDataLifecycle", () => {
 
     await user.type(confirm, "DELETE");
     expect(submit).toBeEnabled();
-  });
-
-  it("toasts export failures", async () => {
-    const user = userEvent.setup();
-    exportOrgDataAction.mockResolvedValue({
-      error: "Only the organization owner can export data.",
-      json: null,
-    });
-    render(<OrgDataLifecycle orgId="org-1" orgName="Acme" />);
-
-    await user.click(
-      screen.getByRole("button", { name: /export organization json/i }),
-    );
-    await user.click(screen.getByRole("button", { name: /download json/i }));
-
-    await waitFor(() => {
-      expect(toastError).toHaveBeenCalledWith(
-        "Only the organization owner can export data.",
-      );
-    });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

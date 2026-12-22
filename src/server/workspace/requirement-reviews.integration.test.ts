@@ -1,8 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import { closeDrizzle, getDrizzle } from "@complyloop/db/postgres";
 import { listOpenFindingsForControls } from "@complyloop/db/repo/findings";
+import { getProjectById, updateProject } from "@complyloop/db/repo/projects";
 import {
   getAiReviewById,
   insertAiReview,
@@ -26,7 +29,10 @@ vi.mock("./active-cookies", () => ({ readActiveOrgCookie }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: vi.fn() }));
 
-import { decideRequirementReviewAction } from "../actions/requirement-reviews";
+import {
+  decideRequirementReviewAction,
+  requestRequirementReviewAction,
+} from "../actions/requirement-reviews";
 import { markRequirementPassedAction } from "../actions/requirements";
 
 const enabled = Boolean(process.env.DATABASE_URL?.trim());
@@ -195,4 +201,43 @@ describe.skipIf(!enabled)("requirement AI review decisions", () => {
       await teardown(drizzle, fixture);
     }
   });
+
+  it("handles more simultaneous requests than the pool has connections", async () => {
+    const setups = await Promise.all([
+      setup("unsure"),
+      setup("unsure"),
+      setup("unsure"),
+      setup("unsure"),
+    ]);
+    const drizzle = setups[0]!.drizzle;
+    try {
+      for (const { fixture } of setups) {
+        const project = await getProjectById(drizzle, fixture.projectId);
+        await updateProject(drizzle, {
+          ...project!,
+          runtimeBaseUrl: "https://example.test",
+        });
+      }
+      const signedIn = new AsyncLocalStorage<unknown>();
+      auth.mockImplementation(async () => signedIn.getStore());
+      // Each caller signs in as its own fixture's owner.
+      const results = setups.map(({ fixture, requirementId }) => {
+        const user = { id: fixture.userId, login: fixture.githubLogin };
+        return signedIn.run({ user }, () =>
+          requestRequirementReviewAction(
+            requirementId,
+            initialActionState,
+            form({}),
+          ),
+        );
+      });
+      // No organization key is set, so each is refused: only the lookup matters here.
+      for (const result of await Promise.all(results)) {
+        expect(result.ok).toBe(false);
+        expect(result.message).toMatch(/key/i);
+      }
+    } finally {
+      for (const { fixture } of setups) await teardown(drizzle, fixture);
+    }
+  }, 8_000);
 });

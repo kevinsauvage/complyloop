@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { installNavigationGuard } from "./navigation-guard.ts";
+import {
+  blockWriteRequests,
+  installNavigationGuard,
+} from "./navigation-guard.ts";
 
 type Handler = (route: unknown) => Promise<void>;
 
 async function setup({
   url = "https://public.test/img.png",
   main = false,
+  method = "GET",
+  readOnly = false,
 } = {}) {
   let handler: Handler = async () => undefined;
   const context = {
@@ -22,9 +27,13 @@ async function setup({
         ? Promise.reject(new Error("ENOTFOUND"))
         : [{ address: "93.184.216.34", family: 4 }];
   const guard = await installNavigationGuard(context as never, lookup);
+  const release = readOnly
+    ? blockWriteRequests(context as never)
+    : () => undefined;
   const route = {
     request: () => ({
       url: () => url,
+      method: () => method,
       resourceType: () => (main ? "document" : "image"),
       isNavigationRequest: () => main,
       frame: () => ({ parentFrame: () => null }),
@@ -33,7 +42,7 @@ async function setup({
     continue: vi.fn(async () => undefined),
   };
   await handler(route);
-  return { guard, route };
+  return { guard, route, release, handler };
 }
 
 describe("navigation guard", () => {
@@ -50,6 +59,19 @@ describe("navigation guard", () => {
     });
     expect(route.abort).toHaveBeenCalledWith("blockedbyclient");
     await expect(guard.blockedReason()).resolves.not.toBeNull();
+  });
+
+  it("refuses writes only while the context is read-only", async () => {
+    const blocked = await setup({ method: "POST", readOnly: true });
+    expect(blocked.route.abort).toHaveBeenCalledWith("blockedbyclient");
+    await expect(blocked.guard.blockedReason()).resolves.toBeNull();
+
+    blocked.release();
+    await blocked.handler(blocked.route);
+    expect(blocked.route.continue).toHaveBeenCalledTimes(1);
+
+    const read = await setup({ readOnly: true });
+    expect(read.route.continue).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a page that landed on a private host", async () => {

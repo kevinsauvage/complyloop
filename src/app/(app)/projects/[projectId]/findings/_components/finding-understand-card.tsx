@@ -107,7 +107,7 @@ export function FindingUnderstandCard({
   aiUnavailableMessage,
   aiSettingsHref,
   githubFullName,
-  defaultBranch = "main",
+  codeRef,
 }: {
   finding: Finding;
   canRemediate: boolean;
@@ -116,7 +116,7 @@ export function FindingUnderstandCard({
   /** The project's own org: it may not be the active one. */
   aiSettingsHref: `/org?${string}`;
   githubFullName?: string;
-  defaultBranch?: string;
+  codeRef?: string;
 }) {
   const baseline = baselineExplanation(finding);
   const aiExplanations = finding.explanations.filter(
@@ -144,10 +144,10 @@ export function FindingUnderstandCard({
             <p className="font-mono text-xs text-foreground break-all">
               {formatLocationRef(finding.location)}
             </p>
-            {githubFullName ? (
+            {githubFullName && codeRef ? (
               <p>
                 <a
-                  href={`https://github.com/${githubFullName}/blob/${defaultBranch}/${finding.location.filePath}#L${finding.location.line}`}
+                  href={`https://github.com/${githubFullName}/blob/${codeRef}/${finding.location.filePath}#L${finding.location.line}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline underline-offset-2 hover:text-signal"

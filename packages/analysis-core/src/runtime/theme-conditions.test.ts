@@ -9,6 +9,7 @@ import { runAxeOnPage } from "./axe-page";
 import { runThemeSensitiveCustomChecks } from "./custom-checks/index";
 import type { AxeViolationLike } from "./findings";
 import {
+  applyCondition,
   conditionLabel,
   conditionSpecificFindings,
   conditionSpecificViolations,
@@ -114,7 +115,6 @@ describe("theme-sensitive axe rules", () => {
 describe("browser conditions", () => {
   it("maps each condition to the right emulation", () => {
     expect(emulationForCondition("dark")).toEqual({ colorScheme: "dark" });
-    expect(emulationForCondition("light")).toEqual({ colorScheme: "light" });
     expect(emulationForCondition("more-contrast")).toEqual({
       contrast: "more",
     });
@@ -122,7 +122,6 @@ describe("browser conditions", () => {
 
   it("labels prefer-contrast meaningfully", () => {
     expect(conditionLabel("dark")).toBe("dark");
-    expect(conditionLabel("light")).toBe("light");
     expect(conditionLabel("more-contrast")).toBe("prefers-contrast: more");
   });
 
@@ -180,6 +179,7 @@ describe("dark color-scheme condition (Playwright)", () => {
         <!doctype html><html lang="fr"><head><style>
           .btn { border: 2px solid #777; background: #fff; color: #111; }
           @media (prefers-color-scheme: dark) {
+            body { background: #000; }
             .btn { border-color: #222; background: #000; color: #fff; }
           }
         </style></head><body>
@@ -250,6 +250,49 @@ describe("dark color-scheme condition (Playwright)", () => {
       await page.emulateMedia({ contrast: null });
       expect(defaultMatches).toBe(false);
       expect(moreMatches).toBe(true);
+    },
+    40_000,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "audits dark again only when the page can answer to it",
+    async () => {
+      browser ??= await chromium.launch({ headless: true });
+      const page = await (await browser.newContext()).newPage();
+      await page.route("https://cdn.test/**", (route) =>
+        route.fulfill({ contentType: "text/css", body: "p{color:red}" }),
+      );
+      const applies = async (head: string, script = "") => {
+        await page.emulateMedia({ colorScheme: null });
+        await page.setContent(
+          `<!doctype html><html><head>${head}</head><body><p>Text</p><script>${script}</script></body></html>`,
+        );
+        return applyCondition(page, "dark");
+      };
+      expect(await applies("<style>p{color:#111}</style>")).toBe(false);
+      expect(await applies("<style>.dark{color-scheme:dark}</style>")).toBe(
+        false,
+      );
+      expect(
+        await applies(
+          "<style>@media (prefers-color-scheme:dark){a:focus{outline:0}}</style>",
+        ),
+      ).toBe(true);
+      expect(
+        await applies("<style>p{color:light-dark(#111,#eee)}</style>"),
+      ).toBe(true);
+      expect(
+        await applies('<meta name="color-scheme" content="light dark">'),
+      ).toBe(true);
+      expect(
+        await applies('<link rel="stylesheet" href="https://cdn.test/a.css">'),
+      ).toBe(true);
+      expect(
+        await applies(
+          "",
+          "matchMedia('(prefers-color-scheme: dark)').onchange = () => { document.body.style.color = '#eee' }",
+        ),
+      ).toBe(true);
     },
     40_000,
   );

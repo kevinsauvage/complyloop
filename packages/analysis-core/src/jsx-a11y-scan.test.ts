@@ -216,3 +216,16 @@ describe("jsx-a11y recommended patterns", () => {
     expect(findings.length).toBeGreaterThan(0);
   });
 });
+
+describe("comments in the audited code", () => {
+  it.each([
+    "/* eslint-disable */",
+    "/* eslint jsx-a11y/alt-text: off */",
+    "// eslint-disable-next-line",
+  ])("cannot hide a finding: %s", (comment) => {
+    const findings = scanSnippet(
+      `${comment}\nexport const A = () => <img src="/x.png" />;`,
+    );
+    expect(findings.map((finding) => finding.checkId)).toContain("img-alt");
+  });
+});

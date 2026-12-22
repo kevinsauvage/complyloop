@@ -11,6 +11,7 @@ import {
   jsxElementOf,
   type JsxTagNode,
   locationOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxElements,
@@ -27,12 +28,12 @@ import {
   styleLocksTextSpacing,
   textContentOf,
 } from "../heuristic-utils.ts";
+import { isComponentFunction } from "../render-scope.ts";
 
 function isLiveRegion(
   node: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
 ): boolean {
-  const role = getAttribute(node, "role");
-  const roleValue = role ? stringValueOf(role)?.toLowerCase() : undefined;
+  const roleValue = stringAttribute(node, "role")?.toLowerCase();
   if (roleValue === "status" || roleValue === "alert") return true;
   return getAttribute(node, "aria-live") !== undefined;
 }
@@ -57,8 +58,7 @@ function findElementById(
   let match: ts.JsxOpeningElement | ts.JsxSelfClosingElement | undefined;
   visitJsxTags(sourceFile, (node) => {
     if (match) return;
-    const idAttr = getAttribute(node, "id");
-    if (idAttr && stringValueOf(idAttr) === id) match = node;
+    if (stringAttribute(node, "id") === id) match = node;
   });
   return match;
 }
@@ -99,10 +99,7 @@ export const statusLiveCheck: AccessibilityCheck = {
 
     visitJsxTags(source.sourceFile, (node) => {
       if (!isInvalidField(node)) return;
-      const describedBy = getAttribute(node, "aria-describedby");
-      const describedValue = describedBy
-        ? stringValueOf(describedBy)
-        : undefined;
+      const describedValue = stringAttribute(node, "aria-describedby");
       if (
         describedValue &&
         describedByIsLive(source.sourceFile, describedValue)
@@ -141,38 +138,40 @@ function isEmptyDepsArray(node: ts.Expression | undefined): boolean {
   );
 }
 
-function bodyContainsWindowOpen(node: ts.Node): boolean {
-  let found = false;
-  const visit = (child: ts.Node): void => {
-    if (
-      ts.isPropertyAccessExpression(child) &&
-      child.expression.getText() === "window" &&
-      child.name.getText() === "open"
-    ) {
-      found = true;
-      return;
-    }
-    if (ts.isIdentifier(child) && child.getText() === "window.open") {
-      found = true;
-      return;
-    }
-    ts.forEachChild(child, visit);
-  };
-  visit(node);
-  return found;
+const RUN_SOON = new Set([
+  "setTimeout",
+  "setInterval",
+  "requestAnimationFrame",
+  "queueMicrotask",
+  "then",
+  "finally",
+]);
+
+function calleeName(call: ts.CallExpression): string {
+  return ts.isPropertyAccessExpression(call.expression)
+    ? call.expression.name.text
+    : call.expression.getText();
 }
 
-function isMountUseEffect(call: ts.CallExpression): boolean {
-  if (
-    !ts.isIdentifier(call.expression) ||
-    call.expression.text !== "useEffect"
-  ) {
-    return false;
-  }
-  if (call.arguments.length < 2) return false;
-  const effectFn = call.arguments[0];
-  if (!effectFn || !bodyContainsWindowOpen(effectFn)) return false;
-  return isEmptyDepsArray(call.arguments[1]);
+/** Called in place, or handed to a timer: it runs with the code around it, not on a user action. */
+function runsInPlace(fn: ts.Node): boolean {
+  let outer = fn.parent;
+  while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
+  if (!ts.isCallExpression(outer)) return false;
+  return (
+    !outer.arguments.some((argument) => argument === fn) ||
+    RUN_SOON.has(calleeName(outer))
+  );
+}
+
+function isMountEffect(fn: ts.Node): boolean {
+  const call = fn.parent;
+  return (
+    ts.isCallExpression(call) &&
+    call.arguments[0] === fn &&
+    /^use(Layout|Insertion)?Effect$/.test(calleeName(call)) &&
+    isEmptyDepsArray(call.arguments[1])
+  );
 }
 
 export const newWindowOnloadCheck: AccessibilityCheck = {
@@ -180,55 +179,32 @@ export const newWindowOnloadCheck: AccessibilityCheck = {
   run(source) {
     const findings: RawFinding[] = [];
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node)) {
-        if (isMountUseEffect(node)) {
-          findings.push({
-            checkId: "new-window-onload",
-            kind: "violation",
-            severity: "serious",
-            confidence: "medium",
-            reason:
-              "useEffect on mount calls window.open, which opens an unsolicited new window without user action (RGAA 13.2).",
-            location: locationOf(source, node),
-            fix: null,
-          });
-        } else if (
-          ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.expression.getText() === "window" &&
-          node.expression.name.getText() === "open" &&
-          !ts.isCallExpression(node.parent)
-        ) {
-          let inHandler = false;
-          let current: ts.Node | undefined = node.parent;
-          while (current) {
-            if (
-              ts.isArrowFunction(current) ||
-              ts.isFunctionExpression(current) ||
-              ts.isMethodDeclaration(current)
-            ) {
-              inHandler = true;
-              break;
-            }
-            current = current.parent;
-          }
-          if (!inHandler) {
-            findings.push({
-              checkId: "new-window-onload",
-              kind: "violation",
-              severity: "serious",
-              confidence: "medium",
-              reason:
-                "window.open runs outside an explicit user handler and may open an unsolicited window (RGAA 13.2).",
-              location: locationOf(source, node),
-              fix: null,
-            });
-          }
-        }
-      }
       ts.forEachChild(node, visit);
+      if (
+        !ts.isCallExpression(node) ||
+        node.expression.getText() !== "window.open"
+      ) {
+        return;
+      }
+      let host: ts.Node | undefined = node.parent;
+      while (host && (!ts.isFunctionLike(host) || runsInPlace(host))) {
+        host = host.parent;
+      }
+      const onMount = host !== undefined && isMountEffect(host);
+      if (host && !onMount && !isComponentFunction(host)) return;
+      findings.push({
+        checkId: "new-window-onload",
+        kind: "violation",
+        severity: "serious",
+        confidence: "medium",
+        reason: onMount
+          ? "useEffect on mount calls window.open, which opens an unsolicited new window without user action (RGAA 13.2)."
+          : "window.open runs outside an explicit user handler and may open an unsolicited window (RGAA 13.2).",
+        location: locationOf(source, node),
+        fix: null,
+      });
     };
     visit(source.sourceFile);
-
     return findings;
   },
 };
@@ -386,12 +362,10 @@ export const metaViewportCheck: AccessibilityCheck = {
     const findings: RawFinding[] = [];
     visitJsxTags(source.sourceFile, (node) => {
       if (tagNameOf(node) !== "meta") return;
-      const nameAttr = getAttribute(node, "name");
-      const name = nameAttr ? stringValueOf(nameAttr) : undefined;
+      const name = stringAttribute(node, "name");
       if (name?.toLowerCase() !== "viewport") return;
 
-      const contentAttr = getAttribute(node, "content");
-      const content = contentAttr ? stringValueOf(contentAttr) : undefined;
+      const content = stringAttribute(node, "content");
       if (content === undefined) return;
       if (!viewportBlocksZoom(content)) return;
 
@@ -488,6 +462,7 @@ export const crypticContentAltCheck: AccessibilityCheck = {
       });
     });
 
+    const reported: ts.Node[] = [];
     const visitText = (node: ts.Node): void => {
       if (!ts.isJsxText(node)) {
         ts.forEachChild(node, visitText);
@@ -503,6 +478,7 @@ export const crypticContentAltCheck: AccessibilityCheck = {
         ts.forEachChild(node, visitText);
         return;
       }
+      reported.push(node);
       findings.push({
         checkId: "cryptic-content-alt",
         kind: "warning",
@@ -524,6 +500,10 @@ export const crypticContentAltCheck: AccessibilityCheck = {
       if (!element || !ts.isJsxElement(element)) return;
       const text = textContentOf(element).trim();
       if (!EMOTICON_ONLY.test(text) || hasAccessibleAlternative(node)) return;
+      if (reported.some((t) => t.pos >= element.pos && t.end <= element.end)) {
+        return;
+      }
+      reported.push(element);
       findings.push({
         checkId: "cryptic-content-alt",
         kind: "warning",

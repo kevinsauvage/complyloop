@@ -10,6 +10,7 @@ import {
   jsxElementOf,
   type JsxTagNode,
   locationOf,
+  stringAttribute,
   stringValueOf,
   tagNameOf,
   visitJsxTags,
@@ -140,8 +141,7 @@ function insideStatusIndicator(node: JsxTagNode): boolean {
   while (current) {
     if (ts.isJsxElement(current)) {
       const opening = current.openingElement;
-      const role = getAttribute(opening, "role");
-      const roleValue = role ? stringValueOf(role) : undefined;
+      const roleValue = stringAttribute(opening, "role");
       if (
         tagNameOf(opening) === "output" ||
         roleValue === "status" ||
@@ -201,17 +201,9 @@ function hasPauseControlAttr(node: JsxTagNode): boolean {
 }
 
 function accessibleNameOfTag(tag: JsxTagNode): string {
-  const ariaLabel = getAttribute(tag, "aria-label");
-  if (ariaLabel) {
-    const value = stringValueOf(ariaLabel);
-    if (value) return value;
-  }
-  const title = getAttribute(tag, "title");
-  if (title) {
-    const value = stringValueOf(title);
-    if (value) return value;
-  }
-  return "";
+  return (
+    stringAttribute(tag, "aria-label") || stringAttribute(tag, "title") || ""
+  );
 }
 
 function subtreeHasPauseControl(node: JsxTagNode): boolean {
@@ -220,8 +212,7 @@ function subtreeHasPauseControl(node: JsxTagNode): boolean {
 
   for (const tag of descendantTags(element)) {
     const tagName = tagNameOf(tag);
-    const roleAttr = getAttribute(tag, "role");
-    const role = roleAttr ? stringValueOf(roleAttr) : undefined;
+    const role = stringAttribute(tag, "role");
     const isButton =
       tagName === "button" ||
       role === "button" ||
@@ -314,16 +305,8 @@ export const noBlinkMarqueeCheck: AccessibilityCheck = {
   },
 };
 
-const REFRESH_KEYWORDS = [
-  "location",
-  "router.push",
-  "router.replace",
-  "navigate(",
-  "window.location",
-  "href =",
-  "history.push",
-  "history.replace",
-];
+const NAVIGATES =
+  /(?<![\w$])(?:location(?:\.href)?\s*=(?!=)|location\.(?:assign|replace|reload)\s*\(|router\.(?:push|replace|refresh)\s*\(|navigate\s*\(|history\.(?:push|replace))/;
 
 function isTimerCallee(expression: ts.Expression): boolean {
   if (ts.isIdentifier(expression)) {
@@ -339,9 +322,7 @@ function isTimerCallee(expression: ts.Expression): boolean {
 }
 
 function callbackMayRefresh(callback: ts.Expression | undefined): boolean {
-  if (!callback) return false;
-  const text = callback.getText();
-  return REFRESH_KEYWORDS.some((keyword) => text.includes(keyword));
+  return callback !== undefined && NAVIGATES.test(callback.getText());
 }
 
 export const noAutoRefreshCheck: AccessibilityCheck = {

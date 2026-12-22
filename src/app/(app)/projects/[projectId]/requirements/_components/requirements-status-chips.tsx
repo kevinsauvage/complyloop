@@ -9,19 +9,17 @@ export function RequirementsStatusChips({
   projectId,
   counts,
   selected,
-  presetId,
   defaultPresetId,
   q,
 }: {
   projectId: string;
   counts: Record<RequirementStatus, number>;
   selected: RequirementStatus | undefined;
-  presetId: string;
   defaultPresetId: string;
   q?: string;
 }) {
   const pageHref = (status?: RequirementStatus) =>
-    requirementsPageHref({ projectId, presetId, status, q, defaultPresetId });
+    requirementsPageHref({ projectId, status, q, defaultPresetId });
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const hiddenCount = REQUIREMENT_STATUS_DISPLAY_ORDER.filter(

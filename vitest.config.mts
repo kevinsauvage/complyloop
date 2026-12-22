@@ -18,6 +18,7 @@ const unitIncludes = [
   "packages/analysis-core/src/**/*.test.{ts,tsx}",
   "packages/db/src/**/*.test.{ts,tsx}",
   "e2e/**/*.test.ts",
+  "scripts/**/*.test.ts",
 ];
 
 export default defineConfig({

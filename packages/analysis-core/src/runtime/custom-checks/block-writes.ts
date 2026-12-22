@@ -1,8 +1,8 @@
 import type { Page } from "playwright-core";
 
 /**
- * Form probes must not change state on the audited site. In-page, not a Playwright route: a second
- * route on top of the SSRF guard raced ("Route is already handled!") and killed the worker.
+ * Second layer behind `blockWriteRequests`: it also stops native submits, and socket messages,
+ * which no request route sees.
  */
 function installWriteGuard(): void {
   const guarded = window as unknown as { __complyloopWriteGuard?: boolean };
@@ -47,6 +47,7 @@ function installWriteGuard(): void {
   };
 
   navigator.sendBeacon = () => false;
+  WebSocket.prototype.send = () => undefined;
 
   // Bubble phase on `window`: the page's own submit handlers run first.
   window.addEventListener("submit", (event) => event.preventDefault());

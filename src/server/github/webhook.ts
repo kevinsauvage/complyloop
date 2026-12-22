@@ -28,6 +28,7 @@ import { isE2EHarnessEnabled } from "../e2e-harness";
 import { githubWebhookSecret } from "../env";
 import { reportWarning } from "../observability";
 import { assertRateLimit } from "../rate-limit";
+import { trackedBranchHead } from "./branch-head";
 import { createOctokit } from "./github";
 import {
   createInstallationAccessToken,
@@ -341,7 +342,15 @@ async function handleProjectDelivery(
     },
   };
   const job = deployedSha
-    ? await enqueueLatestDeployment(drizzle, input, deployedSha)
+    ? await enqueueLatestDeployment(
+        drizzle,
+        input,
+        deployedSha,
+        // No push was ever received (new project, or old jobs deleted): ask GitHub.
+        (await latestWebhookJobRef(project.id)) === null
+          ? await trackedBranchHead({ ...project, trackedBranch })
+          : null,
+      )
     : await enqueueAssessmentJob(input);
   if (!job) {
     return {
@@ -362,12 +371,13 @@ function enqueueLatestDeployment(
   drizzle: DrizzleDb,
   input: EnqueueAssessmentJobInput,
   ref: string,
+  branchHead: string | null,
 ): Promise<AssessmentJob | null> {
   return withNamedPostgresAdvisoryLock(
     drizzle,
     assessmentEnqueueLockKey(input.projectId),
     async (tx) =>
-      (await latestWebhookJobRef(input.projectId, tx)) === ref
+      ((await latestWebhookJobRef(input.projectId, tx)) ?? branchHead) === ref
         ? enqueueAssessmentJob(input, tx)
         : null,
   );

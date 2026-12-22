@@ -1,7 +1,7 @@
 import "server-only";
 
 import { PublicError } from "@complyloop/analysis-core/contract/public-error";
-import { getDrizzle } from "@complyloop/db/postgres";
+import { type DrizzleDb, getDrizzle } from "@complyloop/db/postgres";
 import {
   findOrgAiSettings,
   listOrgAiSettingsEvents,
@@ -91,8 +91,11 @@ export async function loadOrgAiSettings(
 }
 
 /** Does not decrypt, so the page always renders. */
-export async function aiStatusForOrg(orgId: string): Promise<AiStatus> {
-  const row = await findOrgAiSettings(await getDrizzle(), orgId);
+export async function aiStatusForOrg(
+  orgId: string,
+  db?: DrizzleDb,
+): Promise<AiStatus> {
+  const row = await findOrgAiSettings(db ?? (await getDrizzle()), orgId);
   const encryptionConfigured = isSecretBoxConfigured();
   if (row) {
     return {

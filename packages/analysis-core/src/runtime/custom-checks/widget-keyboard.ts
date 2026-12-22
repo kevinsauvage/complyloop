@@ -1,16 +1,9 @@
 import type { Page } from "playwright-core";
 
-import { BROWSER_HIT_CAPTURE_SRC, type CapturedHit } from "./hit-capture.ts";
+import { BROWSER_KEYBOARD_HELPERS, type CapturedHit } from "./hit-capture.ts";
 import type { CustomViolation, CustomViolationNode } from "./types.ts";
-import { isKeyboardFocusable, selectorOf } from "./widget-keyboard-utils.ts";
 
 /** Reachability in the tab order only; arrow-key operability is not simulated. */
-
-const BROWSER_HELPERS = `(function helperSource() {
-  const hit = (${BROWSER_HIT_CAPTURE_SRC});
-  const isKeyboardFocusable = (${isKeyboardFocusable.toString()});
-  return { captureHit: hit.captureHit, isKeyboardFocusable };
-})()`;
 
 type WidgetHit = CapturedHit & {
   elementLabel: string;
@@ -25,7 +18,7 @@ type WidgetHelpers = {
 function toNodes(hits: WidgetHit[]): CustomViolationNode[] {
   return hits.map((hit) => ({
     html: hit.html,
-    target: [selectorOf(hit)],
+    target: [hit.selector],
     elementLabel: hit.elementLabel,
     failureSummary: hit.failureSummary,
   }));
@@ -77,18 +70,18 @@ export async function widgetKeyboardViolations(
   const menuNodes = toNodes(
     await collectWidgetHits(
       page,
-      '[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemcheckbox"], [role="menu"] [role="menuitemradio"], [role="menubar"] [role="menuitem"]',
+      '[role="menu"], [role="menubar"]',
       menuIsViolation.toString(),
-      "menu item",
-      "This menu item is not keyboard-focusable, so a keyboard user cannot reach it with Tab.",
+      "menu",
+      "No item of this menu can take keyboard focus, so a keyboard user cannot reach any of them.",
     ),
   );
   if (menuNodes.length > 0) {
     violations.push({
       id: "menu-keyboard",
       impact: "serious",
-      description: "Menu items are not reachable with a keyboard.",
-      help: "Menu items must be focusable so a keyboard user can navigate the menu (RGAA 7.3 / WCAG 2.1.1).",
+      description: "A menu has no item that can take keyboard focus.",
+      help: "Menu items must be able to take focus so a keyboard user can navigate the menu (RGAA 7.3 / WCAG 2.1.1). Arrow-key navigation inside the menu is not verified by this check.",
       nodes: menuNodes,
     });
   }
@@ -113,12 +106,18 @@ function disclosureIsViolation(
   return Boolean(el.getAttribute("aria-controls"));
 }
 
+/** A closed or arrow-key menu may hold every item at `tabindex="-1"`: script moves focus there. */
 function menuIsViolation(
   el: Element,
   { isKeyboardFocusable }: WidgetHelpers,
 ): boolean {
-  if (isKeyboardFocusable(el)) return false;
-  return !el.closest('[aria-hidden="true"]');
+  if (el.closest('[aria-hidden="true"]')) return false;
+  if (el.hasAttribute("aria-activedescendant")) return false;
+  const items = Array.from(el.querySelectorAll('[role^="menuitem"]'));
+  if (items.length === 0) return false;
+  return items.every(
+    (item) => !item.hasAttribute("tabindex") && !isKeyboardFocusable(item),
+  );
 }
 
 async function collectWidgetHits(
@@ -145,10 +144,9 @@ async function collectWidgetHits(
         if (el.closest("[inert]")) return;
         if (!isViolation(el, helpers)) return;
 
-        const key = `${el.id}\0${el.getAttribute("role") ?? ""}\0${el.tagName}`;
-        if (seen.has(key)) return;
-        seen.add(key);
         const hit = helpers.captureHit(el);
+        if (seen.has(hit.selector)) return;
+        seen.add(hit.selector);
         found.push({
           ...hit,
           elementLabel,
@@ -159,7 +157,7 @@ async function collectWidgetHits(
       return found;
     },
     {
-      helperSrc: BROWSER_HELPERS,
+      helperSrc: BROWSER_KEYBOARD_HELPERS,
       selector,
       isViolationSrc,
       elementLabel,

@@ -1,7 +1,6 @@
 import type { CheckId } from "../../check-registry.ts";
 import { htmlValidateMappedCheckIds } from "../html-validate-map.ts";
 
-export const FORCED_AXE_PROBE_ID = "axe-forced-rules";
 export const HTML_VALIDATE_PROBE_ID = "html-validate";
 export const LINK_CHECK_PROBE_ID = "link-check";
 
@@ -17,11 +16,6 @@ const PROBE_CHECKS: Readonly<Record<string, readonly CheckId[]>> = {
   "dialog-focus": ["dialog-keyboard", "keyboard-trap"],
   "widget-keyboard": ["tabs-keyboard", "disclosure-keyboard", "menu-keyboard"],
   "form-error-submit": ["form-error-association"],
-  [FORCED_AXE_PROBE_ID]: [
-    "no-orientation-lock",
-    "table-headers",
-    "table-caption",
-  ],
   [HTML_VALIDATE_PROBE_ID]: htmlValidateMappedCheckIds(),
   [LINK_CHECK_PROBE_ID]: ["broken-link", "sitemap-links"],
 };

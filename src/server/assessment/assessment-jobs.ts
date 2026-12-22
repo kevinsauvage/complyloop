@@ -60,7 +60,7 @@ function parseJobPayload(value: unknown): AssessmentJobPayload {
   return parsed.success ? parsed.data : {};
 }
 
-/** Fail closed: a corrupt payload must not degrade to `{}`, which scans as authoritative. */
+/** Fail closed: a corrupt payload must not degrade to `{}`, which would scan and save. */
 export function isJobPayloadWellFormed(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (!isPlainObject(value)) return false;

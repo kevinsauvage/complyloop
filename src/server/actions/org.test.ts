@@ -3,7 +3,6 @@ import "@/test-fixtures/register-action-workspace-mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Organization } from "@complyloop/analysis-core/contract/project-types";
-import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import type { WorkspaceSlice } from "@complyloop/db/types";
 import { emptyWorkspaceSlice as emptyDbBase } from "@complyloop/db/types";
 
@@ -21,7 +20,6 @@ import {
   changeOrgMemberRoleAction,
   createOrgAction,
   deleteOrgAction,
-  exportOrgDataAction,
   inviteOrgMemberAction,
   leaveOrgMemberAction,
   removeOrgMemberAction,
@@ -29,19 +27,12 @@ import {
 } from "./org";
 
 const { getWorkspace, withOrgWrite } = actionWorkspaceMocks;
-const exportOrgData = vi.hoisted(() => vi.fn());
 const deleteOrganization = vi.hoisted(() => vi.fn());
 const resolveActiveOrgId = vi.hoisted(() => vi.fn());
 const writeActiveOrgCookie = vi.hoisted(() => vi.fn());
 const readActiveOrgCookie = vi.hoisted(() => vi.fn());
 const assertOrgCreateRateLimit = vi.hoisted(() => vi.fn());
 const assertOrgInviteRateLimit = vi.hoisted(() => vi.fn());
-const assertExportRateLimit = vi.hoisted(() => vi.fn());
-const loadOrgAiExport = vi.hoisted(() => vi.fn());
-
-vi.mock("../ai/ai-config", () => ({
-  loadOrgAiExport: (...args: unknown[]) => loadOrgAiExport(...args),
-}));
 
 vi.mock("../rate-limit", async () => {
   const actual =
@@ -52,15 +43,9 @@ vi.mock("../rate-limit", async () => {
       assertOrgCreateRateLimit(...args),
     assertOrgInviteRateLimit: (...args: unknown[]) =>
       assertOrgInviteRateLimit(...args),
-    assertExportRateLimit: (...args: unknown[]) =>
-      assertExportRateLimit(...args),
   };
 });
 const refresh = vi.hoisted(() => vi.fn());
-const listFindingsForExportForProjects = vi.hoisted(() => vi.fn());
-const listRemediationsForFindings = vi.hoisted(() => vi.fn());
-const listRequirementsForProjects = vi.hoisted(() => vi.fn());
-const listAlertsForProjects = vi.hoisted(() => vi.fn());
 const lookupGitHubUser = vi.hoisted(() => vi.fn());
 const redirect = vi.hoisted(() => vi.fn());
 
@@ -79,7 +64,6 @@ vi.mock("../workspace/orgs", async () => {
     );
   return {
     ...actual,
-    exportOrgData: (...args: unknown[]) => exportOrgData(...args),
     deleteOrganization: (...args: unknown[]) => deleteOrganization(...args),
   };
 });
@@ -117,33 +101,6 @@ vi.mock("./shared", async () => {
 
 vi.mock("@complyloop/db/postgres", () => ({
   getDrizzle: async () => ({}),
-}));
-
-vi.mock("@complyloop/db/repo/evidence", () => ({
-  listEvidenceForExportForProjects: async () => ({
-    records: [],
-    total: 0,
-    limitPerProject: 5_000,
-    truncatedProjectIds: [],
-  }),
-}));
-vi.mock("@complyloop/db/repo/assessments", () => ({
-  listAssessmentsForProjects: async () => [],
-}));
-vi.mock("@complyloop/db/repo/findings", () => ({
-  listFindingsForExportForProjects: (...args: unknown[]) =>
-    listFindingsForExportForProjects(...args),
-}));
-vi.mock("@complyloop/db/repo/remediations", () => ({
-  listRemediationsForFindings: (...args: unknown[]) =>
-    listRemediationsForFindings(...args),
-}));
-vi.mock("@complyloop/db/repo/requirements", () => ({
-  listRequirementsForProjects: (...args: unknown[]) =>
-    listRequirementsForProjects(...args),
-}));
-vi.mock("@complyloop/db/repo/alerts", () => ({
-  listAlertsForProjects: (...args: unknown[]) => listAlertsForProjects(...args),
 }));
 
 vi.mock("../github/github", async () => {
@@ -214,29 +171,11 @@ beforeEach(() => {
   actionAuthMocks.auth.mockReset();
   getWorkspace.mockReset();
   withOrgWrite.mockReset();
-  exportOrgData.mockReset();
   deleteOrganization.mockReset();
   resolveActiveOrgId.mockReset();
   writeActiveOrgCookie.mockReset();
   refresh.mockReset();
-  listFindingsForExportForProjects.mockReset();
-  listFindingsForExportForProjects.mockResolvedValue({
-    findings: [],
-    truncatedProjectIds: [],
-  });
-  listRemediationsForFindings.mockReset();
-  listRemediationsForFindings.mockResolvedValue([]);
-  listRequirementsForProjects.mockReset();
-  listRequirementsForProjects.mockResolvedValue([]);
-  listAlertsForProjects.mockReset();
-  listAlertsForProjects.mockResolvedValue([]);
   deleteOrganization.mockReturnValue({ deleteMembershipIds: ["m-owner"] });
-  loadOrgAiExport.mockReset();
-  loadOrgAiExport.mockResolvedValue({
-    configuration: null,
-    usage: [],
-    recentChanges: [],
-  });
   lookupGitHubUser.mockReset();
   lookupGitHubUser.mockResolvedValue({
     status: "found",
@@ -269,139 +208,6 @@ afterEach(() => {
 });
 
 describe("org lifecycle actions", () => {
-  it("exports organization JSON for a signed-in owner", async () => {
-    exportOrgData.mockReturnValue({ organization: org, projects: [project] });
-    const result = await exportOrgDataAction("org-1");
-    expect(result.error).toBeNull();
-    expect(result.json).toContain('"slug": "acme"');
-    expect(exportOrgData).toHaveBeenCalledWith(
-      expect.anything(),
-      "org-1",
-      "user-1",
-      { evidenceTruncatedProjectIds: [], findingsTruncatedProjectIds: [] },
-    );
-    // AI routing metadata rides along, without the key envelope.
-    const payload = JSON.parse(result.json ?? "{}") as {
-      ai?: { configuration: unknown; usage: unknown[] };
-    };
-    expect(payload.ai).toEqual({
-      configuration: null,
-      usage: [],
-      recentChanges: [],
-    });
-    expect(result.json).not.toContain("ciphertext");
-    expect(loadOrgAiExport).toHaveBeenCalledWith("org-1");
-  });
-
-  it("rejects export when unsigned", async () => {
-    actionAuthMocks.auth.mockResolvedValue(null);
-    await expect(exportOrgDataAction("org-1")).resolves.toEqual({
-      error: "Sign in to export organization data.",
-      json: null,
-    });
-  });
-
-  it("rate-limits organization export per user", async () => {
-    exportOrgData.mockReturnValue({ organization: org, projects: [project] });
-    const result = await exportOrgDataAction("org-1");
-    expect(result.error).toBeNull();
-    expect(assertExportRateLimit).toHaveBeenCalledWith("user-1");
-  });
-
-  it("loads org rows with one set-based query per entity type", async () => {
-    const projects = [0, 1, 2].map((index) =>
-      testProject({ id: `p-${index}`, orgId: "org-1", ownerUserId: "user-1" }),
-    );
-    const db = {
-      ...emptyDbBase(),
-      organizations: [org],
-      memberships: [ownerMembership],
-      projects,
-    };
-    getWorkspace.mockResolvedValue(
-      testWorkspace({
-        role: "owner",
-        userId: "user-1",
-        project: projects[0],
-        findings: [],
-        remediations: [],
-        db,
-      }),
-    );
-    exportOrgData.mockReturnValue({ organization: org, projects });
-    const result = await exportOrgDataAction("org-1");
-    expect(result.error).toBeNull();
-    const projectIds = ["p-0", "p-1", "p-2"];
-    expect(listFindingsForExportForProjects).toHaveBeenCalledTimes(1);
-    expect(listFindingsForExportForProjects).toHaveBeenCalledWith(
-      expect.anything(),
-      projectIds,
-    );
-    // One bounded remediation read per project, for its exported findings.
-    expect(listRemediationsForFindings).toHaveBeenCalledTimes(
-      projectIds.length,
-    );
-    expect(listRequirementsForProjects).toHaveBeenCalledWith(
-      expect.anything(),
-      projectIds,
-    );
-    expect(listAlertsForProjects).toHaveBeenCalledWith(
-      expect.anything(),
-      projectIds,
-    );
-  });
-
-  it("rejects exports beyond the project cap", async () => {
-    const projects = Array.from({ length: 51 }, (_, index) =>
-      testProject({ id: `p-${index}`, orgId: "org-1", ownerUserId: "user-1" }),
-    );
-    const db = {
-      ...emptyDbBase(),
-      organizations: [org],
-      memberships: [ownerMembership],
-      projects,
-    };
-    getWorkspace.mockResolvedValue(
-      testWorkspace({
-        role: "owner",
-        userId: "user-1",
-        project: projects[0],
-        findings: [],
-        remediations: [],
-        db,
-      }),
-    );
-    await expect(exportOrgDataAction("org-1")).resolves.toEqual({
-      error: expect.stringMatching(/limited to 50 projects/),
-      json: null,
-    });
-    expect(listFindingsForExportForProjects).not.toHaveBeenCalled();
-  });
-
-  it("maps public export failures to their message", async () => {
-    exportOrgData.mockImplementation(() => {
-      throw new PublicError("Only the organization owner can export data.");
-    });
-    await expect(exportOrgDataAction("org-1")).resolves.toEqual({
-      error: "Only the organization owner can export data.",
-      json: null,
-    });
-  });
-
-  it("sanitizes unexpected export failures", async () => {
-    vi.spyOn(crypto, "randomUUID").mockReturnValue(
-      "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-    );
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    exportOrgData.mockImplementation(() => {
-      throw new Error("ECONNREFUSED 127.0.0.1:5432");
-    });
-    await expect(exportOrgDataAction("org-1")).resolves.toEqual({
-      error: "The action could not be completed. Reference: aaaaaaaabbbb",
-      json: null,
-    });
-  });
-
   it("requires DELETE confirmation before deleting an organization", async () => {
     const formData = new FormData();
     formData.set("orgId", "org-1");

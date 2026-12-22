@@ -26,6 +26,18 @@ export async function listAssessmentsForProjects(
   return rows.map((row) => assessmentFromRow(row));
 }
 
+export async function getAssessmentById(
+  drizzle: DrizzleDb,
+  id: string,
+): Promise<Assessment | undefined> {
+  const [row] = await drizzle
+    .select()
+    .from(assessments)
+    .where(eq(assessments.id, id))
+    .limit(1);
+  return row && assessmentFromRow(row);
+}
+
 /** Webhook pushes append rows without bound: hot paths must not read the full history. */
 export async function listLatestAssessmentForProject(
   drizzle: DrizzleDb,

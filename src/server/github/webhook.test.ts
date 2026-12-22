@@ -46,6 +46,8 @@ vi.mock("./github-app", () => ({
   isGitHubAppConfigured: () => appConfigured(),
   createInstallationAccessToken: async () => "installation-token",
 }));
+const trackedBranchHead = vi.hoisted(() => vi.fn());
+vi.mock("./branch-head", () => ({ trackedBranchHead }));
 vi.mock("./github", () => ({
   createOctokit: () => ({ request: repositoryRequest }),
 }));
@@ -572,6 +574,22 @@ describe("handleGitHubWebhookEvent", () => {
       );
       expect(result.handled).toBe(false);
       expect(enqueueAssessmentJob).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["accepts the branch head", sha, true],
+      ["refuses an old commit", "c".repeat(40), false],
+      ["refuses when GitHub cannot say", null, false],
+    ])("with no push received yet, %s", async (_name, head, accepted) => {
+      latestWebhookJobRef.mockResolvedValue(null);
+      trackedBranchHead.mockResolvedValue(head);
+      const result = await handleGitHubWebhookEvent(
+        "deployment_status",
+        deployment(),
+        "delivery-first",
+      );
+      expect(result.handled).toBe(accepted);
+      expect(enqueueAssessmentJob).toHaveBeenCalledTimes(accepted ? 1 : 0);
     });
 
     it("ignores a deployment of a commit a newer push replaced", async () => {

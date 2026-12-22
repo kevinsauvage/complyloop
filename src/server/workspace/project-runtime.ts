@@ -38,6 +38,7 @@ export const getProjectRuntime = cache(
     options?: {
       includeEvidence?: boolean;
       findingStatuses?: readonly FindingStatus[];
+      findingControlIds?: readonly string[];
       findingsLimit?: number;
       includeRemediations?: boolean;
       includeAlerts?: boolean;
@@ -47,6 +48,7 @@ export const getProjectRuntime = cache(
     const [runtime, evidenceNewestFirst] = await Promise.all([
       loadProjectRuntime(drizzle, projectId, {
         findingStatuses: options?.findingStatuses,
+        findingControlIds: options?.findingControlIds,
         findingsLimit:
           options?.findingsLimit ??
           (options?.findingStatuses ? FINDINGS_LIST_LOAD_LIMIT : undefined),

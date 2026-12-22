@@ -1,34 +1,16 @@
 #!/usr/bin/env tsx
-/**
- * Destroys all app data in DATABASE_URL and re-applies migrations.
- * Dev / pre-launch only — refuses without --confirm.
- *
- * Usage: npm run db:reset -- --confirm
- */
+/** Deletes everything in a local database: `npm run db:reset -- --confirm <database name>` */
 import { openScriptClient, requireDatabaseUrl } from "./db";
 import { applyPendingMigrations } from "./db-migrate";
+import { assertResetAllowed } from "./reset-guard";
 
 async function main(): Promise<void> {
-  if (!process.argv.includes("--confirm")) {
-    console.error(
-      "Refusing to wipe the database. Re-run with: npm run db:reset -- --confirm",
-    );
-    process.exit(1);
-  }
-
   const url = requireDatabaseUrl(
     "DATABASE_URL is required. Set it in .env.local or the environment.",
   );
+  const { host, database } = assertResetAllowed(url, process.argv);
 
-  // Hide credentials in logs.
-  let hostLabel = "database";
-  try {
-    hostLabel = new URL(url).host;
-  } catch {
-    /* keep default */
-  }
-
-  console.log(`Resetting Postgres at ${hostLabel} …`);
+  console.log(`Resetting "${database}" on ${host} …`);
   const sql = await openScriptClient(url, 1);
   try {
     await sql.unsafe(`
@@ -50,6 +32,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error(error);
+  console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 });

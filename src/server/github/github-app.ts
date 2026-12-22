@@ -65,15 +65,34 @@ function appAuthOptions(): {
   return { appId, privateKey };
 }
 
+let appAuth: { key: string; auth: ReturnType<typeof createAppAuth> } | null =
+  null;
+
+/** One per process: it keeps the tokens it was given. */
+function sharedAppAuth(): ReturnType<typeof createAppAuth> {
+  const options = appAuthOptions();
+  const key = `${options.appId}:${options.privateKey}`;
+  if (appAuth?.key !== key) appAuth = { key, auth: createAppAuth(options) };
+  return appAuth.auth;
+}
+
+/** Tokens live an hour; a job may hold one for most of it. */
+const MIN_TOKEN_LIFE_MS = 45 * 60_000;
+
 export async function createInstallationAccessToken(
   installationId: number,
 ): Promise<string> {
-  const auth = createAppAuth(appAuthOptions());
-  const { token } = await auth({
+  const auth = sharedAppAuth();
+  const cached = await auth({ type: "installation", installationId });
+  if (Date.parse(cached.expiresAt) - Date.now() >= MIN_TOKEN_LIFE_MS) {
+    return cached.token;
+  }
+  const fresh = await auth({
     type: "installation",
     installationId,
+    refresh: true,
   });
-  return token;
+  return fresh.token;
 }
 
 async function listUserInstallationIds(octokit: Octokit): Promise<number[]> {
@@ -89,7 +108,7 @@ async function repositoryInstallationId(
   fullName: string,
 ): Promise<number | undefined> {
   const { owner, repo } = parseOwnerRepo(fullName.trim());
-  const { token } = await createAppAuth(appAuthOptions())({ type: "app" });
+  const { token } = await sharedAppAuth()({ type: "app" });
   try {
     const { data } = await createOctokit(token).rest.apps.getRepoInstallation({
       owner,

@@ -16,6 +16,9 @@ const LINK_REQUEST_TIMEOUT_MS = 15_000;
 /** Linkinator's default of 100 concurrent requests bursts a small preview deployment. */
 const LINK_CHECK_CONCURRENCY = 10;
 
+/** Links on the audited pages themselves; following them further has its own, smaller quota. */
+const MAX_DIRECT_LINKS = 500;
+
 function isSameOrigin(base: URL, target: string): boolean {
   try {
     const resolved = new URL(target, base.href);
@@ -174,6 +177,10 @@ export interface LinkCrawl {
   /** Pages that answered. */
   reached: ReadonlySet<string>;
   skippedByQuota: ReadonlySet<string>;
+  /** Pages whose own links were read; a page can be reached without that. */
+  read: ReadonlySet<string>;
+  /** Every link of the audited pages got an answer: only then can "no broken link" pass. */
+  complete: boolean;
 }
 
 function crawlKey(url: string): string | null {
@@ -202,7 +209,7 @@ export function linkCrawlCovers(
   if (link === null) return pageRendered;
   return (
     crawl.reached.has(link) ||
-    (crawl.reached.has(page) && !crawl.skippedByQuota.has(link))
+    (crawl.read.has(page) && !crawl.skippedByQuota.has(link))
   );
 }
 
@@ -265,11 +272,10 @@ export async function brokenLinkFindingsForUrls(
   const findings: RawFinding[] = [];
   const seen = new Set<string>();
   const maxUrls = options?.maxUrls ?? maxRuntimePages();
-  // `linksToSkip` sees every URL before it is queued, so counting here caps a recursive crawl.
-  let acceptedUrls = 0;
   let truncated = false;
   const visited = new Set<string>();
   const reached = new Set<string>();
+  const read = new Set<string>();
   const skippedByQuota = new Set<string>();
   const note = (set: Set<string>, url: string): void => {
     const key = crawlKey(url);
@@ -287,25 +293,39 @@ export async function brokenLinkFindingsForUrls(
     ...sitemapUrls,
     ...urls.filter((url) => !sitemapUrls.includes(url)),
   ];
-  for (const pageUrl of seeds) {
+  for (const seed of seeds) {
+    await assertSafeRuntimeUrl(seed, lookupOptions);
+  }
+  const [firstSeed] = seeds;
+  if (firstSeed === undefined) {
+    return {
+      findings,
+      crawl: {
+        truncated,
+        visited,
+        reached,
+        read,
+        skippedByQuota,
+        complete: true,
+      },
+    };
+  }
+  const pageOrigin = new URL(firstSeed);
+  const seedKeys = new Set(seeds.map(crawlKey));
+
+  /** One run for all seeds: linkinator then requests a shared link once. */
+  async function crawl(recurse: boolean, quota: number): Promise<void> {
     options?.signal?.throwIfAborted();
-    if (acceptedUrls >= maxUrls) {
-      truncated = true;
-      break;
-    }
-    acceptedUrls += 1;
-    note(visited, pageUrl);
-
-    await assertSafeRuntimeUrl(pageUrl, lookupOptions);
-    const pageOrigin = new URL(pageUrl);
+    // `linksToSkip` sees every URL before it is queued, so counting here caps the crawl.
+    const accepted = new Set<string>(seeds);
+    for (const seed of seeds) note(visited, seed);
     console.info(
-      `[progress] link crawl started seed=${pageUrl.replace(/\?[^\s"'<>]*/g, "")} quota=${maxUrls}`,
+      `[progress] link crawl started seeds=${seeds.length} recurse=${recurse} quota=${quota}`,
     );
-
     const result = await throughGuardProxy(() =>
       check({
-        path: pageUrl,
-        recurse: options?.recurse ?? false,
+        path: [...seeds],
+        recurse,
         timeout: LINK_REQUEST_TIMEOUT_MS,
         concurrency: LINK_CHECK_CONCURRENCY,
         linksToSkip: async (linkUrl) => {
@@ -321,15 +341,17 @@ export async function brokenLinkFindingsForUrls(
               return true;
             }
             if (!isSameOrigin(pageOrigin, resolved.href)) return true;
-            // Quota reached mid-crawl: skip everything else. Approximate by
+            resolved.hash = "";
+            if (accepted.has(resolved.href)) return false;
+            // Quota reached mid-crawl: skip every new URL. Approximate by
             // design (in-flight requests finish), never unbounded.
-            if (acceptedUrls >= maxUrls) {
+            if (accepted.size >= quota) {
               truncated = true;
               note(skippedByQuota, resolved.href);
               return true;
             }
             await assertSafeRuntimeUrl(resolved.href, lookupOptions);
-            acceptedUrls += 1;
+            accepted.add(resolved.href);
             note(visited, resolved.href);
             return false;
           } catch {
@@ -340,7 +362,12 @@ export async function brokenLinkFindingsForUrls(
     );
 
     for (const link of result.links) {
-      if (link.state === LinkState.OK) note(reached, link.url);
+      if (link.state === LinkState.OK) {
+        note(reached, link.url);
+        if (recurse || seedKeys.has(crawlKey(link.url))) {
+          note(read, link.url);
+        }
+      }
       if (link.state !== LinkState.BROKEN) continue;
       if (link.status === undefined || link.status >= 500) truncated = true;
       if (!link.parent) continue;
@@ -367,8 +394,22 @@ export async function brokenLinkFindingsForUrls(
     }
   }
 
+  await crawl(false, Math.max(MAX_DIRECT_LINKS, maxUrls));
+  const complete =
+    skippedByQuota.size === 0 &&
+    seeds.every((seed) => reached.has(crawlKey(seed) ?? ""));
+  // A second pass finds broken links on pages nobody listed, within the page quota.
+  if (options?.recurse) await crawl(true, maxUrls);
+
   return {
     findings: [...findings, ...sitemapLinkFindings(findings, sitemapUrls)],
-    crawl: { truncated, visited, reached, skippedByQuota },
+    crawl: {
+      truncated,
+      visited,
+      reached,
+      read,
+      skippedByQuota,
+      complete,
+    },
   };
 }

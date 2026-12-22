@@ -18,7 +18,7 @@ export async function measureHoverVsFocusReveal(
 ): Promise<HoverRevealMeasure> {
   const waitMs = options.waitMs ?? 0;
   const beforeLen = await bodyTextLength(page);
-  await trigger.hover();
+  await trigger.hover({ timeout: 800 });
   if (waitMs) await page.waitForTimeout(waitMs);
   const hoverLen = await bodyTextLength(page);
 

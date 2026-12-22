@@ -110,22 +110,10 @@ export function locateFindingInProject(
 ): RawFinding | undefined {
   const location = finding.location;
   if (!isSourceLocation(location)) return undefined;
-  const hits = scanFile(rootPath, location.filePath).filter(
-    (candidate) => candidate.checkId === finding.checkId,
+  return scanFile(rootPath, location.filePath).find(
+    (candidate) =>
+      candidate.checkId === finding.checkId && sameInstance(finding, candidate),
   );
-  return hits.find((candidate) => {
-    if (!isSourceLocation(candidate.location)) return false;
-    if (
-      hasSnippet(location.snippet) &&
-      hasSnippet(candidate.location.snippet)
-    ) {
-      return (
-        normalizeSourceSnippet(candidate.location.snippet) ===
-        normalizeSourceSnippet(location.snippet)
-      );
-    }
-    return candidate.location.line === location.line;
-  });
 }
 
 export type FileTextCache = Map<string, string>;
@@ -182,6 +170,7 @@ export interface ReconcileControlFindingsInput extends RuntimeAuditFacts {
   dismissedFindings: Finding[];
   resolvedFindings?: Finding[];
   scopedFileSet: Set<string> | null;
+  unparsedFiles?: ReadonlySet<string>;
   fileTextCache?: FileTextCache;
   onFindingResolved: (finding: Finding) => void;
 }
@@ -270,8 +259,12 @@ export function shouldResolveOpenFinding(
   input: RuntimeAuditFacts & {
     finding: Finding;
     scopedFileSet: Set<string> | null;
+    unparsedFiles?: ReadonlySet<string>;
   },
 ): boolean {
+  const { location } = input.finding;
+  if (isSourceLocation(location) && input.unparsedFiles?.has(location.filePath))
+    return false;
   return isRuntimeOwnedFinding(input.finding)
     ? runtimeAuditCovers(input.finding, input)
     : findingLocationMatchesScope(input.finding.location, input.scopedFileSet);
@@ -301,6 +294,22 @@ export function isRouteOutOfScope(
     const route = pathnameOfUrl(url);
     return route !== null && !configuredRoutes.has(route);
   });
+}
+
+/** What the latest run says about a known finding; its identity, status and dates stay. */
+function refreshFromDetection(finding: Finding, raw: RawFinding): void {
+  finding.reason = raw.reason;
+  finding.kind = raw.kind;
+  finding.severity = raw.severity;
+  finding.confidence = raw.confidence;
+  finding.fix = mergeFix(finding.fix, raw.fix);
+  finding.location = raw.location;
+  if (raw.analyzerId) finding.analyzerId = raw.analyzerId;
+  if (raw.analyzerRuleId) finding.analyzerRuleId = raw.analyzerRuleId;
+  if (raw.analyzerVersion) finding.analyzerVersion = raw.analyzerVersion;
+  if (raw.contributingAnalyzers?.length) {
+    finding.contributingAnalyzers = raw.contributingAnalyzers;
+  }
 }
 
 export function reconcileControlFindings(
@@ -340,17 +349,7 @@ export function reconcileControlFindings(
       redetected.dismissal = undefined;
       redetected.resolvedNote = undefined;
       redetected.assessmentId = assessmentId;
-      redetected.kind = raw.kind;
-      redetected.severity = raw.severity;
-      redetected.confidence = raw.confidence;
-      redetected.fix = mergeFix(redetected.fix, raw.fix);
-      redetected.location = raw.location;
-      if (raw.analyzerId) redetected.analyzerId = raw.analyzerId;
-      if (raw.analyzerRuleId) redetected.analyzerRuleId = raw.analyzerRuleId;
-      if (raw.analyzerVersion) redetected.analyzerVersion = raw.analyzerVersion;
-      if (raw.contributingAnalyzers?.length) {
-        redetected.contributingAnalyzers = raw.contributingAnalyzers;
-      }
+      refreshFromDetection(redetected, raw);
       if (!matchPool.includes(redetected)) matchPool.push(redetected);
       appendEvidence(rows, {
         kind: "finding",
@@ -367,17 +366,7 @@ export function reconcileControlFindings(
     if (existing) {
       matchedIds.add(existing.id);
       // Write-once: bumping it every match would rewrite every open finding each run.
-      existing.fix = mergeFix(existing.fix, raw.fix);
-      existing.location = raw.location;
-      existing.kind = raw.kind;
-      existing.severity = raw.severity;
-      existing.confidence = raw.confidence;
-      if (raw.analyzerId) existing.analyzerId = raw.analyzerId;
-      if (raw.analyzerRuleId) existing.analyzerRuleId = raw.analyzerRuleId;
-      if (raw.analyzerVersion) existing.analyzerVersion = raw.analyzerVersion;
-      if (raw.contributingAnalyzers?.length) {
-        existing.contributingAnalyzers = raw.contributingAnalyzers;
-      }
+      refreshFromDetection(existing, raw);
     } else {
       const regressed = newestMatching(resolvedFindings, raw);
       createFinding(

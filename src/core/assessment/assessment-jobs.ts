@@ -27,10 +27,7 @@ export type AssessmentJobStage = z.infer<typeof assessmentJobStageSchema>;
 /** API / client shape for one assessment job — single source for type + zod. */
 export const assessmentJobPayloadSchema = z.object({
   ref: z.string().optional(),
-  // `pull_request` is legacy: PR preview scans were removed (merge-push scans
-  // are the only webhook topology). Kept in the enum so old queued rows still
-  // parse — the worker treats any non-push webhook job as non-authoritative.
-  eventName: z.enum(["push", "deployment_status", "pull_request"]).optional(),
+  eventName: z.enum(["push", "deployment_status"]).optional(),
   // `deployment_status` jobs only: the commit now live,
   // with the commit it serves. The audit is tied to the scanned commit only
   // when `sha` equals the checkout's HEAD (see `scanAssessment`).

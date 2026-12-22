@@ -13,7 +13,11 @@ import { checkIdsForFailedProbes } from "@complyloop/analysis-core/runtime/custo
 import type { RuntimeScanResult } from "@complyloop/analysis-core/runtime/findings";
 import { scanRuntime } from "@complyloop/analysis-core/runtime/scan";
 import { DEFAULT_THEME_CONDITIONS } from "@complyloop/analysis-core/runtime/theme-conditions";
-import { scanChangedFiles, scanProject } from "@complyloop/analysis-core/scan";
+import {
+  scanChangedFiles,
+  scanProject,
+  unparsedSourceFiles,
+} from "@complyloop/analysis-core/scan";
 import type { RawFinding } from "@complyloop/analysis-core/types";
 
 import { latestAssessmentFor } from "@/core/assessment/assessment-helpers";
@@ -49,23 +53,12 @@ function buildAssessmentEngines(
   runtimeTied: boolean,
   auditedSha: string | undefined,
 ): AssessmentEngines {
-  const scanFeatures: Array<
-    NonNullable<AssessmentEngines["scanFeatures"]>[number]
-  > = [];
-  if (runtimeRan) {
-    if (runtimeResult.siteLevelChecksRan) scanFeatures.push("site_level");
-    if (runtimeResult.htmlValidateRan) scanFeatures.push("html_validate");
-    if (runtimeResult.linkCheckRan) scanFeatures.push("link_check");
-    if (runtimeConfigured) scanFeatures.push("theme_conditions");
-  }
-
   return {
     ast: true,
     runtime: runtimeRan,
     runtimePagesScanned: runtimeResult.pagesScanned,
     ...(runtimeRan && auditedSha ? { runtimeAuditedSha: auditedSha } : {}),
     runtimeTied,
-    scanFeatures: scanFeatures.length > 0 ? scanFeatures : undefined,
     themeConditions: runtimeConfigured
       ? [...DEFAULT_THEME_CONDITIONS]
       : undefined,
@@ -93,6 +86,8 @@ export interface AssessmentScanResult {
   scopedFileSet: Set<string> | null;
   rawFindings: RawFinding[];
   filesScanned: number;
+  /** Broken source files: their absence of findings proves nothing. */
+  unparsedFiles: ReadonlySet<string>;
   scanMode: NonNullable<Assessment["scanMode"]>;
   engines: AssessmentEngines;
   runtime: {
@@ -258,6 +253,14 @@ export async function scanAssessment(
       scanMode: fullScan.scanMode,
     };
   });
+  const unparsedFiles = new Set(unparsedSourceFiles(rootPath));
+  if (unparsedFiles.size > 0) {
+    reportWarning("Source files could not be parsed", {
+      code: "assessment_unparsed_sources",
+      projectId,
+      files: unparsedFiles.size,
+    });
+  }
   const scopedFileSet = sourcesUnchanged
     ? new Set<string>()
     : useScoped
@@ -353,6 +356,7 @@ export async function scanAssessment(
       runtimeCoverage,
     ),
     filesScanned,
+    unparsedFiles,
     scanMode,
     engines,
     runtime: {

@@ -93,7 +93,7 @@ describe("applicabilityObservationsForPage", () => {
         ).toBe(true);
         expect(
           observations.find((obs) => obs.checkId === "video-caption")?.fact,
-        ).toMatch(/No video, audio, or track/);
+        ).toMatch(/No video, audio, track, or embedded frame/);
       } finally {
         await close();
       }
@@ -249,6 +249,34 @@ describe("applicabilityObservationsForPage", () => {
             (obs) => obs.checkId === "layout-table-linearization",
           ),
         ).toBe(true);
+      } finally {
+        await close();
+      }
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("embedded players", () => {
+  it.skipIf(!chromiumExecutableAvailable()).each([
+    ["a frame", '<iframe src="about:blank"></iframe>', false],
+    [
+      "a shadow root",
+      '<div id="h"></div><script>h.attachShadow({mode:"open"}).innerHTML="<video></video>"</script>',
+      false,
+    ],
+    ["plain text", "<p>Hi</p>", true],
+  ])(
+    "decides on %s",
+    async (_name, body, absent) => {
+      const { page, close } = await withPlaywrightPage(
+        `<!doctype html><body>${body}</body>`,
+      );
+      try {
+        const seen = await applicabilityObservationsForPage(page, "https://a/");
+        expect(seen.some(({ checkId }) => checkId === "video-caption")).toBe(
+          absent,
+        );
       } finally {
         await close();
       }

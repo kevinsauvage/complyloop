@@ -23,6 +23,7 @@ import {
   startGuardProxy,
 } from "./guard-proxy.ts";
 import {
+  blockWriteRequests,
   INCOMPLETE_PAGE_MESSAGE,
   installNavigationGuard,
 } from "./navigation-guard.ts";
@@ -314,6 +315,34 @@ describe.skipIf(!chromiumExecutableAvailable())("guarded browser", () => {
       expect(internalHits).toBe(0);
       expect(dialled).not.toContain(PRIVATE_IP);
       await expect(guard.blockedReason()).resolves.toBeNull();
+      await context.close();
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "blocks a write sent through a fetch the page saved earlier",
+    async () => {
+      const { context, page } = await open("/page");
+      const send = (method: string) =>
+        page.evaluate(
+          (method) =>
+            (window as unknown as { saved: typeof fetch })
+              .saved("/page", { method })
+              .then(
+                () => "sent",
+                () => "blocked",
+              ),
+          method,
+        );
+      await page.evaluate(() => {
+        Object.assign(window, { saved: window.fetch.bind(window) });
+      });
+      const allowWrites = blockWriteRequests(context);
+      expect(await send("POST")).toBe("blocked");
+      expect(await send("GET")).toBe("sent");
+      allowWrites();
+      expect(await send("POST")).toBe("sent");
       await context.close();
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,

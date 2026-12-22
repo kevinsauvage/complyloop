@@ -172,7 +172,7 @@ describe("runRemediationVerifyJob", () => {
     expect(runtimeViolationVerification).toHaveBeenCalledWith(
       expect.objectContaining({ checkId: expect.any(String) }),
       undefined,
-      { browserConditions: ["dark", "light"] },
+      { browserConditions: ["dark"] },
     );
   });
 

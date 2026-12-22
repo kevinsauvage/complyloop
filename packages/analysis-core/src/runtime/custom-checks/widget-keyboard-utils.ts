@@ -4,18 +4,6 @@ export type SelectorRef = {
   tagName: string;
 };
 
-export function selectorOf(el: Element | SelectorRef): string {
-  const id = el.id;
-  const role = isElement(el) ? el.getAttribute("role") : el.role;
-  if (id) return `#${id}`;
-  if (role) return `[role="${role}"]`;
-  return el.tagName.toLowerCase();
-}
-
-function isElement(el: Element | SelectorRef): el is Element {
-  return typeof (el as Element).getAttribute === "function";
-}
-
 export function selectorRef(el: Element): SelectorRef {
   return { id: el.id, role: el.getAttribute("role"), tagName: el.tagName };
 }
