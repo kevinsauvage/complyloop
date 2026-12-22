@@ -24,6 +24,7 @@ import {
   checkIdsForFailedProbes,
   FORCED_AXE_PROBE_ID,
   HTML_VALIDATE_PROBE_ID,
+  LINK_CHECK_PROBE_ID,
 } from "./custom-checks/probe-checks.ts";
 import { doctypeProblem } from "./doctype.ts";
 import {
@@ -462,11 +463,16 @@ export async function scanRuntime(
               .map((page) => page.snapshot)
               .filter((snapshot) => snapshot !== undefined),
             signal: options.signal,
+          }).catch((error: unknown) => {
+            console.warn(
+              `[warning] link check failed (${error instanceof Error ? error.name : "unknown"}); the rendered pages are kept`,
+            );
+            return null;
           })
         : null;
     options.signal?.throwIfAborted();
     const linkcheckMs = Date.now() - linkStart;
-    const linkCheckRan = pages.length > 0;
+    const linkCheckRan = links !== null;
     const findings = [
       ...findingsFromAxePages(pages),
       ...(siteLevelChecksRan ? siteLevelFindingsFromPages(pages) : []),
@@ -474,7 +480,10 @@ export async function scanRuntime(
     ];
     const applicabilityFacts = aggregateApplicabilityObservations(pages);
     const probeFailures = [
-      ...new Set(pages.flatMap((page) => page.probeFailures ?? [])),
+      ...new Set([
+        ...pages.flatMap((page) => page.probeFailures ?? []),
+        ...(linkCheckRan ? [] : [LINK_CHECK_PROBE_ID]),
+      ]),
     ];
     console.info(
       `[timing] runtime scan pages=${pages.length} pagesMs=${pagesMs} linkcheckMs=${linkcheckMs} totalMs=${Date.now() - scanStart}`,

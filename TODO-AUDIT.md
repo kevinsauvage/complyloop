@@ -14,7 +14,7 @@ at once on one Actions runner. No item below depends on high traffic.
 
 **Line references** were remapped after the E4 comment cleanup (2026-12-21).
 
-**State after the work (2026-12-22):** the full gate passes, with 2530 unit tests, 60 Postgres tests and all 44 e2e
+**State after the work (2026-12-22):** the full gate passes, with 2532 unit tests, 60 Postgres tests and all 44 e2e
 specs; `npm audit` reports 0 advisories. Three independent reviews of the changes were done and their findings fixed.
 
 **Legend:** **Must** = wrong results, security hole or data loss. **Should** = real bug at a smaller scale, risky
@@ -577,4 +577,7 @@ pages that were not audited) and A5 (AI reviews cannot run in the production wor
 ## Known limits left by the reviews
 
 - A cancel accepted between the apply commit and the job's completion shows "cancelled" although the results are saved.
+- `DB_DEBUG=1` prints query arguments to the console; it is opt-in, for local debugging.
+- When the OS cannot resolve the database host, `connectHost` asks public DNS (8.8.8.8, 1.1.1.1) for its name.
+- The scheduled gate compares expiries as text. Checked and safe: they are always stored as UTC ISO strings.
 - `redactSecrets` misses a URL password that contains an unencoded `/`, which is not a valid URL.

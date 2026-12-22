@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { brokenLinkFindingsForUrls, containStrayErrors } from "./link-check";
 
@@ -221,6 +221,44 @@ describe("brokenLinkFindingsForUrls", () => {
 
     expect(findings).toHaveLength(1);
     expect(findings[0]?.reason).toContain("fragment target missing");
+  });
+});
+
+describe("proxy environment", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is restored after a crawl, but kept when a crawl fails while it may still run", async () => {
+    vi.stubEnv("https_proxy", "http://before.test");
+    const during: Array<string | undefined> = [];
+    checkMock.mockImplementationOnce(async () => {
+      during.push(process.env.https_proxy);
+      return { passed: true, links: [] };
+    });
+    await brokenLinkFindingsForUrls(["https://app.example/"]);
+    expect(during[0]).toMatch(/^http:\/\/127\.0\.0\.1:/);
+    expect(process.env.https_proxy).toBe("http://before.test");
+
+    let late: string | undefined;
+    let orphanRan!: () => void;
+    const orphan = new Promise<void>((resolve) => {
+      orphanRan = resolve;
+    });
+    checkMock.mockImplementationOnce(() => {
+      const stream = new Readable({ read() {} });
+      setTimeout(() => stream.destroy(new Error("terminated")));
+      setTimeout(() => {
+        late = process.env.https_proxy;
+        orphanRan();
+      }, 50);
+      return new Promise(() => {});
+    });
+    await expect(
+      brokenLinkFindingsForUrls(["https://app.example/"]),
+    ).rejects.toThrow("terminated");
+    await orphan;
+    expect(late).toBe(during[0]);
   });
 });
 

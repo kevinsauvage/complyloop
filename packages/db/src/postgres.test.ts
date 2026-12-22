@@ -148,7 +148,11 @@ describe("createPostgresClient", () => {
     vi.stubEnv("NODE_ENV", undefined);
     await expect(createPostgresClient(REMOTE)).rejects.toThrow(/sslmode/);
     vi.stubEnv("DATABASE_SSL_INSECURE", "true");
-    await expect(createPostgresClient(REMOTE)).rejects.toThrow(/sslmode/);
+    for (const query of ["", "?sslmode=allow", "?sslmode=no-verify"]) {
+      await expect(createPostgresClient(REMOTE + query)).rejects.toThrow(
+        /sslmode/,
+      );
+    }
     expect(connect).not.toHaveBeenCalled();
     await createPostgresClient("postgres://u:p@localhost:5432/app");
     expect(connect).toHaveBeenCalledOnce();

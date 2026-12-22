@@ -241,17 +241,17 @@ async function throughGuardProxy<T>(crawl: () => Promise<T>): Promise<T> {
     process.env.https_proxy = url;
     process.env.no_proxy = "";
   }
-  try {
-    return await containStrayErrors(crawl);
-  } finally {
-    if (--proxiedCrawls === 0) {
-      PROXY_ENV.forEach((key, index) => {
-        const saved = savedProxyEnv[index];
-        if (saved === undefined) delete process.env[key];
-        else process.env[key] = saved;
-      });
-    }
+  // Not in a `finally`: linkinator reads the proxy on every request, and a crawl that failed can
+  // still be running. It must stay behind the proxy.
+  const result = await containStrayErrors(crawl);
+  if (--proxiedCrawls === 0) {
+    PROXY_ENV.forEach((key, index) => {
+      const saved = savedProxyEnv[index];
+      if (saved === undefined) delete process.env[key];
+      else process.env[key] = saved;
+    });
   }
+  return result;
 }
 
 /** External, unsafe and non-http(s) targets are skipped (SSRF policy). */

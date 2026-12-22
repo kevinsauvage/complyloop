@@ -54,26 +54,22 @@ export async function createPostgresClient(
 
   const sslmode = parsed.searchParams.get("sslmode")?.toLowerCase() ?? null;
   const allowInsecureSsl = isDatabaseSslInsecureEnabled();
-  // A URL without `sslmode` silently downgrades to plaintext. Local Postgres has no TLS listener.
-  const isLocalHost =
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "[::1]";
-  const e2eHarness = process.env.E2E_PROD_HARNESS === "1";
-  if (
-    !isLocalHost &&
-    !e2eHarness &&
-    (sslmode === null || sslmode === "disable" || sslmode === "allow")
-  ) {
-    throw new Error(
-      "DATABASE_URL must set sslmode=require (or verify-ca/verify-full) for a remote host. For a private CA, add DATABASE_SSL_INSECURE=true: the connection stays encrypted, the certificate is not verified.",
-    );
-  }
   const ssl = resolvePostgresSslOptions({
     sslmode,
     hostname,
     allowInsecureSsl,
   });
+  // A URL without a known `sslmode` silently downgrades to plaintext. Local Postgres has no TLS listener.
+  const isLocalHost =
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]";
+  const e2eHarness = process.env.E2E_PROD_HARNESS === "1";
+  if (!isLocalHost && !e2eHarness && !ssl) {
+    throw new Error(
+      "DATABASE_URL must set sslmode=require (or verify-ca/verify-full) for a remote host. For a private CA, add DATABASE_SSL_INSECURE=true: the connection stays encrypted, the certificate is not verified.",
+    );
+  }
 
   const debug = process.env.DB_DEBUG === "1";
   const client = postgres({

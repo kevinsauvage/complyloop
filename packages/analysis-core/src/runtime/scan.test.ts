@@ -12,12 +12,17 @@ import {
   withPlaywrightPage,
 } from "./custom-checks/playwright-page";
 import { registerPlaywrightBrowserTeardown } from "./custom-checks/playwright-test-teardown";
+import { checkIdsForFailedProbes } from "./custom-checks/probe-checks";
 import * as htmlValidateRuntime from "./html-validate-runtime";
 import {
   gotoForRuntimeAudit,
   runtimePageMatchesAuditedUrl,
 } from "./runtime-navigation";
-import { type RuntimePageScanner, runtimeViolationVerification } from "./scan";
+import {
+  type RuntimePageScanner,
+  runtimeViolationVerification,
+  scanRuntime,
+} from "./scan";
 import { emulateCoarsePointer } from "./viewport-conditions";
 
 registerPlaywrightBrowserTeardown();
@@ -292,6 +297,29 @@ describe("runtime engine isolation", () => {
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );
+});
+
+describe("scanRuntime", () => {
+  it("keeps the pages when the link crawl fails, and reports links as not checked", async () => {
+    linkCheck.mockRejectedValueOnce(new Error("terminated"));
+    const result = await scanRuntime({
+      runtimeBaseUrl: "https://8.8.8.8/",
+      runtimeRoutes: ["/"],
+      scanner: async () => ({
+        pages: [
+          { url: "https://8.8.8.8/", violations: [], loadedCleanly: true },
+        ],
+        pageFailures: [],
+      }),
+    });
+    expect(result).toMatchObject({ pagesScanned: 1, linkCheckRan: false });
+    expect(result.error).toBeUndefined();
+    expect(result.linkCrawl).toBeUndefined();
+    expect([...checkIdsForFailedProbes(result.probeFailures ?? [])]).toEqual([
+      "broken-link",
+      "sitemap-links",
+    ]);
+  });
 });
 
 describe("runtimeViolationVerification", () => {
