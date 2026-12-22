@@ -73,6 +73,7 @@ const events: OrgAiSettingsEventRow[] = [];
 function form(overrides: Record<string, string> = {}): FormData {
   const data = new FormData();
   data.set("orgId", "org-1");
+  data.set("provider", "gateway");
   data.set("model", "anthropic/claude-sonnet-5-5");
   data.set("apiKey", "vck_secret-key");
   for (const [key, value] of Object.entries(overrides)) data.set(key, value);
@@ -84,6 +85,7 @@ function existingRow(
 ): OrgAiSettingsRow {
   return {
     orgId: "org-1",
+    provider: "gateway",
     model: "anthropic/claude-sonnet-5-5",
     iv: "iv",
     tag: "tag",
@@ -163,11 +165,13 @@ describe("saveOrgAiConfigAction", () => {
 
     expect(result.ok).toBe(true);
     expect(validateAiKey).toHaveBeenCalledWith(
+      "gateway",
       "vck_secret-key",
       "anthropic/claude-sonnet-5-5",
     );
     expect(written[0]).toEqual({
       orgId: "org-1",
+      provider: "gateway",
       model: "anthropic/claude-sonnet-5-5",
       iv: "iv",
       tag: "tag",
@@ -207,6 +211,7 @@ describe("saveOrgAiConfigAction", () => {
 
     expect(result.ok).toBe(true);
     expect(validateAiKey).toHaveBeenCalledWith(
+      "gateway",
       "stored-secret-key",
       "openai/gpt-5",
     );
@@ -220,7 +225,49 @@ describe("saveOrgAiConfigAction", () => {
     data.delete("apiKey");
     const result = await saveOrgAiConfigAction(initialActionState, data);
 
-    expect(result.ok ? null : result.message).toMatch(/Enter your AI Gateway/);
+    expect(result.ok ? null : result.message).toMatch(
+      /Enter your Vercel AI Gateway API key/,
+    );
+    expect(validateAiKey).not.toHaveBeenCalled();
+  });
+
+  it("never sends the stored key to another provider", async () => {
+    stored.row = existingRow();
+    asAdmin();
+
+    const data = form({ provider: "openai", model: "gpt-5.5" });
+    data.delete("apiKey");
+    const result = await saveOrgAiConfigAction(initialActionState, data);
+
+    expect(result.ok ? null : result.message).toMatch(/Enter your OpenAI/);
+    expect(decryptOrgAiKey).not.toHaveBeenCalled();
+    expect(validateAiKey).not.toHaveBeenCalled();
+    expect(written).toHaveLength(0);
+  });
+
+  it("switches provider with a new key and records it", async () => {
+    stored.row = existingRow();
+    asAdmin();
+
+    const result = await saveOrgAiConfigAction(
+      initialActionState,
+      form({ provider: "mistral", model: "mistral-large-latest" }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(written[0]?.provider).toBe("mistral");
+    expect(events[0]?.provider).toBe("mistral");
+  });
+
+  it("refuses an unknown provider", async () => {
+    asAdmin();
+
+    const result = await saveOrgAiConfigAction(
+      initialActionState,
+      form({ provider: "acme" }),
+    );
+
+    expect(result.ok ? null : result.message).toMatch(/Select an AI provider/);
     expect(validateAiKey).not.toHaveBeenCalled();
   });
 

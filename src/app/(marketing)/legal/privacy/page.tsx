@@ -71,12 +71,16 @@ export default function PrivacyPage() {
               Subprocessors
             </h2>
             <p className="mt-2">
-              Optional AI features send finding context and source snippets only
-              through Vercel AI Gateway: your organization&apos;s own gateway
-              key, or the operator&apos;s when your organization has not
-              configured one. Organization keys are stored encrypted and are
-              never shown again. Every call requests zero data retention and no
-              prompt training. AI output is advisory and never sets a compliance
+              Optional AI features send finding context, source snippets and,
+              for AI reviews, page content and screenshots to the AI provider
+              your organization chooses with its own key: Vercel AI Gateway,
+              OpenAI, Anthropic, Google Gemini or Mistral. Without one, the
+              operator&apos;s Vercel AI Gateway is used when it is enabled, but
+              never for AI reviews. Organization keys are stored encrypted and
+              are never shown again. Calls through Vercel AI Gateway request
+              zero data retention and no prompt training; with a direct provider
+              key, retention and training follow your own contract with that
+              provider. AI output is advisory and never sets a compliance
               status. Error reporting may send diagnostics to Sentry when a
               Sentry DSN is configured (
               <code className="font-mono text-xs text-foreground">

@@ -2,17 +2,26 @@ import "server-only";
 
 import { generateText } from "ai";
 
-import { GATEWAY_PROVIDER_OPTIONS, gatewayModel } from "@/ai/gateway";
+import { AI_PROVIDER_OPTIONS, providerAiConfig } from "@/ai/provider-model";
+import { AI_PROVIDER_INFO, type AiProvider } from "@/ai/providers";
 
 export type AiKeyValidationCode =
-  "ok" | "auth_failed" | "model_unavailable" | "network" | "unknown";
+  "ok" | "auth_failed" | "model_unavailable" | "quota" | "network" | "unknown";
 
 const VALIDATION_TIMEOUT_MS = 15_000;
-/** One-token probe: enough to prove auth + model, cheap enough to run on save. */
+/** Proves auth + model, cheap enough to run on save. OpenAI refuses an output limit under 16. */
 const VALIDATION_PROMPT = "Reply with the single word OK.";
+const VALIDATION_MAX_OUTPUT_TOKENS = 16;
 
 const NETWORK_PATTERN =
   /fetch failed|network|ENOTFOUND|ECONN|ETIMEDOUT|timed out|timeout|aborted|socket/i;
+
+/** Google answers a bad key, Mistral a bad model and Anthropic an empty balance with a plain 400. */
+const BODY_CODES: readonly [RegExp, AiKeyValidationCode][] = [
+  [/API_KEY_INVALID/, "auth_failed"],
+  [/model_not_found|invalid_model/, "model_unavailable"],
+  [/insufficient_quota|credit balance/i, "quota"],
+];
 
 /** Duck-typed on the SDK's error names and status, not its error classes. */
 export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
@@ -21,6 +30,13 @@ export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
     "statusCode" in error && typeof error.statusCode === "number"
       ? error.statusCode
       : undefined;
+  const body =
+    "responseBody" in error && typeof error.responseBody === "string"
+      ? error.responseBody
+      : "";
+  const bodyCode = BODY_CODES.find(([pattern]) => pattern.test(body))?.[1];
+  if (bodyCode) return bodyCode;
+  if (status === 402 || status === 429) return "quota";
   if (
     error.name === "GatewayAuthenticationError" ||
     error.name === "GatewayForbiddenError" ||
@@ -44,15 +60,17 @@ export function classifyAiKeyFailure(error: unknown): AiKeyValidationCode {
 
 /** Never logs the key or echoes provider error text (it can quote the request). */
 export async function validateAiKey(
+  provider: AiProvider,
   apiKey: string,
   model: string,
 ): Promise<AiKeyValidationCode> {
   try {
     await generateText({
-      model: gatewayModel(apiKey, model),
-      providerOptions: GATEWAY_PROVIDER_OPTIONS,
+      model: providerAiConfig(provider, apiKey, model).model,
+      providerOptions: AI_PROVIDER_OPTIONS,
       prompt: VALIDATION_PROMPT,
-      maxOutputTokens: 8,
+      maxOutputTokens: VALIDATION_MAX_OUTPUT_TOKENS,
+      maxRetries: 0,
       abortSignal: AbortSignal.timeout(VALIDATION_TIMEOUT_MS),
     });
     return "ok";
@@ -61,17 +79,23 @@ export async function validateAiKey(
   }
 }
 
-export function aiKeyValidationMessage(code: AiKeyValidationCode): string {
+export function aiKeyValidationMessage(
+  code: AiKeyValidationCode,
+  provider: AiProvider,
+): string {
+  const { label, modelExample } = AI_PROVIDER_INFO[provider];
   switch (code) {
     case "ok":
       return "Key validated.";
     case "auth_failed":
-      return "The AI Gateway rejected this key. Check that it is active.";
+      return `${label} rejected this key. Check that it is active and was created for ${label}.`;
     case "model_unavailable":
-      return "That model is not available through your AI Gateway. Check the model id (for example anthropic/claude-sonnet-5-5).";
+      return `That model is not available with this ${label} key. Check the model id (for example ${modelExample}).`;
+    case "quota":
+      return `${label} refused the call: the account is out of credit or over its rate limit. Check its billing and limits, then try again.`;
     case "network":
-      return "Could not reach the AI Gateway to validate the key. Try again in a moment.";
+      return `Could not reach ${label} to validate the key. Try again in a moment.`;
     case "unknown":
-      return "The AI Gateway could not validate this key. Check the key and model, then try again.";
+      return `${label} could not validate this key. Check the key and model, then try again.`;
   }
 }

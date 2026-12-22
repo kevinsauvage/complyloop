@@ -59,12 +59,31 @@ describe.skipIf(!enabled)("tenant database constraints", () => {
     await expect(
       unwrapDbError(
         drizzle.execute(sql`
-          INSERT INTO org_ai_settings_events (id, org_id, at, actor, action)
-          VALUES (${`evt-${suffix}`}, ${ids.orgId}, now(), 'user', 'cap_set')
+          INSERT INTO org_ai_settings_events (id, org_id, at, actor, action, provider)
+          VALUES (${`evt-${suffix}`}, ${ids.orgId}, now(), 'user', 'cap_set', 'gateway')
         `),
       ),
     ).rejects.toThrow(
       /org_ai_settings_events_action_check|violates check constraint/i,
+    );
+
+    await cleanupFixtureGraph(drizzle, ids);
+  });
+
+  it("refuses an unknown AI provider", async () => {
+    const drizzle = await getDrizzle();
+    const suffix = `${Date.now()}-provider`;
+    const ids = await insertFixtureGraph(drizzle, suffix);
+
+    await expect(
+      unwrapDbError(
+        drizzle.execute(sql`
+          INSERT INTO org_ai_settings (org_id, provider, model, iv, tag, ciphertext, key_last4, updated_by)
+          VALUES (${ids.orgId}, 'acme', 'm', 'iv', 'tag', 'c', 'last', 'user')
+        `),
+      ),
+    ).rejects.toThrow(
+      /org_ai_settings_provider_check|violates check constraint/i,
     );
 
     await cleanupFixtureGraph(drizzle, ids);

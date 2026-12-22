@@ -14,7 +14,7 @@ import { withProbePage } from "@complyloop/analysis-core/runtime/custom-checks/p
 import { extractReviewPackItems } from "@complyloop/analysis-core/runtime/review-pack";
 import { screenshotReviewItem } from "@complyloop/analysis-core/runtime/review-pack";
 
-import { gatewayModel } from "../src/ai/gateway";
+import { providerAiConfig } from "../src/ai/provider-model";
 import {
   draftRequirementReview,
   modelAcceptsImages,
@@ -38,8 +38,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const config = {
-    model: gatewayModel(apiKey, modelId),
-    modelId,
+    ...providerAiConfig("gateway", apiKey, modelId),
     providerOptions: { openai: { strictJsonSchema: false } },
   };
   const controls = new Map(

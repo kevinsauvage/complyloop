@@ -22,6 +22,25 @@ test.describe("organization account", () => {
     ).toBeVisible();
   });
 
+  test("a failed save keeps the chosen AI provider", async ({ page }) => {
+    await page.goto("/org");
+    await page.getByLabel("Provider", { exact: true }).selectOption("openai");
+    await page.getByLabel("Model", { exact: true }).fill("gpt-5.5");
+    // Blank after trimming: refused before any call leaves the server.
+    await page.getByLabel("OpenAI API key").fill("   ");
+    await page.getByRole("button", { name: "Save AI settings" }).click();
+
+    await expect(page.locator("form").getByRole("alert")).toHaveText(
+      "Enter your OpenAI API key.",
+    );
+    await expect(page.getByLabel("Provider", { exact: true })).toHaveValue(
+      "openai",
+    );
+    await expect(page.getByLabel("Model", { exact: true })).toHaveValue(
+      "gpt-5.5",
+    );
+  });
+
   test("owner can invite a member by GitHub username", async ({ page }) => {
     await page.goto("/org");
     await page.getByRole("button", { name: "Invite member" }).click();

@@ -348,24 +348,43 @@ export const rateLimitBuckets = pgTable(
   ],
 );
 
+/** Same list as `src/ai/providers.ts`, which this package cannot import. */
+export const ORG_AI_PROVIDERS = [
+  "gateway",
+  "openai",
+  "anthropic",
+  "google",
+  "mistral",
+] as const;
+
 /** Sealed with `AI_KEYS_ENCRYPTION_KEY` and the org id as AAD; never plaintext. */
-export const orgAiSettings = pgTable("org_ai_settings", {
-  orgId: text("org_id")
-    .primaryKey()
-    .references(() => organizations.id, { onDelete: "cascade" }),
-  model: text("model").notNull(),
-  iv: text("iv").notNull(),
-  tag: text("tag").notNull(),
-  ciphertext: text("ciphertext").notNull(),
-  keyLast4: text("key_last4").notNull(),
-  updatedBy: text("updated_by").notNull(),
-  updatedAt: timestamp("updated_at", {
-    withTimezone: true,
-    mode: "string",
-  })
-    .notNull()
-    .defaultNow(),
-});
+export const orgAiSettings = pgTable(
+  "org_ai_settings",
+  {
+    orgId: text("org_id")
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    iv: text("iv").notNull(),
+    tag: text("tag").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    keyLast4: text("key_last4").notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "string",
+    })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "org_ai_settings_provider_check",
+      sqlIn(sql`${table.provider}`, ORG_AI_PROVIDERS),
+    ),
+  ],
+);
 
 /** Org-level events cannot use the project-scoped evidence stream; the key is never recorded. */
 export const orgAiSettingsEvents = pgTable(
@@ -378,6 +397,7 @@ export const orgAiSettingsEvents = pgTable(
     at: timestamp("at", { withTimezone: true, mode: "string" }).notNull(),
     actor: text("actor").notNull(),
     action: text("action").notNull(),
+    provider: text("provider").notNull(),
     model: text("model"),
   },
   (table) => [
@@ -385,6 +405,10 @@ export const orgAiSettingsEvents = pgTable(
     check(
       "org_ai_settings_events_action_check",
       sqlIn(sql`${table.action}`, ["configured", "removed"]),
+    ),
+    check(
+      "org_ai_settings_events_provider_check",
+      sqlIn(sql`${table.provider}`, ORG_AI_PROVIDERS),
     ),
   ],
 );

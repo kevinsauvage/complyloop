@@ -6,6 +6,7 @@ const SECRETS = [
   "sk-ant-api03-abcdefghijklmnop",
   "sk-proj-abcdefghijklmnopqrstuvwxyz",
   `AIza${"A".repeat(35)}`,
+  `AQ.${"Ab1".repeat(12)}`,
   "vck_abcdefghijklmnop",
   // Split so secret scanners do not flag this file.
   ["sk", "live", "51AbCdEfGhIjKlMnOp"].join("_"),

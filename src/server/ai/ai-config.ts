@@ -11,7 +11,8 @@ import {
 
 import { AI_UNAVAILABLE_MESSAGE } from "@/ai/ai-call";
 import type { AiConfig } from "@/ai/ai-config";
-import { gatewayModel } from "@/ai/gateway";
+import { providerAiConfig } from "@/ai/provider-model";
+import type { AiProvider } from "@/ai/providers";
 
 import { aiGatewayApiKey, aiModel } from "../env";
 import { reportError } from "../observability";
@@ -40,10 +41,7 @@ export function decryptOrgAiKey(row: OrgAiSettingsRow): string {
 
 function orgAiConfig(row: OrgAiSettingsRow): AiConfig {
   try {
-    return {
-      model: gatewayModel(decryptOrgAiKey(row), row.model),
-      modelId: row.model,
-    };
+    return providerAiConfig(row.provider, decryptOrgAiKey(row), row.model);
   } catch (error) {
     reportError(error, { code: "ai_key_unreadable", orgId: row.orgId });
     if (error instanceof SecretBoxError) {
@@ -68,10 +66,7 @@ export async function prepareAiCallForOrg(
   if (row) return orgAiConfig(row);
   const platform = platformCredentials();
   if (platform) {
-    return {
-      model: gatewayModel(platform.apiKey, platform.model),
-      modelId: platform.model,
-    };
+    return providerAiConfig("gateway", platform.apiKey, platform.model);
   }
   throw new PublicError(unavailableMessage, "ai_unavailable");
 }
@@ -102,6 +97,7 @@ export async function aiStatusForOrg(
       available: encryptionConfigured,
       reason: encryptionConfigured ? null : "encryption_unavailable",
       source: "org",
+      provider: row.provider,
       model: row.model,
       keyLast4: row.keyLast4,
       updatedAt: row.updatedAt,
@@ -114,6 +110,7 @@ export async function aiStatusForOrg(
     available: platform !== null,
     reason: platform ? null : "not_configured",
     source: platform ? "platform" : null,
+    provider: platform ? "gateway" : null,
     model: platform?.model ?? null,
     keyLast4: null,
     updatedAt: null,
@@ -148,6 +145,7 @@ export async function loadOrgAiSettingsView(
 
 export interface OrgAiExport {
   configuration: {
+    provider: AiProvider;
     model: string;
     keyLast4: string;
     updatedAt: string;
@@ -166,6 +164,7 @@ export async function loadOrgAiExport(orgId: string): Promise<OrgAiExport> {
   return {
     configuration: row
       ? {
+          provider: row.provider,
           model: row.model,
           keyLast4: row.keyLast4,
           updatedAt: row.updatedAt,

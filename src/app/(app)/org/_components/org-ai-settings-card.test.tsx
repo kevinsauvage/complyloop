@@ -1,6 +1,13 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { saveOrgAiConfigAction } from "@/server/actions/org-ai";
 import type { AiStatus } from "@/server/ai/types";
 
 import { OrgAiSettingsCard } from "./org-ai-settings-card";
@@ -15,6 +22,7 @@ function status(overrides: Partial<AiStatus> = {}): AiStatus {
     available: true,
     reason: null,
     source: "org",
+    provider: "gateway",
     model: "anthropic/claude-sonnet-5-5",
     keyLast4: "abcd",
     updatedAt: "2026-11-01T10:00:00.000Z",
@@ -75,6 +83,61 @@ describe("OrgAiSettingsCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for a new key and model when the provider changes", () => {
+    render(
+      <OrgAiSettingsCard
+        orgId="org-1"
+        canManage
+        status={status()}
+        recentChanges={[]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Vercel AI Gateway API key"), {
+      target: { value: "typed" },
+    });
+    fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "openai" },
+    });
+
+    const key = screen.getByLabelText("OpenAI API key");
+    expect(key).toBeRequired();
+    expect(key).toHaveValue("");
+    expect(screen.getByLabelText("Model")).toHaveValue("");
+  });
+
+  it("keeps the chosen provider after a failed save", async () => {
+    vi.mocked(saveOrgAiConfigAction).mockResolvedValue({
+      ok: false,
+      message: "OpenAI rejected this key.",
+    } as never);
+    render(
+      <OrgAiSettingsCard
+        orgId="org-1"
+        canManage
+        status={status()}
+        recentChanges={[]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Provider"), {
+      target: { value: "openai" },
+    });
+    fireEvent.change(screen.getByLabelText("OpenAI API key"), {
+      target: { value: "typed" },
+    });
+    fireEvent.change(screen.getByLabelText("Model"), {
+      target: { value: "gpt-5.5" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save AI settings" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/rejected/),
+    );
+    expect(screen.getByLabelText("Provider")).toHaveValue("openai");
+    expect(screen.getByLabelText("Model")).toHaveValue("gpt-5.5");
+    const sent = vi.mocked(saveOrgAiConfigAction).mock.calls[0]?.[1];
+    expect(sent?.get("provider")).toBe("openai");
+  });
+
   it("requires a key and offers no removal when the org has none", () => {
     render(
       <OrgAiSettingsCard
@@ -84,6 +147,7 @@ describe("OrgAiSettingsCard", () => {
           available: false,
           reason: "not_configured",
           source: null,
+          provider: null,
           model: null,
           keyLast4: null,
           updatedAt: null,

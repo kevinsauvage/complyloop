@@ -13,7 +13,7 @@ import {
   type AiErrorReport,
   findingPromptContext,
 } from "./ai-call";
-import { GATEWAY_PROVIDER_OPTIONS } from "./gateway";
+import { AI_PROVIDER_OPTIONS } from "./provider-model";
 
 vi.mock("ai", () => ({
   generateText: vi.fn(),
@@ -50,7 +50,7 @@ describe("aiCall", () => {
     expect(generate).toHaveBeenCalledWith(
       expect.objectContaining({
         model: config.model,
-        providerOptions: GATEWAY_PROVIDER_OPTIONS,
+        providerOptions: AI_PROVIDER_OPTIONS,
         maxOutputTokens: 16_000,
       }),
     );

@@ -42,6 +42,7 @@ function storedRow(
 ): OrgAiSettingsRow {
   return {
     orgId: ORG_ID,
+    provider: "gateway",
     model: "anthropic/claude-sonnet-5-5",
     ...sealSecret("vck_stored", ORG_ID),
     keyLast4: "ored",
@@ -104,6 +105,18 @@ describe("prepareAiCallForOrg", () => {
     });
   });
 
+  it("names the vendor in the recorded model of a direct key", async () => {
+    findOrgAiSettings.mockResolvedValue(
+      storedRow({ provider: "anthropic", model: "claude-sonnet-5-6" }),
+    );
+    const { prepareOrgOwnAiCall } = await loadModule();
+
+    await expect(prepareOrgOwnAiCall(ORG_ID)).resolves.toMatchObject({
+      model: { modelId: "claude-sonnet-5-6" },
+      modelId: "anthropic/claude-sonnet-5-6",
+    });
+  });
+
   it("refuses an unreadable org key instead of falling back to the operator", async () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "operator-key");
     vi.stubEnv("AI_MODEL", "acme/zdr-model");
@@ -140,6 +153,7 @@ describe("aiStatusForOrg", () => {
       available: true,
       reason: null,
       source: "org",
+      provider: "gateway",
       model: "anthropic/claude-sonnet-5-5",
       keyLast4: "ored",
       updatedAt: "2026-11-01T00:00:00.000Z",
@@ -222,6 +236,7 @@ describe("loadOrgAiExport", () => {
 
     const exported = await loadOrgAiExport(ORG_ID);
     expect(exported.configuration).toEqual({
+      provider: "gateway",
       model: "anthropic/claude-sonnet-5-5",
       keyLast4: "ored",
       updatedAt: "2026-11-01T00:00:00.000Z",

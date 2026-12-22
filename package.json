@@ -41,6 +41,10 @@
     "worker:drain": "npm run worker:build && node dist/worker/assessment-worker-drain.cjs"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/mistral": "^4.0.106",
+    "@ai-sdk/openai": "^4.0.143",
     "@complyloop/analysis-core": "^0.1.0",
     "@complyloop/db": "^0.1.0",
     "@octokit/auth-app": "^8.3.1",

@@ -420,9 +420,10 @@ redirects, content security policy, role permissions.
 
 ## Operator: not code
 
-- [ ] `AI_KEYS_ENCRYPTION_KEY` was not set in GitHub Actions at the last worker run, so AI reviews fail in production. Use
-      the same value as in Vercel.
-- [ ] Set `SENTRY_DSN` in GitHub Actions, or worker errors are not reported.
+- [x] `AI_KEYS_ENCRYPTION_KEY` (same value in Vercel production and GitHub Actions) and `SENTRY_DSN` are set. Replacing the
+      key means every organisation must enter its AI key again.
+- [ ] Add an AI key (AI Gateway, OpenAI, Anthropic, Google Gemini or Mistral) in the organisation settings: until then,
+      AI reviews have no key to run with. No provider has been tried with a real key yet.
 - [ ] Two changes still need a review by someone other than their author: the last fixes made after the first audit's
       review (already live), and the job-queue fix.
 

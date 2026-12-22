@@ -1,5 +1,6 @@
 import type { OrgAiSettingsEventRow } from "@complyloop/db/repo/org-ai-settings";
 
+import { AI_PROVIDER_INFO } from "@/ai/providers";
 import { StatefulActionForm } from "@/components/forms/stateful-action-form";
 import { FormattedDateTime } from "@/components/primitives/formatted-datetime";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,17 +32,20 @@ function statusLabel(status: AiStatus): string {
 }
 
 function statusCopy(status: AiStatus): string {
+  const provider = status.provider
+    ? AI_PROVIDER_INFO[status.provider].label
+    : "AI provider";
   if (status.source === "org" && status.available) {
     const key = status.keyLast4 ? ` ••••${status.keyLast4}` : "";
-    return `Your Vercel AI Gateway key${key}, model ${status.model ?? "unknown"}. Spend and provider choice follow your gateway account.`;
+    return `Your ${provider} key${key}, model ${status.model ?? "unknown"}. Spend and data handling follow your ${provider} account.`;
   }
   if (status.source === "org") {
     return "This deployment has no AI key encryption secret, so your organization's key cannot be read. Ask the operator to configure AI_KEYS_ENCRYPTION_KEY.";
   }
   if (status.source === "platform") {
-    return "The operator's AI gateway is used for this organization. Add your own gateway key to route AI spend and data through your organization.";
+    return "The operator's AI gateway is used for this organization. Add your own key to route AI spend and data through your organization.";
   }
-  return "AI isn't configured for this organization. An admin can add a Vercel AI Gateway key below.";
+  return "AI isn't configured for this organization. An admin can add a key from an AI provider below.";
 }
 
 export function OrgAiSettingsCard({
@@ -68,6 +72,16 @@ export function OrgAiSettingsCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-xs font-medium text-muted-foreground">
+              Provider
+            </dt>
+            <dd className="text-foreground">
+              {status.provider
+                ? AI_PROVIDER_INFO[status.provider].label
+                : "None"}
+            </dd>
+          </div>
           <div>
             <dt className="text-xs font-medium text-muted-foreground">Model</dt>
             <dd className="font-mono text-xs text-foreground">
@@ -107,7 +121,7 @@ export function OrgAiSettingsCard({
                 id="org-ai-key-heading"
                 className="text-sm font-medium text-foreground"
               >
-                Gateway key and model
+                Provider, key and model
               </h3>
               <OrgAiSettingsForm orgId={orgId} status={status} />
             </section>
@@ -166,6 +180,7 @@ export function OrgAiSettingsCard({
                   <span>by {event.actor}</span>
                   <span aria-hidden>·</span>
                   <FormattedDateTime iso={event.at} />
+                  <span>{AI_PROVIDER_INFO[event.provider].label}</span>
                   {event.model ? (
                     <span className="font-mono text-xs">{event.model}</span>
                   ) : null}

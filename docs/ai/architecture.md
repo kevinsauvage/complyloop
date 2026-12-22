@@ -37,14 +37,18 @@ Details per folder:
   and reports failures only via an injected `onError` hook.
 
 **Bring your own AI key (BYOK).** AI credentials are org-scoped, never
-per-project or per-user, and always a **Vercel AI Gateway** key: an org that
-wants its own Anthropic/OpenAI/Google account adds that key inside its gateway.
+per-project or per-user: a **Vercel AI Gateway, OpenAI, Anthropic, Google Gemini
+or Mistral** key (`src/ai/providers.ts`; the database checks the same list).
 `src/ai` reads no credentials: the server resolves an `AiConfig` (explicit
-gateway instance + `modelId`) and passes it to `aiCall`. A bare
+model instance + `modelId`, prefixed with the vendor for direct keys) and passes it to `aiCall`. A bare
 `provider/model` string is never passed to the SDK, which would resolve
 credentials implicitly (on Vercel, the deployment OIDC token) and bill the
-operator for a customer's call. Every call sends `zeroDataRetention` +
-`disallowPromptTraining` (`src/ai/gateway.ts`).
+operator for a customer's call. Keys and base URLs are always passed explicitly
+(`src/ai/provider-model.ts`), never read from the SDKs' own environment
+variables. Gateway calls send `zeroDataRetention` + `disallowPromptTraining`;
+direct OpenAI calls send `store: false`; otherwise retention and training follow
+the customer's contract. A stored key is only ever sent to the provider it was
+entered for: changing provider requires a new key.
 
 - **Precedence:** org key → operator env (`AI_GATEWAY_API_KEY` + `AI_MODEL`;
   leave either unset to turn the fallback off) → AI disabled. An unreadable
@@ -54,16 +58,16 @@ operator for a customer's call. Every call sends `zeroDataRetention` +
   Never reuse `AUTH_SECRET`: rotating sessions would brick stored keys and one
   compromise would expose both. There is no rotation machinery: changing the
   secret makes stored keys unreadable and admins re-enter them.
-- **Persistence:** `org_ai_settings` (one row per org: model, sealed envelope,
+- **Persistence:** `org_ai_settings` (one row per org: provider, model, sealed envelope,
   `key_last4`, `updated_by/at`) and `org_ai_settings_events` (`configured` /
   `removed` audit trail; the compliance evidence vocabulary is frozen and
   project-scoped, so org settings do not use it). Writes go through
   `withOrgAiWrite` (org-scoped advisory lock, `org.manage_ai` re-checked).
-- **Save:** a one-token probe through the gateway proves key + model before
+- **Save:** a short probe call to the provider proves key + model before
   anything is stored. Leaving the key blank keeps the stored one (model-only
   change); a concurrent key change aborts the save.
 - **Spend:** no in-app metering or cap. Per-user and per-org rate limits bound
-  call volume; the gateway account's own budget is the hard spend limit.
+  call volume; the provider account's own budget is the hard spend limit.
   Failures surface as the call's `PublicError`; no error state is stored.
 - **UI:** `/org` shows status, key/model form, removal and recent changes
   (members see status and model only; `org.manage_ai` edits). The finding page
@@ -76,7 +80,7 @@ operator for a customer's call. Every call sends `zeroDataRetention` +
 - Direction: `contract → { db, catalog, app }`.
 - Integration is direct: pages/actions call `src/server`, which calls
   `packages/db` and analysis-core.
-- `src/ai` depends only on the contract (plus its own gateway/fs helpers);
+- `src/ai` depends only on the contract (plus its own provider/fs helpers);
   `src/server` depends on `src/ai`.
 - Remediation legality lives in `src/core/requirements/remediation-lifecycle.ts`.
 - The finding-page beat model (`src/core/findings/finding-act.ts`) is UI policy

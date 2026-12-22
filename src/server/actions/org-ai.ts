@@ -11,6 +11,11 @@ import {
   upsertOrgAiSettings,
 } from "@complyloop/db/repo/org-ai-settings";
 
+import {
+  AI_PROVIDER_INFO,
+  AI_PROVIDERS,
+  type AiProvider,
+} from "@/ai/providers";
 import type { ActionState } from "@/core/actions/action-state";
 import { parseForm, requiredField } from "@/core/actions/validate";
 
@@ -28,6 +33,7 @@ const MAX_API_KEY_CHARS = 512;
 
 const saveOrgAiConfigInput = z.object({
   orgId: requiredField("Select an organization."),
+  provider: z.enum(AI_PROVIDERS, { error: "Select an AI provider." }),
   apiKey: z
     .string()
     .max(MAX_API_KEY_CHARS, { error: "That API key is too long." })
@@ -49,8 +55,17 @@ async function authorizeOrgAi(orgId: string): Promise<void> {
   await assertAiOrgRateLimit(orgId);
 }
 
-function storedKey(row: OrgAiSettingsRow | undefined): string {
-  if (!row) throw new PublicError("Enter your AI Gateway API key.");
+/** A stored key only ever goes back to the provider it was entered for. */
+function storedKey(
+  row: OrgAiSettingsRow | undefined,
+  provider: AiProvider,
+): string {
+  if (row?.provider !== provider) {
+    throw new PublicError(
+      `Enter your ${AI_PROVIDER_INFO[provider].label} API key.`,
+      "ai_key_required",
+    );
+  }
   try {
     return decryptOrgAiKey(row);
   } catch {
@@ -77,11 +92,11 @@ export async function saveOrgAiConfigAction(
     }
 
     const before = await loadOrgAiSettings(input.orgId);
-    const apiKey = input.apiKey ?? storedKey(before);
-    const validation = await validateAiKey(apiKey, input.model);
+    const apiKey = input.apiKey ?? storedKey(before, input.provider);
+    const validation = await validateAiKey(input.provider, apiKey, input.model);
     if (validation !== "ok") {
       throw new PublicError(
-        aiKeyValidationMessage(validation),
+        aiKeyValidationMessage(validation, input.provider),
         `ai_key_${validation}`,
       );
     }
@@ -102,6 +117,7 @@ export async function saveOrgAiConfigAction(
       const now = new Date().toISOString();
       await upsertOrgAiSettings(tx, {
         orgId: input.orgId,
+        provider: input.provider,
         model: input.model,
         ...sealed,
         keyLast4: lastFour(apiKey),
@@ -114,6 +130,7 @@ export async function saveOrgAiConfigAction(
         at: now,
         actor,
         action: "configured",
+        provider: input.provider,
         model: input.model,
       });
     });
@@ -140,6 +157,7 @@ export async function removeOrgAiConfigAction(
         at: new Date().toISOString(),
         actor,
         action: "removed",
+        provider: row.provider,
         model: row.model,
       });
     });

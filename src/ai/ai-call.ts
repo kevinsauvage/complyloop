@@ -13,7 +13,7 @@ import { PublicError } from "@complyloop/analysis-core/contract/public-error";
 import { redactSecrets, redactSourceSecrets } from "@/lib/redact";
 
 import type { AiConfig } from "./ai-config";
-import { GATEWAY_PROVIDER_OPTIONS } from "./gateway";
+import { AI_PROVIDER_OPTIONS } from "./provider-model";
 
 export interface AiErrorReport {
   code: string;
@@ -123,7 +123,7 @@ export async function aiCall<TSchema extends z.ZodType>(
   try {
     const { output } = await generateText({
       model: input.config.model,
-      providerOptions: input.config.providerOptions ?? GATEWAY_PROVIDER_OPTIONS,
+      providerOptions: input.config.providerOptions ?? AI_PROVIDER_OPTIONS,
       output: Output.object({ schema: input.schema }),
       ...(input.images?.length
         ? {

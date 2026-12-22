@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
@@ -15,6 +16,7 @@ const e2eEnv: Record<string, string> = {
   PORT: String(port),
   // Force the same secret used to mint cookies (globalSetup does not load .env.local).
   AUTH_SECRET: authSecret,
+  AI_KEYS_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   AUTH_GITHUB_ID: process.env.AUTH_GITHUB_ID ?? "e2e",
   AUTH_GITHUB_SECRET: process.env.AUTH_GITHUB_SECRET ?? "e2e",
   AUTH_URL: baseURL,

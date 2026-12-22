@@ -1,11 +1,24 @@
 import { desc, eq, sql } from "drizzle-orm";
 
 import type { DrizzleDb } from "../postgres.ts";
-import { orgAiSettings, orgAiSettingsEvents } from "../schema.ts";
+import {
+  ORG_AI_PROVIDERS,
+  orgAiSettings,
+  orgAiSettingsEvents,
+} from "../schema.ts";
+
+type OrgAiProvider = (typeof ORG_AI_PROVIDERS)[number];
+
+function storedProvider(value: string): OrgAiProvider {
+  const provider = ORG_AI_PROVIDERS.find((candidate) => candidate === value);
+  if (!provider) throw new Error(`Unknown stored AI provider: ${value}`);
+  return provider;
+}
 
 /** The key is an encrypted envelope sealed in `src/server/ai/secret-box.ts`. */
 export interface OrgAiSettingsRow {
   orgId: string;
+  provider: OrgAiProvider;
   model: string;
   iv: string;
   tag: string;
@@ -19,12 +32,12 @@ export async function findOrgAiSettings(
   db: DrizzleDb,
   orgId: string,
 ): Promise<OrgAiSettingsRow | undefined> {
-  const rows = await db
+  const [row] = await db
     .select()
     .from(orgAiSettings)
     .where(eq(orgAiSettings.orgId, orgId))
     .limit(1);
-  return rows[0];
+  return row && { ...row, provider: storedProvider(row.provider) };
 }
 
 export async function upsertOrgAiSettings(
@@ -67,6 +80,7 @@ export interface OrgAiSettingsEventRow {
   at: string;
   actor: string;
   action: OrgAiEventAction;
+  provider: OrgAiProvider;
   model: string | null;
 }
 
@@ -88,5 +102,9 @@ export async function listOrgAiSettingsEvents(
     .where(eq(orgAiSettingsEvents.orgId, orgId))
     .orderBy(desc(orgAiSettingsEvents.at))
     .limit(limit);
-  return rows.map((row) => ({ ...row, action: eventAction(row.action) }));
+  return rows.map((row) => ({
+    ...row,
+    action: eventAction(row.action),
+    provider: storedProvider(row.provider),
+  }));
 }

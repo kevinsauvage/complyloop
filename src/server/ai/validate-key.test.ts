@@ -1,7 +1,7 @@
 import { generateText } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GATEWAY_PROVIDER_OPTIONS } from "@/ai/gateway";
+import { AI_PROVIDER_OPTIONS } from "@/ai/provider-model";
 
 import {
   aiKeyValidationMessage,
@@ -31,23 +31,29 @@ function named(name: string, statusCode?: number): Error {
 describe("validateAiKey", () => {
   it("accepts a key whose probe answers, with zero-retention routing", async () => {
     generate.mockResolvedValue({ text: "OK" } as never);
-    await expect(validateAiKey("vck_x", "openai/gpt-5")).resolves.toBe("ok");
+    await expect(
+      validateAiKey("gateway", "vck_x", "openai/gpt-5"),
+    ).resolves.toBe("ok");
     expect(generate).toHaveBeenCalledWith(
-      expect.objectContaining({ providerOptions: GATEWAY_PROVIDER_OPTIONS }),
+      expect.objectContaining({ providerOptions: AI_PROVIDER_OPTIONS }),
     );
   });
 
   it("classifies the probe failure", async () => {
     generate.mockRejectedValueOnce(named("GatewayAuthenticationError"));
-    await expect(validateAiKey("vck_x", "m")).resolves.toBe("auth_failed");
+    await expect(validateAiKey("gateway", "vck_x", "m")).resolves.toBe(
+      "auth_failed",
+    );
 
     generate.mockRejectedValueOnce(named("GatewayModelNotFoundError"));
-    await expect(validateAiKey("vck_x", "m")).resolves.toBe(
+    await expect(validateAiKey("gateway", "vck_x", "m")).resolves.toBe(
       "model_unavailable",
     );
 
     generate.mockRejectedValueOnce(new TypeError("fetch failed"));
-    await expect(validateAiKey("vck_x", "m")).resolves.toBe("network");
+    await expect(validateAiKey("gateway", "vck_x", "m")).resolves.toBe(
+      "network",
+    );
   });
 
   it("gives a distinct message per failure code", () => {
@@ -57,12 +63,13 @@ describe("validateAiKey", () => {
           "ok",
           "auth_failed",
           "model_unavailable",
+          "quota",
           "network",
           "unknown",
         ] as const
-      ).map((code) => aiKeyValidationMessage(code)),
+      ).map((code) => aiKeyValidationMessage(code, "openai")),
     );
-    expect(messages.size).toBe(5);
+    expect(messages.size).toBe(6);
   });
 });
 
@@ -86,6 +93,29 @@ describe("classifyAiKeyFailure", () => {
     expect(classifyAiKeyFailure(named("APICallError", 404))).toBe(
       "model_unavailable",
     );
+  });
+
+  it.each([
+    ["a bad Google key", 400, '{"reason":"API_KEY_INVALID"}', "auth_failed"],
+    [
+      "a bad Mistral model",
+      400,
+      '{"type":"invalid_model"}',
+      "model_unavailable",
+    ],
+    ["an empty OpenAI account", 429, '{"code":"insufficient_quota"}', "quota"],
+    [
+      "an empty Anthropic balance",
+      400,
+      "Your credit balance is too low",
+      "quota",
+    ],
+    ["a rate limit", 429, "", "quota"],
+  ])("classifies %s", (_name, statusCode, responseBody, expected) => {
+    const error = Object.assign(named("AI_APICallError", statusCode), {
+      responseBody,
+    });
+    expect(classifyAiKeyFailure(error)).toBe(expected);
   });
 
   it("classifies network failures and leaves the rest unknown", () => {

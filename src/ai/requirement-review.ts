@@ -47,7 +47,7 @@ export interface RequirementReviewResult {
 }
 
 const VISION_MODEL_PATTERN =
-  /(?:^|\/)(?:claude-|gpt-4o|gpt-4\.1|gpt-5|o[134]\b|gemini-|grok-.*vision|pixtral|llama-4|qwen.*vl)/i;
+  /(?:^|\/)(?:claude-|gpt-4o|gpt-4\.1|gpt-5|o[134]\b|gemini-|grok-.*vision|pixtral|ministral-(?:8b|14b)-latest|mistral-(?:5|medium|large-(?:latest|4|2512))|llama-4|qwen.*vl)/i;
 
 export function modelAcceptsImages(modelId: string): boolean {
   return VISION_MODEL_PATTERN.test(modelId);

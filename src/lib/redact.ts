@@ -16,6 +16,7 @@ const TOKEN_SHAPES: readonly Redaction[] = [
   [/\bAIza[0-9A-Za-z_-]{35}\b/g, "***"],
   [/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9._-]{16,}/g, "***"],
   [/\bvck_[A-Za-z0-9_-]{8,}/g, "***"],
+  [/\bAQ\.[A-Za-z0-9_-]{20,}/g, "***"],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "***"],
 ];
 
