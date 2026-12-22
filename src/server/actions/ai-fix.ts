@@ -17,11 +17,8 @@ import {
 } from "../assessment/ai-fix";
 import { getSession } from "../auth-session";
 import { assertAiOrgRateLimit, assertAiRateLimit } from "../rate-limit";
-import {
-  controlById,
-  requireFinding,
-  requireProjectAccess,
-} from "../workspace/workspace";
+import { controlById } from "../workspace/control";
+import { requireFinding, requireProjectAccess } from "../workspace/workspace";
 import { withProjectTx } from "../workspace/workspace-write";
 import { COMPLIANCE_LOOP_ROUTES } from "./refresh-routes";
 import { refresh } from "./shared";

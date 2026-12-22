@@ -26,8 +26,8 @@ import {
 
 import { prepareOrgOwnAiCall } from "../ai/ai-config";
 import { reportError } from "../observability";
+import { controlById } from "../workspace/control";
 import { withProjectLockForWorker } from "../workspace/db";
-import { controlById } from "../workspace/workspace";
 
 const NO_PAGES_MESSAGE =
   "None of the configured pages could be loaded, so there was nothing to review. Check the live site URL and routes.";

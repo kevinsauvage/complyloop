@@ -24,8 +24,8 @@ import { prepareAiCallForOrg, prepareOrgOwnAiCall } from "../ai/ai-config";
 import { getSession } from "../auth-session";
 import { reportError } from "../observability";
 import { assertAiOrgRateLimit, assertAiRateLimit } from "../rate-limit";
+import { controlById } from "../workspace/control";
 import {
-  controlById,
   requireFinding,
   requireProjectAccess,
   requireRemediationForFinding,

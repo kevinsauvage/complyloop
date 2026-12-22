@@ -49,8 +49,9 @@ import {
 } from "../assessment/human-review-findings";
 import { failReviewInTx } from "../assessment/review-state";
 import { assertAiReviewRateLimit } from "../rate-limit";
+import { controlById } from "../workspace/control";
 import { controlsInScope } from "../workspace/project-scope";
-import { controlById, requireAiReview } from "../workspace/workspace";
+import { requireAiReview } from "../workspace/workspace";
 import { withProjectTx } from "../workspace/workspace-write";
 import { projectIdForRequirement } from "./define-action";
 import { COMPLIANCE_LOOP_ROUTES } from "./refresh-routes";

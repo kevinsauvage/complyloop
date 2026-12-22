@@ -22,8 +22,8 @@ import { createProjectPullRequest } from "../github/github-connector";
 import { reportError } from "../observability";
 import { assertPrRateLimit } from "../rate-limit";
 import { listEvidenceForFindingScoped } from "../reporting/evidence-queries";
+import { controlById } from "../workspace/control";
 import {
-  controlById,
   requireFinding,
   requireProjectAccess,
   requireRemediationForFinding,

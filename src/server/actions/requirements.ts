@@ -33,8 +33,8 @@ import {
 import { refreshRequirementsForControls } from "../assessment/assessment-status";
 import { recordHumanPass } from "../assessment/human-pass";
 import { assertRequirementsRateLimit } from "../rate-limit";
+import { controlById } from "../workspace/control";
 import { stampEvidenceActor } from "../workspace/project-rows";
-import { controlById } from "../workspace/workspace";
 import type { ProjectTx } from "../workspace/workspace-write";
 import { projectIdForRequirement, runProjectAction } from "./define-action";
 

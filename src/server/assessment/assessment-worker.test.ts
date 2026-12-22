@@ -30,10 +30,11 @@ const acquireNamedPostgresAdvisoryLock = vi.hoisted(() => vi.fn());
 const transaction = vi.hoisted(() => vi.fn());
 const runRemediationVerifyJob = vi.hoisted(() => vi.fn());
 const runRequirementReviewJob = vi.hoisted(() => vi.fn());
+const failQueuedReview = vi.hoisted(() => vi.fn());
 
 vi.mock("./requirement-review-worker", () => ({
   runRequirementReviewJob,
-  failQueuedReview: vi.fn(),
+  failQueuedReview,
 }));
 
 vi.mock("./remediation-verify-worker", () => ({
@@ -415,6 +416,23 @@ describe("settleRunningAssessmentJob", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("survives a review that cannot be marked failed", async () => {
+    runRequirementReviewJob.mockRejectedValueOnce(new Error("broken module"));
+    failQueuedReview.mockRejectedValueOnce(new Error("broken module"));
+    failAssessmentJob.mockResolvedValueOnce("failed");
+
+    await expect(
+      settleRunningAssessmentJob(
+        job({
+          trigger: "review_requirement",
+          attempts: 3,
+          payload: { reviewId: "r1" },
+        }),
+      ),
+    ).resolves.toEqual({ kind: "failed", jobId: "job-1" });
+    expect(failQueuedReview).toHaveBeenCalledWith("r1");
   });
 
   it("keeps an AI review job alive while the review runs", async () => {

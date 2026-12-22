@@ -248,8 +248,19 @@ async function settleRunningReviewJob(
     const status = await failAssessmentJob(job, error);
     if (status === "cancelled") return { kind: "cancelled", jobId: job.id };
     if (status === "failed") {
-      const { failQueuedReview } = await import("./requirement-review-worker");
-      await failQueuedReview(reviewId);
+      // Throwing here would stop the whole worker, and every other job with it.
+      try {
+        const { failQueuedReview } =
+          await import("./requirement-review-worker");
+        await failQueuedReview(reviewId);
+      } catch (settleError) {
+        reportError(settleError, {
+          code: "requirement_review_settle_failed",
+          jobId: job.id,
+          projectId: job.projectId,
+          reviewId,
+        });
+      }
     }
     reportError(error, {
       code:

@@ -2,7 +2,6 @@ import "server-only";
 
 import { cache } from "react";
 
-import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
 import type { RequirementAiReview } from "@complyloop/analysis-core/contract/ai-review";
 import type {
   Alert,
@@ -11,7 +10,6 @@ import type {
   Requirement,
 } from "@complyloop/analysis-core/contract/entities";
 import type {
-  Control,
   Organization,
   Project,
 } from "@complyloop/analysis-core/contract/project-types";
@@ -157,14 +155,6 @@ export async function viewerCanViewProject(
   } catch {
     return false;
   }
-}
-
-export function controlById(controlId: string): Control {
-  const control = shippedCatalog().controls.find(
-    (candidate) => candidate.id === controlId,
-  );
-  if (!control) throw new PublicError("Unknown control.");
-  return control;
 }
 
 export const requireFinding = cache(
