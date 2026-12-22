@@ -115,6 +115,9 @@ vi.mock("./target-size-enhanced.js", () => ({
   targetSizeEnhancedViolation: mocks.targetSizeEnhancedViolation,
 }));
 
+vi.mock("./block-writes.js", () => ({
+  silenceSockets: vi.fn(async () => () => undefined),
+}));
 vi.mock("../runtime-navigation.js", () => ({
   gotoForRuntimeAudit: vi.fn(async () => undefined),
 }));

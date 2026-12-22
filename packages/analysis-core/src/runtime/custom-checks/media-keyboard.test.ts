@@ -28,7 +28,7 @@ describe("mediaKeyboardViolation", () => {
             const media = document.querySelector("audio");
             return media instanceof HTMLMediaElement && media.readyState >= 1;
           });
-          const violation = await mediaKeyboardViolation(page);
+          const { violation } = await mediaKeyboardViolation(page);
           expect(violation?.id).toBe("media-keyboard");
           const node = violation!.nodes[0]!;
           expect(node.target).toEqual(["html > body > audio"]);
@@ -61,7 +61,10 @@ describe("mediaKeyboardViolation", () => {
           await page.waitForFunction(
             () => (document.querySelector("audio")?.readyState ?? 0) >= 1,
           );
-          expect(await mediaKeyboardViolation(page)).toBeNull();
+          expect(await mediaKeyboardViolation(page)).toEqual({
+            violation: null,
+            untested: false,
+          });
           expect(
             await page.evaluate(() => {
               const audio = document.querySelector("audio");
@@ -70,6 +73,28 @@ describe("mediaKeyboardViolation", () => {
           ).toEqual([true, false]);
         },
       );
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "says untested for a player that cannot load, and still checks the ones after it",
+    async () => {
+      const broken =
+        '<audio controls src="data:audio/wav;base64,AAAA"></audio>';
+      expect(
+        await withProbePage(
+          `<!doctype html><body>${broken}</body>`,
+          mediaKeyboardViolation,
+        ),
+      ).toEqual({ violation: null, untested: true });
+      const { violation } = await withProbePage(
+        `<!doctype html><body>${broken}<audio controls id="second" tabindex="-1" preload="none" src="${TINY_WAV}"></audio></body>`,
+        mediaKeyboardViolation,
+      );
+      expect(violation?.nodes.map((node) => node.target[0])).toEqual([
+        "#second",
+      ]);
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

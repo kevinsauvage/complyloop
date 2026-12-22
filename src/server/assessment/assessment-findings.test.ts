@@ -711,7 +711,7 @@ describe("shouldResolveOpenFinding", () => {
       truncated: true,
       visited: new Set(["/", "/crawled"]),
       reached: new Set(["/", "/crawled"]),
-      skippedByQuota: new Set<string>(),
+      unchecked: new Set<string>(),
       read: new Set(["/", "/crawled"]),
       complete: true,
     };
@@ -719,7 +719,7 @@ describe("shouldResolveOpenFinding", () => {
     expect(
       shouldResolveOpenFinding({
         ...audit,
-        linkCrawl: { ...crawl, skippedByQuota: new Set(["/gone"]) },
+        linkCrawl: { ...crawl, unchecked: new Set(["/gone"]) },
       }),
     ).toBe(false);
     expect(
@@ -750,7 +750,7 @@ describe("shouldResolveOpenFinding", () => {
       truncated: false,
       visited: new Set(["/"]),
       reached: new Set(["/"]),
-      skippedByQuota: new Set<string>(),
+      unchecked: new Set<string>(),
       read: new Set(["/"]),
       complete: true,
     };
@@ -790,7 +790,7 @@ describe("shouldResolveOpenFinding", () => {
         truncated: false,
         visited: new Set(["/"]),
         reached: new Set(["/"]),
-        skippedByQuota: new Set<string>(),
+        unchecked: new Set<string>(),
         read: new Set(["/"]),
         complete: true,
       },

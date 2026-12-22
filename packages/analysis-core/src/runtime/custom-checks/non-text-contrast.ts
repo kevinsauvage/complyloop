@@ -7,7 +7,7 @@ import {
   pageEvaluateWithHitCapture,
 } from "./hit-capture-evaluate.ts";
 import { NON_TEXT_CONTRAST_CONTROL_SELECTOR } from "./interactive-control-selectors.ts";
-import type { CustomViolation, CustomViolationNode } from "./types.ts";
+import type { CustomViolationNode, PartialResult } from "./types.ts";
 
 export function relativeLuminance([r, g, b]: [number, number, number]): number {
   const channel = (c: number) => {
@@ -147,7 +147,8 @@ export const WEAK_BOUNDARY_SRC = `(function weakBoundarySource() {
   return (el) => weakBoundaryRatio(el, parseCssColor, contrastRatio, backgroundRgb, contentIdentifiesControl);
 })()`;
 
-const MAX_HOVER = 12;
+const HOVER_BUDGET_MS = 20_000;
+const HOVER_TRIES = 3;
 const MAX_NODES = 5;
 
 interface ContrastHit extends CapturedHit {
@@ -157,7 +158,7 @@ interface ContrastHit extends CapturedHit {
 
 export async function nonTextContrastViolation(
   page: Page,
-): Promise<CustomViolation | null> {
+): Promise<PartialResult> {
   const {
     violations: initial,
     controlCount,
@@ -170,35 +171,26 @@ export async function nonTextContrastViolation(
   const hits: ContrastHit[] = [...initial];
 
   const locators = page.locator(NON_TEXT_CONTRAST_CONTROL_SELECTOR);
-  const hoverCount = Math.min(await locators.count(), MAX_HOVER);
-  for (
-    let index = 0;
-    index < hoverCount && hits.length < MAX_NODES;
-    index += 1
-  ) {
-    const locator = locators.nth(index);
-    if (!(await locator.isVisible())) continue;
-    if (await locator.isDisabled()) continue;
-    try {
-      await locator.hover({ timeout: 800 });
-    } catch {
+  const lookalikes = await groupLookalikes(locators);
+  const deadline = Date.now() + HOVER_BUDGET_MS;
+  let untested = false;
+  for (const indexes of lookalikes) {
+    if (hits.length >= MAX_NODES) break;
+    if (Date.now() > deadline) {
+      untested = true;
+      break;
+    }
+    const hovered = await hoverFirstReachable(locators, indexes);
+    if (!hovered) {
+      untested = true;
       continue;
     }
-    const hoverHit = await collectHoverHit(locator);
+    const hoverHit = await collectHoverHit(hovered);
     await page.mouse.move(0, 0);
-    if (!hoverHit) continue;
-    if (
-      hits.some(
-        (existing) =>
-          existing.selector === hoverHit.selector && existing.state === "hover",
-      )
-    ) {
-      continue;
-    }
-    hits.push(hoverHit);
+    if (hoverHit) hits.push(hoverHit);
   }
 
-  if (hits.length === 0) return null;
+  if (hits.length === 0) return { violation: null, untested };
 
   const nodes: CustomViolationNode[] = hits.slice(0, MAX_NODES).map((hit) => ({
     html: hit.html,
@@ -207,13 +199,67 @@ export async function nonTextContrastViolation(
   }));
 
   return {
-    id: "non-text-contrast",
-    impact: "serious",
-    description:
-      "UI control chrome does not meet 3:1 contrast against its background in default, hover, or selected state (WCAG 1.4.11).",
-    help: "Increase border or adjacent background contrast for interactive controls in every non-disabled state.",
-    nodes,
+    untested,
+    violation: {
+      id: "non-text-contrast",
+      impact: "serious",
+      description:
+        "UI control chrome does not meet 3:1 contrast against its background in default, hover, or selected state (WCAG 1.4.11).",
+      help: "Increase border or adjacent background contrast for interactive controls in every non-disabled state.",
+      nodes,
+    },
   };
+}
+
+/** Rendered, enabled controls, grouped by what a stylesheet can select them on: one hover per group. */
+function groupLookalikes(locators: Locator): Promise<number[][]> {
+  return locators.evaluateAll((controls) => {
+    const groups = new Map<string, number[]>();
+    controls.forEach((el, index) => {
+      const box = el.getBoundingClientRect();
+      // Skip links parked outside the page: no pointer can ever reach them.
+      const offPage =
+        box.right + window.scrollX <= 0 ||
+        box.bottom + window.scrollY <= 0 ||
+        (box.width <= 1 && box.height <= 1);
+      if (
+        offPage ||
+        el.matches(':disabled, [aria-disabled="true"]') ||
+        el.getClientRects().length === 0 ||
+        getComputedStyle(el).visibility === "hidden"
+      ) {
+        return;
+      }
+      const look = [el, el.parentElement]
+        .map((node) => {
+          const copy = node?.cloneNode(false) as Element | undefined;
+          for (const name of ["href", "aria-label", "title", "name", "value"]) {
+            copy?.removeAttribute(name);
+          }
+          return copy?.outerHTML ?? "";
+        })
+        .join("");
+      const key = `${look}${getComputedStyle(el).backgroundColor}${getComputedStyle(el).borderColor}`;
+      groups.set(key, [...(groups.get(key) ?? []), index]);
+    });
+    return [...groups.values()];
+  });
+}
+
+async function hoverFirstReachable(
+  locators: Locator,
+  indexes: readonly number[],
+): Promise<Locator | null> {
+  for (const index of indexes.slice(0, HOVER_TRIES)) {
+    const locator = locators.nth(index);
+    try {
+      await locator.hover({ timeout: 800 });
+      return locator;
+    } catch {
+      // Covered or moving: try the next one that looks the same.
+    }
+  }
+  return null;
 }
 
 async function collectCurrentHits(page: Page): Promise<{

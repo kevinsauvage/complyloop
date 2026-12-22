@@ -26,6 +26,11 @@ describe("assertResetAllowed", () => {
       `${LOCAL}?host=db.example.test`,
       ["--confirm", "shop"],
     ],
+    [
+      "an address set by parameter",
+      `${LOCAL}?hostaddr=203.0.113.9`,
+      ["--confirm", "shop"],
+    ],
   ])("refuses %s, without printing the password", (_name, url, args) => {
     let message = "";
     try {

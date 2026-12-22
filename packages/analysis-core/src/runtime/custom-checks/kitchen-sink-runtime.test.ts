@@ -27,7 +27,7 @@ import { reflowViolation } from "./reflow";
 import { supplementaryContentKeyboardViolation } from "./supplementary-content-keyboard";
 import { targetSizeEnhancedViolation } from "./target-size-enhanced";
 import { textSpacingRuntimeViolation } from "./text-spacing-runtime";
-import type { CustomViolation } from "./types";
+import type { CustomViolation, PartialResult } from "./types";
 import { widgetKeyboardViolations } from "./widget-keyboard";
 
 registerPlaywrightBrowserTeardown();
@@ -46,13 +46,13 @@ const TINY_WAV =
 
 type Probe = (
   page: Page,
-) => Promise<CustomViolation | CustomViolation[] | null>;
+) => Promise<CustomViolation | CustomViolation[] | PartialResult | null>;
 
 async function expectProbeFires(html: string, probe: Probe, id: CheckId) {
   await withProbePage(html, async (page) => {
     const result = await probe(page);
-    const violations =
-      result == null ? [] : Array.isArray(result) ? result : [result];
+    const found = result && "untested" in result ? result.violation : result;
+    const violations = found ? [found].flat() : [];
     expect(violations.some((violation) => violation.id === id)).toBe(true);
   });
 }
@@ -97,7 +97,7 @@ describe("kitchen-sink custom probes", () => {
             const media = document.querySelector("audio");
             return media instanceof HTMLMediaElement && media.readyState >= 1;
           });
-          const violation = await mediaKeyboardViolation(page);
+          const { violation } = await mediaKeyboardViolation(page);
           expect(violation?.id).toBe("media-keyboard");
         },
       );

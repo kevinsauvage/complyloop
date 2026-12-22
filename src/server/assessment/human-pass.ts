@@ -24,7 +24,7 @@ export async function recordHumanPass(
   const { requirement, control, note, actor, aiReview } = input;
   const { projectId, controlId } = requirement;
   const passNote = aiReview
-    ? `AI-assisted review ${aiReview.id} (${aiReview.model}): ${note}`
+    ? `AI-assisted review ${aiReview.id} (${aiReview.model ?? "unknown model"}): ${note}`
     : note;
   await resolveOpenHumanReviewFindings(
     tx,

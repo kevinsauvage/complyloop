@@ -44,6 +44,9 @@ describe("redactSecrets", () => {
     expect(redactSecrets('{"client_secret":"plainvalue"}')).toBe(
       '{"client_secret":"***"}',
     );
+    expect(redactSecrets('password: "correct horse battery", id: 1')).toBe(
+      'password: "***", id: 1',
+    );
   });
 });
 

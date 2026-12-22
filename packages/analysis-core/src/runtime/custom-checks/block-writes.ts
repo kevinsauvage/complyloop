@@ -1,8 +1,8 @@
-import type { Page } from "playwright-core";
+import type { Frame, Page, Worker } from "playwright-core";
 
 /**
- * Second layer behind `blockWriteRequests`: it also stops native submits, and socket messages,
- * which no request route sees.
+ * Second layer behind `blockWriteRequests`: it also stops native submits before
+ * the page leaves.
  */
 function installWriteGuard(): void {
   const guarded = window as unknown as { __complyloopWriteGuard?: boolean };
@@ -47,7 +47,6 @@ function installWriteGuard(): void {
   };
 
   navigator.sendBeacon = () => false;
-  WebSocket.prototype.send = () => undefined;
 
   // Bubble phase on `window`: the page's own submit handlers run first.
   window.addEventListener("submit", (event) => event.preventDefault());
@@ -59,4 +58,29 @@ export async function withBlockedWrites<T>(
 ): Promise<T> {
   await page.evaluate(installWriteGuard);
   return run();
+}
+
+function silence(target: Frame | Worker): Promise<void> {
+  return (target as Frame).evaluate(() => {
+    globalThis.WebSocket.prototype.send = () => undefined;
+  });
+}
+
+/** No request route sees socket messages, so they are dropped in every frame and worker. */
+export async function silenceSockets(page: Page): Promise<() => void> {
+  // A frame or worker that is already gone cannot send anything.
+  const onNew = (target: Frame | Worker) =>
+    void silence(target).catch(() => undefined);
+  page.on("framenavigated", onNew);
+  page.on("worker", onNew);
+  await silence(page.mainFrame());
+  await Promise.all(
+    [...page.frames().slice(1), ...page.workers()].map((target) =>
+      silence(target).catch(() => undefined),
+    ),
+  );
+  return () => {
+    page.off("framenavigated", onNew);
+    page.off("worker", onNew);
+  };
 }

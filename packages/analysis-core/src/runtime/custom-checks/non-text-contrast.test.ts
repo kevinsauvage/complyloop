@@ -38,7 +38,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "flags a control whose hover border drops below 3:1",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><head><style>
           .ok { border: 2px solid #000; background: #fff; width: 40px; height: 40px; }
@@ -60,7 +60,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "flags a selected control whose chrome drops below 3:1",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><head><style>
           [aria-pressed="false"] { border: 2px solid #000; background: #fff; width: 40px; height: 40px; }
@@ -82,7 +82,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "does not fail a quiet border when visible text identifies the control",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body style="background:#09090b">
           <a href="#x" style="display:inline-block;padding:8px 16px;color:#e4e4e7;border:1px solid #3f3f46">Read more</a>
@@ -98,7 +98,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "does not fail a quiet border around an icon-only control",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body style="background:#09090b">
           <button aria-label="Next" style="width:44px;height:44px;color:#e4e4e7;border:1px solid #3f3f46">
@@ -116,7 +116,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "still fails when the identifying text is itself below 3:1",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body style="background:#fff">
           <button style="color:#eee;border:2px solid #eee;background:#fff">Hidden label</button>
@@ -132,7 +132,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "ignores controls that are not rendered at this viewport",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body style="background:#fff">
           <button aria-label="Menu" style="display:none;width:44px;height:44px;border:1px solid #eee"></button>
@@ -151,7 +151,7 @@ describe("nonTextContrastViolation interactive states", () => {
       // A 30% black fill on white composites to ~#b3b3b3: a #555 border is
       // ~4.4:1 against it. Measured as a solid #000 fill (the old reading), the
       // same border would be ~2.8:1 and wrongly fail.
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body style="background:#fff">
           <input aria-label="Email" style="width:200px;height:44px;border:2px solid #555;background:rgba(0,0,0,0.3)" />
@@ -167,7 +167,7 @@ describe("nonTextContrastViolation interactive states", () => {
   it.skipIf(!chromiumExecutableAvailable())(
     "does not fail disabled chrome (WCAG 1.4.11 inactive exception)",
     async () => {
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `
         <!doctype html><html lang="en"><body>
           <button disabled style="border:2px solid #eee;background:#fff">Off</button>
@@ -187,7 +187,7 @@ describe("nonTextContrastViolation boundaries", () => {
     async () => {
       const button = (id: string, style: string) =>
         `<button id="${id}" aria-label="${id}" style="width:40px;height:40px;${style}"></button>`;
-      const violation = await withProbePage(
+      const { violation } = await withProbePage(
         `<!doctype html><html lang="en"><body style="background:#fff">
           ${button("dark-on-dark", "background:#111;border:2px solid #222")}
           ${button("white-fill", "background:#fff;border:2px solid #000")}
@@ -200,6 +200,41 @@ describe("nonTextContrastViolation boundaries", () => {
         "#pale",
         "#pale",
       ]);
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "hovers every kind of control, and says untested for one it cannot reach",
+    async () => {
+      const buttons = Array.from(
+        { length: 30 },
+        (_, i) => `<button class="b${i}" aria-label="b${i}"></button>`,
+      ).join("");
+      const page = (extra: string) =>
+        `<!doctype html><body style="background:#fff"><style>
+          button { width:40px; height:40px; background:#fff; border:2px solid #000 }
+          ${extra}</style>${buttons}</body>`;
+      const late = await withProbePage(
+        page(".b29:hover { border-color:#eee }"),
+        nonTextContrastViolation,
+      );
+      expect(late.violation?.nodes.map((node) => node.failureSummary)).toEqual([
+        expect.stringContaining("hover"),
+      ]);
+      const covered = await withProbePage(
+        `<!doctype html><body style="background:#fff">
+          <a href="#main" style="position:absolute;left:-999px">Skip</a>
+          <button aria-label="x" style="width:40px;height:40px;background:#fff;border:2px solid #000"></button>
+          <div style="position:fixed;inset:0"></div></body>`,
+        nonTextContrastViolation,
+      );
+      expect(covered).toEqual({ violation: null, untested: true });
+      const skipLink = await withProbePage(
+        '<!doctype html><body><a href="#main" style="position:absolute;left:-999px">Skip</a></body>',
+        nonTextContrastViolation,
+      );
+      expect(skipLink).toEqual({ violation: null, untested: false });
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );

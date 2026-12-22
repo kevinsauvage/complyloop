@@ -149,7 +149,7 @@ describe("brokenLinkFindingsForUrls", () => {
     expect(crawl.complete).toBe(true);
     expect(crawl.truncated).toBe(true);
     expect([...crawl.reached]).toEqual(["/", "/a"]);
-    expect([...crawl.skippedByQuota]).toEqual(["/b?x=1"]);
+    expect([...crawl.unchecked]).toEqual(["/b?x=1"]);
   });
 
   it("is incomplete when an audited page did not answer", async () => {
@@ -176,6 +176,31 @@ describe("brokenLinkFindingsForUrls", () => {
     expect([...crawl.visited]).toEqual(["/"]);
     expect([...crawl.reached]).toEqual([]);
   });
+
+  it.each([undefined, 0, 401, 403, 429])(
+    "does not call a link broken when the site answers %s",
+    async (status) => {
+      checkMock.mockResolvedValueOnce({
+        passed: false,
+        links: [
+          {
+            url: "https://app.example/busy",
+            parent: "https://app.example/",
+            state: "BROKEN",
+            status,
+          },
+        ],
+      });
+      const { findings, crawl } = await brokenLinkFindingsForUrls([
+        "https://app.example/",
+      ]);
+      expect(findings).toEqual([]);
+      expect(crawl.truncated).toBe(true);
+      // Neither a pass nor proof that an earlier finding is fixed.
+      expect(crawl.complete).toBe(false);
+      expect([...crawl.unchecked]).toEqual(["/busy"]);
+    },
+  );
 
   it("bounds the recursive crawl with a timeout, concurrency, and URL quota", async () => {
     checkMock.mockClear();

@@ -51,4 +51,18 @@ describe("dialogFocusViolations", () => {
     },
     PLAYWRIGHT_TEST_TIMEOUT_MS,
   );
+
+  it.skipIf(!chromiumExecutableAvailable())(
+    "asks for a review when Tab reaches nothing",
+    async () => {
+      const violations = await withProbePage(
+        '<!doctype html><body><div role="dialog" aria-modal="true"><p>Text only</p></div></body>',
+        dialogFocusViolations,
+      );
+      expect(violations).toMatchObject([
+        { id: "dialog-keyboard", advisory: true },
+      ]);
+    },
+    PLAYWRIGHT_TEST_TIMEOUT_MS,
+  );
 });

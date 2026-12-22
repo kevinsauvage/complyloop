@@ -50,7 +50,7 @@ export async function dialogFocusViolations(
       if (where === "inside") entered = true;
       escaped = where === "outside";
     }
-    if (!escaped) continue;
+    if (entered && !escaped) continue;
 
     const hit = await pageEvaluateWithHitCapture(
       page,
@@ -67,33 +67,43 @@ export async function dialogFocusViolations(
       elementLabel: hit.elementLabel,
     };
     violations.push(
-      entered
+      !escaped
         ? {
-            id: "keyboard-trap",
-            impact: "critical",
-            description: "Tab focus leaks out of an open modal dialog.",
-            help: "A modal dialog must keep keyboard focus inside it while open (WCAG 2.4.3 / RGAA 7.1).",
-            nodes: [
-              {
-                ...node,
-                failureSummary:
-                  "Tab carried focus outside the modal while it is still open.",
-              },
-            ],
-          }
-        : {
             id: "dialog-keyboard",
             impact: "serious",
+            advisory: true,
             description:
-              "A modal dialog is open but Tab reaches the page behind it first.",
-            help: "While a modal dialog is open, keyboard focus must be in it so keyboard and screen-reader users can operate it (WCAG 2.4.3 / RGAA 7.1).",
-            nodes: [
-              {
-                ...node,
-                failureSummary: "Tab went to the page behind the open modal.",
-              },
-            ],
-          },
+              "A modal dialog is open but Tab reaches nothing, in it or behind it.",
+            help: "Check that keyboard users can read and close this dialog (WCAG 2.4.3 / RGAA 7.1).",
+            nodes: [node],
+          }
+        : entered
+          ? {
+              id: "keyboard-trap",
+              impact: "critical",
+              description: "Tab focus leaks out of an open modal dialog.",
+              help: "A modal dialog must keep keyboard focus inside it while open (WCAG 2.4.3 / RGAA 7.1).",
+              nodes: [
+                {
+                  ...node,
+                  failureSummary:
+                    "Tab carried focus outside the modal while it is still open.",
+                },
+              ],
+            }
+          : {
+              id: "dialog-keyboard",
+              impact: "serious",
+              description:
+                "A modal dialog is open but Tab reaches the page behind it first.",
+              help: "While a modal dialog is open, keyboard focus must be in it so keyboard and screen-reader users can operate it (WCAG 2.4.3 / RGAA 7.1).",
+              nodes: [
+                {
+                  ...node,
+                  failureSummary: "Tab went to the page behind the open modal.",
+                },
+              ],
+            },
     );
   }
   return violations;

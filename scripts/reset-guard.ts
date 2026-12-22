@@ -1,3 +1,5 @@
+/** Connection parameters that can point somewhere else than the host in the URL. */
+const HOST_PARAMS = ["host", "hostaddr", "service"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Throws unless the database is on this machine and was named on the command line. */
@@ -7,7 +9,10 @@ export function assertResetAllowed(
 ): { host: string; database: string } {
   const target = new URL(url);
   const database = decodeURIComponent(target.pathname.slice(1));
-  if (!LOCAL_HOSTS.has(target.hostname) || target.searchParams.has("host")) {
+  if (
+    !LOCAL_HOSTS.has(target.hostname) ||
+    HOST_PARAMS.some((name) => target.searchParams.has(name))
+  ) {
     throw new Error(
       `Refusing to wipe "${database}" on ${target.hostname}: db:reset only runs on a local database.`,
     );

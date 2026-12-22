@@ -27,6 +27,10 @@ const TEXT_REDACTIONS: readonly Redaction[] = [
   [/(authorization\s*[:=]\s*(?:bearer|basic|token)\s+)\S+/gi, "$1***"],
   [/\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 ***"],
   [
+    new RegExp(`(${SECRET_NAME}["']?\\s*[:=]\\s*)(["'])[^"'\\n]+\\2`, "gi"),
+    "$1$2***$2",
+  ],
+  [
     new RegExp(`(${SECRET_NAME}["']?\\s*[:=]\\s*)(["']?)[^\\s"',}]+`, "gi"),
     "$1$2***",
   ],

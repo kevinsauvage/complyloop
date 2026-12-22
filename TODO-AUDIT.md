@@ -388,6 +388,10 @@ requirement stays "failed" until a person dismisses the finding.
 
 - [x] "Create pull request" could never work: branch calls used `refs/heads/…` where GitHub expects `heads/…`.
 - [x] A finding seen again kept its first explanation, even when the check now said something else.
+- [x] Links the site refused or did not answer (rate limit, sign-in, timeout) were reported as broken.
+- [x] Independent review: only the first loaded media player was tested, hover contrast stopped after 12 controls, a
+      modal that focus never reaches passed, and sockets in frames and workers could still send. Logs could keep the end
+      of a quoted secret, and `db:reset` accepted `?hostaddr=`.
 - [x] Stricter-level contrast (AAA) and target size were only checked in some passes, never in the main one.
 
 ---
@@ -421,7 +425,6 @@ redirects, content security policy, role permissions.
 - [ ] Set `SENTRY_DSN` in GitHub Actions, or worker errors are not reported.
 - [ ] Two changes still need a review by someone other than their author: the last fixes made after the first audit's
       review (already live), and the job-queue fix.
-- [ ] This batch needs the same: human pass and evidence, pull requests, the webhook, write blocking.
 
 ## Known limits, accepted
 

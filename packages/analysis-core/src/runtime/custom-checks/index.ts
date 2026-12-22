@@ -11,6 +11,7 @@ import { blockWriteRequests } from "../navigation-guard.ts";
 import { rawFindingFromDom } from "../raw-finding-from-dom.ts";
 import { gotoForRuntimeAudit } from "../runtime-navigation.ts";
 import { accessibleAuthEnhancedViolation } from "./accessible-auth-enhanced.ts";
+import { silenceSockets } from "./block-writes.ts";
 import { captchaAlternativeViolation } from "./captcha-alternative.ts";
 import { cssOffUnderstandableViolation } from "./css-off-understandable.ts";
 import { dialogFocusViolations } from "./dialog-focus.ts";
@@ -245,7 +246,12 @@ async function collectCustomViolations(
 
   const violations: CustomViolation[] = [];
   const url = page.url();
-  const allowWrites = blockWriteRequests(page.context());
+  const allowRequests = blockWriteRequests(page.context());
+  const allowSockets = await silenceSockets(page);
+  const allowWrites = () => {
+    allowRequests();
+    allowSockets();
+  };
   try {
     for (const probe of INTERACTION_PROBES) {
       violations.push(...(await run(probe)));

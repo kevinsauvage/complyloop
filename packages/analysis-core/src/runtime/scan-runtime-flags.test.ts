@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { scanRuntime } from "./scan";
 import type { DnsLookup } from "./url-safety";
 
+vi.mock("linkinator", async (original) => ({
+  ...(await original<typeof import("linkinator")>()),
+  check: vi.fn(async () => ({ passed: true, links: [] })),
+}));
+
 const publicLookup: DnsLookup = async () => [
   { address: "93.184.216.34", family: 4 },
 ];
