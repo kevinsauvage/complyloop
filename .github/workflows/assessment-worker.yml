@@ -58,6 +58,8 @@ jobs:
       # Only the gate's query: an idle scheduled tick must cost seconds, not a full install.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          # Its own folder: the full checkout below would otherwise stay sparse.
+          path: gate
           sparse-checkout: scripts/queue-gate.sql
           sparse-checkout-cone-mode: false
       - name: Check queue depth
@@ -66,7 +68,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          depth=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -f scripts/queue-gate.sql)
+          depth=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -f gate/scripts/queue-gate.sql)
           echo "depth=$depth" >> "$GITHUB_OUTPUT"
           if [ "$depth" = "0" ] && [ "${{ github.event_name }}" = "schedule" ]; then
             echo "empty=true" >> "$GITHUB_OUTPUT"
