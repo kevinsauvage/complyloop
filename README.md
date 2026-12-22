@@ -117,7 +117,7 @@ draft PR**. AI never sets requirement status.
 | `npm run worker:drain`                                       | Run queued assessment jobs locally (builds + runs the executor)                |
 | `npm run ops:check`                                          | Prod config sanity (DB + pending migrations + required env + queue depth)      |
 | `npm run playwright:install`                                 | Chromium for runtime audits + e2e                                              |
-| `npm run test:e2e` (after `e2e:seed`)                        | Playwright e2e                                                                 |
+| `npm run test:e2e`                                           | Playwright e2e                                                                 |
 | `npm run build:core` / `build:db`                            | Compile workspace packages → `dist` (publish only; dev transpiles from source) |
 | `npm run analyze`                                            | Turbopack bundle report                                                        |
 
@@ -138,8 +138,12 @@ See [`AGENTS.md`](./AGENTS.md) (commands, graft) and [`docs/ai/architecture.md`]
 
 ```bash
 npm run playwright:install
+createdb -h localhost -p 5433 -U complyloop complyloop_e2e   # once
 npm run test:e2e
 ```
+
+The run migrates and wipes its database first. It uses `complyloop_e2e`, never the dev one: the seed refuses any
+database whose name does not end in `_e2e`.
 
 Gated harness (`E2E_AUTH_ENABLED`) — **never** on customer deploys. See [`docs/vercel.md`](./docs/vercel.md).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 /**
  * Resets Postgres and seeds the Playwright e2e fixture project.
- * Usage: npm run e2e:seed
+ * Usage: DATABASE_URL=postgres://…/complyloop_e2e npm run e2e:seed
  */
 import { shippedCatalog } from "@complyloop/analysis-core/catalog/catalog";
 import { insertAssessment } from "@complyloop/db/repo/assessments";
@@ -17,6 +17,7 @@ import {
   E2E_PROJECT_ID,
   E2E_VIEWER,
 } from "../e2e/constants";
+import { assertE2EDatabase } from "../e2e/env";
 import { storeUserGitHubToken } from "../src/server/github/github-tokens";
 import { getDrizzle, openScriptClient, requireDatabaseUrl } from "./db";
 
@@ -45,6 +46,7 @@ async function truncateAll(connectionString: string): Promise<void> {
 async function main(): Promise<void> {
   const url = requireDatabaseUrl("DATABASE_URL is required for e2e:seed.");
 
+  assertE2EDatabase(url);
   await truncateAll(url);
 
   const now = new Date().toISOString();

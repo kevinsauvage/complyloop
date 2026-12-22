@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { E2E_DEFAULT_DATABASE_URL, resolveE2EDatabaseUrl } from "./env";
+import {
+  assertE2EDatabase,
+  E2E_DEFAULT_DATABASE_URL,
+  resolveE2EDatabaseUrl,
+} from "./env";
 
 const KEYS = [
   "E2E_DATABASE_URL",
@@ -37,5 +41,20 @@ describe("resolveE2EDatabaseUrl", () => {
   it("ignores blank values", () => {
     setEnv({ E2E_DATABASE_URL: "   ", DATABASE_URL: "postgres://prod/db" });
     expect(resolveE2EDatabaseUrl()).toBe(E2E_DEFAULT_DATABASE_URL);
+  });
+});
+
+describe("assertE2EDatabase", () => {
+  it("accepts the default e2e database", () => {
+    expect(() => assertE2EDatabase(E2E_DEFAULT_DATABASE_URL)).not.toThrow();
+  });
+
+  it.each([
+    "postgres://u:p@localhost:5433/complyloop",
+    "postgres://u:p@localhost:5433/",
+    "postgres://u:p@localhost:5433/app?options=x_e2e",
+  ])("refuses %s without printing credentials", (url) => {
+    expect(() => assertE2EDatabase(url)).toThrow(/Refusing to wipe/);
+    expect(() => assertE2EDatabase(url)).not.toThrow(/u:p/);
   });
 });

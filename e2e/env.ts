@@ -12,9 +12,9 @@ export function resolveSecret(name: string, fallback: string): string {
   return process.env[name]?.trim() || fallback;
 }
 
-/** Local e2e Postgres (docker-compose port 5433) — shared by config + helpers. */
+/** Its own database, not the dev one: the seed empties it. */
 export const E2E_DEFAULT_DATABASE_URL =
-  "postgres://complyloop:complyloop@localhost:5433/complyloop";
+  "postgres://complyloop:complyloop@localhost:5433/complyloop_e2e";
 
 /**
  * Database URL the e2e harness may use — and may destructively `db:migrate` +
@@ -35,4 +35,14 @@ export function resolveE2EDatabaseUrl(): string {
     if (opted) return opted;
   }
   return E2E_DEFAULT_DATABASE_URL;
+}
+
+/** The seed truncates every table, so the target must say it is for e2e, however it was passed. */
+export function assertE2EDatabase(url: string): void {
+  const name = new URL(url).pathname.slice(1);
+  if (!name.endsWith("_e2e")) {
+    throw new Error(
+      `Refusing to wipe the database "${name}": the e2e seed only runs on a database whose name ends in "_e2e".`,
+    );
+  }
 }

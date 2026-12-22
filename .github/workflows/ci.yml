@@ -85,17 +85,17 @@ jobs:
         env:
           POSTGRES_USER: complyloop
           POSTGRES_PASSWORD: complyloop
-          POSTGRES_DB: complyloop
+          POSTGRES_DB: complyloop_e2e
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U complyloop -d complyloop"
+          --health-cmd "pg_isready -U complyloop -d complyloop_e2e"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgres://complyloop:complyloop@localhost:5432/complyloop
-      E2E_DATABASE_URL: postgres://complyloop:complyloop@localhost:5432/complyloop
+      DATABASE_URL: postgres://complyloop:complyloop@localhost:5432/complyloop_e2e
+      E2E_DATABASE_URL: postgres://complyloop:complyloop@localhost:5432/complyloop_e2e
       AUTH_SECRET: e2e-secret
       AUTH_GITHUB_ID: e2e
       AUTH_GITHUB_SECRET: e2e

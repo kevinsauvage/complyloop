@@ -66,7 +66,7 @@ npm run db:migrate       # Apply migrations (tsx runs with --conditions=react-se
 npm run worker:drain     # Run queued assessment jobs locally (builds + runs executor)
 npm run ops:check        # Prod config sanity (DB + pending migrations + required env + queue depth)
 npm run playwright:install  # Chromium for runtime audits + e2e
-npm run test:e2e         # Playwright (after e2e:seed)
+npm run test:e2e         # Playwright; migrates and wipes complyloop_e2e itself
 ```
 
 ## Where code lives
