@@ -5,7 +5,11 @@ import { PublicError, publicMessage } from "../contract/public-error.ts";
 import { closeTeardown, getBrowser } from "./browser.ts";
 import { joinRuntimeUrl, runtimeRoutesFor } from "./findings.ts";
 import { installNavigationGuard } from "./navigation-guard.ts";
-import { extractReviewPackItems, screenshotReviewItem } from "./review-pack.ts";
+import {
+  extractReviewPackItems,
+  MAX_ITEMS_PER_PAGE,
+  screenshotReviewItem,
+} from "./review-pack.ts";
 import { gotoForRuntimeAudit } from "./runtime-navigation.ts";
 import { capturePageSnapshot } from "./site-level/snapshot.ts";
 import {
@@ -74,6 +78,7 @@ export async function captureReviewPack(
   const deadline = Date.now() + CAPTURE_BUDGET_MS;
   let dropped = 0;
   let pagesLeftOut = false;
+  let pageLimitReached = false;
 
   async function visit(
     url: string,
@@ -130,6 +135,7 @@ export async function captureReviewPack(
           return;
         }
         const found = await extractReviewPackItems(page, input.kind);
+        if (found.length >= MAX_ITEMS_PER_PAGE) pageLimitReached = true;
         for (const [index, item] of found.entries()) {
           const key = `${item.selector}\n${JSON.stringify(item.fields)}`;
           if (seen.has(key)) continue;
@@ -156,7 +162,9 @@ export async function captureReviewPack(
         break;
       }
       await visit(url, async (page) => {
-        items.push(...(await extractReviewPackItems(page, "sitemap")));
+        const found = await extractReviewPackItems(page, "sitemap");
+        if (found.length >= MAX_ITEMS_PER_PAGE) pageLimitReached = true;
+        items.push(...found);
       });
     }
   } finally {
@@ -175,6 +183,10 @@ export async function captureReviewPack(
     images,
     pagesVisited,
     failures,
-    truncated: pagesLeftOut || dropped > 0 || items.length > MAX_PACK_ITEMS,
+    truncated:
+      pagesLeftOut ||
+      pageLimitReached ||
+      dropped > 0 ||
+      items.length > MAX_PACK_ITEMS,
   };
 }

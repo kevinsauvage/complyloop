@@ -1,9 +1,11 @@
 /** Media, office documents, scripts and session limits are excluded: a page capture cannot show them. */
 export type ReviewPackKind =
   | "images"
+  | "image-descriptions"
   | "captchas"
   | "frames"
-  | "tables"
+  | "table-titles"
+  | "table-summaries"
   | "page-title"
   | "form-fields"
   | "fieldsets"
@@ -38,9 +40,9 @@ export const REVIEW_CRITERIA: readonly ReviewCriterion[] = [
   },
   {
     controlId: "ctl-image-description-relevant",
-    pack: "images",
+    pack: "image-descriptions",
     question:
-      "For each image that needs a detailed description, is the description relevant and complete?",
+      "For each image that has a detailed description, is the description relevant and complete?",
     vision: true,
   },
   {
@@ -51,14 +53,14 @@ export const REVIEW_CRITERIA: readonly ReviewCriterion[] = [
   },
   {
     controlId: "ctl-table-summary-relevant",
-    pack: "tables",
+    pack: "table-summaries",
     question:
       "Is each table summary (or description) relevant to the table it describes?",
     vision: false,
   },
   {
     controlId: "ctl-table-title-relevant",
-    pack: "tables",
+    pack: "table-titles",
     question: "Does each data table title describe its content?",
     vision: false,
   },

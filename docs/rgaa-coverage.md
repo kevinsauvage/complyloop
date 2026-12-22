@@ -173,7 +173,8 @@ items.
   and 4.6 stay manual because a capture cannot show what a video or audio says.
 - **Capture** (`runtime/review-capture.ts`, `review-pack.ts`): visits the project's routes through the same navigation
   guard as an audit (`runtime/navigation-guard.ts`), extracts elements per pack kind, and takes a transient JPEG per image
-  element for a vision model. Nothing but extracts is stored.
+  element for a vision model. Nothing but extracts is stored. An element without the title, label, alternative or
+  description under review is left out: its absence belongs to another requirement.
 - **Draft** (`src/ai/requirement-review.ts`): schema-validated verdict, confidence, reasoning and observations. A vision
   criterion without pictures (text-only model) is capped at `unsure`. Only the organization's own key is used.
 - **Storage:** `requirement_ai_reviews` (status `queued|ready|failed|accepted|rejected|superseded`), job trigger
