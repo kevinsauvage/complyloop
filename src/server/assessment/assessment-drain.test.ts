@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runAssessmentJobBatch = vi.hoisted(() => vi.fn());
-const nextAssessmentRetryDelayMs = vi.hoisted(() => vi.fn());
+const nextClaimableAssessmentJobDelayMs = vi.hoisted(() => vi.fn());
 const releaseInFlightAssessmentJobs = vi.hoisted(() => vi.fn());
 
 vi.mock("@complyloop/db/postgres", () => ({ getDrizzle: async () => ({}) }));
 vi.mock("@complyloop/db/repo/assessment-jobs", () => ({
-  nextAssessmentRetryDelayMs,
+  nextClaimableAssessmentJobDelayMs,
 }));
 vi.mock("./assessment-job-lease", () => ({ releaseInFlightAssessmentJobs }));
 vi.mock("./assessment-scheduler", () => ({ runAssessmentJobBatch }));
@@ -30,7 +30,7 @@ describe("drainUntilIdle", () => {
     runAssessmentJobBatch
       .mockResolvedValueOnce([{ kind: "retrying", jobId: "j1" }, idle])
       .mockResolvedValueOnce([{ kind: "succeeded", jobId: "j1" }, idle]);
-    nextAssessmentRetryDelayMs
+    nextClaimableAssessmentJobDelayMs
       .mockResolvedValueOnce(30_000)
       .mockResolvedValueOnce(null);
 
@@ -44,9 +44,21 @@ describe("drainUntilIdle", () => {
     });
   });
 
+  it("goes on when every worker came back idle but a job is still waiting", async () => {
+    runAssessmentJobBatch
+      .mockResolvedValueOnce([idle, idle])
+      .mockResolvedValueOnce([{ kind: "succeeded", jobId: "j1" }, idle]);
+    nextClaimableAssessmentJobDelayMs
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(null);
+    const drained = drainUntilIdle(options);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(drained).resolves.toMatchObject({ batches: 2 });
+  });
+
   it("does not wait past its budget", async () => {
     runAssessmentJobBatch.mockResolvedValue([idle]);
-    nextAssessmentRetryDelayMs.mockResolvedValue(120_000);
+    nextClaimableAssessmentJobDelayMs.mockResolvedValue(120_000);
     await expect(drainUntilIdle(options)).resolves.toMatchObject({
       batches: 1,
     });

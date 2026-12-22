@@ -10,7 +10,7 @@ import {
   deleteAssessmentJobsForProject,
   findSupersedingAssessmentJob,
   getAssessmentJobStatus,
-  nextAssessmentRetryDelayMs,
+  nextClaimableAssessmentJobDelayMs,
 } from "@complyloop/db/repo/assessment-jobs";
 import { listTemporaryExceptionRequirements } from "@complyloop/db/repo/requirements";
 
@@ -71,11 +71,24 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
     const claimed = (
       await Promise.all([claimOurs(), claimOurs(), claimOurs()])
     ).filter((job) => job !== null);
+    // pg-boss lets racing claims of one project all give its job back; the drain then looks again.
+    while (claimed.length < 2) {
+      expect(await nextClaimableAssessmentJobDelayMs(await getDrizzle())).toBe(
+        0,
+      );
+      const job = await claimOurs();
+      if (job) claimed.push(job);
+    }
 
     expect(claimed.map((job) => job.projectId).sort()).toEqual([
       projectA,
       projectB,
     ]);
+    // The second job of project A waits for the first.
+    expect(await claimOurs()).toBeNull();
+    expect(
+      await nextClaimableAssessmentJobDelayMs(await getDrizzle()),
+    ).toBeNull();
     const active = await activeAssessmentJobForProject(projectA);
     expect(active?.status).toBe("running");
     for (const job of claimed) await completeAssessmentJob(job);
@@ -225,8 +238,8 @@ describe.skipIf(!enabled)("assessment queue on pg-boss", () => {
     const newer = await push("sha-2");
     expect(newer.id).not.toBe(old.id);
     expect(await failAssessmentJob(running, new Error("flaky"))).toBe("queued");
-    expect(await nextAssessmentRetryDelayMs(drizzle)).toBeGreaterThan(0);
     await completeAssessmentJob(await claimNow(newer.id));
+    expect(await nextClaimableAssessmentJobDelayMs(drizzle)).toBeGreaterThan(0);
 
     expect(await findSupersedingAssessmentJob(drizzle, projectA, old.id)).toBe(
       newer.id,

@@ -349,15 +349,20 @@ export async function countActiveAssessmentJobs(
 }
 
 /** How long until the next backed-off retry; a retry already due is not counted. */
-export async function nextAssessmentRetryDelayMs(
+export async function nextClaimableAssessmentJobDelayMs(
   drizzle: DrizzleDb,
 ): Promise<number | null> {
   const [row] = await drizzle.execute<{ delay_ms: string | null }>(sql`
-    SELECT ceil(EXTRACT(EPOCH FROM (min(start_after) - now())) * 1000)::bigint AS delay_ms
-    FROM pgboss.job
-    WHERE name = ${ASSESSMENT_QUEUE} AND state = 'retry' AND start_after > now()
+    SELECT ceil(EXTRACT(EPOCH FROM (min(waiting.start_after) - now())) * 1000)::bigint AS delay_ms
+    FROM pgboss.job waiting
+    WHERE waiting.name = ${ASSESSMENT_QUEUE} AND waiting.state IN ('created', 'retry')
+      AND NOT EXISTS (
+        SELECT 1 FROM pgboss.job running
+        WHERE running.name = waiting.name AND running.state = 'active'
+          AND running.group_id = waiting.group_id
+      )
   `);
-  return row?.delay_ms == null ? null : Number(row.delay_ms);
+  return row?.delay_ms == null ? null : Math.max(0, Number(row.delay_ms));
 }
 
 /** Measured since the job became due, so backoff and coalescing don't read older. */

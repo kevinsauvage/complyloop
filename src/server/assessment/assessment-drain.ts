@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getDrizzle } from "@complyloop/db/postgres";
-import { nextAssessmentRetryDelayMs } from "@complyloop/db/repo/assessment-jobs";
+import { nextClaimableAssessmentJobDelayMs } from "@complyloop/db/repo/assessment-jobs";
 
 import { releaseInFlightAssessmentJobs } from "./assessment-job-lease";
 import {
@@ -12,8 +12,8 @@ import {
 /** Timers can fire a little early against the database clock. */
 const RETRY_MARGIN_MS = 500;
 
-async function sleepUntilNextRetry(deadline: number): Promise<boolean> {
-  const delay = await nextAssessmentRetryDelayMs(await getDrizzle());
+async function sleepUntilNextJob(deadline: number): Promise<boolean> {
+  const delay = await nextClaimableAssessmentJobDelayMs(await getDrizzle());
   if (delay === null) return false;
   const wait = delay + RETRY_MARGIN_MS;
   if (Date.now() + wait >= deadline) return false;
@@ -29,7 +29,8 @@ export interface DrainOutcome {
 
 /**
  * Batch after batch until the queue is idle or the budget is spent. A failed scan backs off for
- * seconds, so wait for it here: nothing else dispatches a worker for a retry.
+ * seconds, and workers racing for one project can all come back idle with its job still waiting.
+ * Wait for both here: nothing else dispatches a worker for them.
  */
 export async function drainUntilIdle(options: {
   limit: number;
@@ -56,7 +57,7 @@ export async function drainUntilIdle(options: {
       // The last claim decides: an earlier idle one can predate a job that has since become claimable.
       const last = batch.at(-1);
       const idle = last === undefined || last.kind === "idle";
-      if (idle && !(await sleepUntilNextRetry(deadline))) {
+      if (idle && !(await sleepUntilNextJob(deadline))) {
         return { results, batches, budgetExhausted: false };
       }
     }
