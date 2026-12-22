@@ -2,7 +2,7 @@
 
 Open work only; shipped work lives in `git log`. Last reviewed 2026-12-22.
 
-Whole-repo audit findings (bugs, security, performance, cleanup): [`TODO-AUDIT.md`](./TODO-AUDIT.md).
+**Next:** the second whole-repo review, 2026-12-22 (nothing fixed yet): [`TODO-AUDIT.md`](./TODO-AUDIT.md). Start with B1, then A1 to A4.
 
 ## Dependencies
 
