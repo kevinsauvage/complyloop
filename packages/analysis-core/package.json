@@ -19,12 +19,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@typescript-eslint/parser": "~8.72.2",
+    "@typescript-eslint/parser": "~8.77.0",
     "aria-query": "^5.3.2",
     "axobject-query": "^4.1.0",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "html-validate": "^11.29.0",
     "linkinator": "^8.1.0",
     "playwright-core": "^1.63.0",
