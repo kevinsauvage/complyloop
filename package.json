@@ -56,7 +56,7 @@
     "axe-core": "^4.14.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "drizzle-orm": "^0.45.4",
     "isomorphic-git": "^1.45.12",
     "lucide-react": "^1.93.0",
